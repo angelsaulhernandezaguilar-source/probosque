@@ -37,6 +37,8 @@ export const SECCIONES = [
   { a: "/recepcion", texto: "Recepción", roles: [ROLES.DELEGACION] },
   { a: "/dictamenes", texto: "Dictámenes", roles: [ROLES.JURIDICO] },
   { a: "/listados", texto: "Listados", roles: [ROLES.COMITE] },
+  { a: "/resultados", texto: "Resultados", roles: [ROLES.COMITE, ROLES.JURIDICO] }, // HU-2.5-01 consulta
+  { a: "/contratos", texto: "Contratos", roles: [ROLES.JURIDICO] }, // HU-2.7-01
 ];
 
 export const seccionesDe = (usuario) =>
