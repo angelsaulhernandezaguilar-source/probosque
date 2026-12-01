@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from registro.serializers import ReglasDelModeloMixin
 
-from .models import Dictamen
+from .models import CuentaBancaria, Dictamen
 
 
 class FaltantesSerializer(serializers.Serializer):

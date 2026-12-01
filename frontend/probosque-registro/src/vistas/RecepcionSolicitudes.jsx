@@ -57,7 +57,6 @@ export default function RecepcionSolicitudes({
   const [seleccionadaId, setSeleccionadaId] = useState(null);
   const [documentoPrevisualizadoId, setDocumentoPrevisualizadoId] = useState(null);
   const [documentosRevisados, setDocumentosRevisados] = useState({});
-  const [faltantes, setFaltantes] = useState(""); // aviso de faltantes que leerá el solicitante
 
   // Buscamos el objeto completo cada vez que se renderiza
   const seleccionada = [...solicitudes, ...enSubsanacion, ...atendidas].find((s) => s.id === seleccionadaId);
@@ -69,7 +68,6 @@ export default function RecepcionSolicitudes({
     setSeleccionadaId(id);
     setDocumentoPrevisualizadoId(null);
     setDocumentosRevisados({});
-    setFaltantes("");
     mostrarEnCelular(detalleRef); // en pantallas angostas el detalle queda abajo de la lista
   };
 
@@ -81,7 +79,7 @@ export default function RecepcionSolicitudes({
         <h1 className="ps-titulo">Recepción de solicitudes</h1>
         <p className="ps-entrada">
           {delegacion ? `Expedientes de la Delegación Regional Forestal ${delegacion}. ` : ""}
-          Coteja los documentos de cada solicitud. Si está completa, pasa a dictamen jurídico; si faltan documentos, escribe cuáles y el solicitante tendrá 5 días hábiles para subsanar.
+          Coteja los documentos de cada solicitud. Si está completa, pasa a dictamen jurídico.
         </p>
       </header>
 
@@ -195,21 +193,11 @@ export default function RecepcionSolicitudes({
 
         {seleccionadaPendiente ? (
           <>
-            <div className="ps-observaciones">
-              <label htmlFor="ps-faltantes">Faltantes u observaciones (obligatorio para rechazar)</label>
-              <textarea
-                id="ps-faltantes"
-                value={faltantes}
-                onChange={(e) => setFaltantes(e.target.value)}
-                placeholder="Ej. Falta la CURP actualizada; la identificación oficial está vencida."
-              />
-            </div>
             <div className="ps-acciones">
               <button
                 type="button"
                 className="ps-boton ps-boton--secundario"
-                disabled={!faltantes.trim()}
-                onClick={() => onRechazar?.(seleccionada.id, faltantes.trim())}
+                onClick={() => onRechazar?.(seleccionada.id, "Documentación incompleta.")}
               >
                 Rechazar solicitud
               </button>

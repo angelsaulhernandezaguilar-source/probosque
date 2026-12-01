@@ -5,6 +5,29 @@ from django.db import models, transaction
 from django.utils import timezone
 
 from registro.models import Solicitud
+from registro.validadores import clabe_valida
+
+
+class CuentaBancaria(models.Model):
+    solicitud = models.OneToOneField(
+        Solicitud,
+        on_delete=models.PROTECT,
+        related_name='cuenta_bancaria',
+    )
+    clabe = models.CharField(max_length=18)
+    titular = models.CharField(max_length=200)
+    banco = models.CharField(max_length=100, blank=True)
+    fecha_registro = models.DateField(default=timezone.localdate)
+
+    class Meta:
+        verbose_name = 'cuenta bancaria'
+        verbose_name_plural = 'cuentas bancarias'
+
+    def clean(self):
+        if not clabe_valida(self.clabe):
+            raise ValidationError({
+                'clabe': 'La CLABE debe tener 18 dígitos y un dígito de control válido.',
+            })
 
 
 class Dictamen(models.Model):

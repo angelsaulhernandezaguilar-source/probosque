@@ -10,6 +10,7 @@ import Convocatorias from "./paginas/Convocatorias";
 import Documento from "./paginas/Documento";
 import Estatus from "./paginas/Estatus";
 import Ingreso from "./paginas/Ingreso";
+import RegistrarBeneficiario from "./paginas/RegistrarBeneficiario";
 import Listados from "./paginas/Listados";
 import { calcularApoyo, estadoConvocatoria, fechaLarga, pesos, solicitudDelMismoPredio } from "./utilidades/reglas";
 import EmisionDictamenes from "./vistas/EmisionDictamenes";
@@ -79,7 +80,6 @@ function RutaPublicar() {
 function RutaRegistro() {
   const { id } = useParams();
   const { convocatorias, solicitudes, cargando, registrarSolicitud } = useAlmacen();
-  const { usuario } = useSesion();
   const navegar = useNavigate();
   const [aviso, setAviso] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -96,8 +96,6 @@ function RutaRegistro() {
       <RegistroConvocatoria
         nombrePrograma={nombrePrograma(convocatoria.programa)}
         formato={formularioDePrograma(convocatoria.programa)?.nombre}
-        solicitante={usuario.nombre}
-        fijos={{ correo: usuario.correo }} // la solicitud queda ligada a la cuenta por su correo
         validarPredio={(respuestas) =>
           solicitudDelMismoPredio(solicitudes, convocatoria.id, respuestas.Nombre_predio, respuestas.Municipio_predio)
             ? "Este predio ya tiene una solicitud registrada en esta convocatoria. Un predio no se puede registrar dos veces."
@@ -315,7 +313,12 @@ function Navegacion() {
               </span>
             </NavLink>
           ))}
-          {!usuario && <NavLink className="app-nav-ingresar" to="/ingresar">Ingresar</NavLink>}
+          {!usuario && (
+            <>
+              <NavLink className="app-nav-ingresar" to="/registrar-beneficiario">Crear cuenta</NavLink>
+              <NavLink className="app-nav-ingresar" to="/ingresar">Ingresar</NavLink>
+            </>
+          )}
         </nav>
       </div>
       {/* Quién tiene la sesión iniciada y con qué rol */}
@@ -382,10 +385,11 @@ export default function App() {
               {/* Públicas */}
               <Route path="/" element={<Convocatorias />} />
               <Route path="/ingresar" element={<Ingreso />} />
-              {/* Persona solicitante */}
-              <Route path="/registro/:id" element={<Protegida roles={[SOLICITANTE]}><RutaRegistro /></Protegida>} />
+              <Route path="/registrar-beneficiario" element={<RegistrarBeneficiario />} />
+              {/* Registro público: no se necesita crear una cuenta */}
+              <Route path="/registro/:id" element={<RutaRegistro />} />
+              <Route path="/acuse/:folio" element={<Documento tipo="acuse" />} />
               <Route path="/estatus" element={<Protegida roles={[SOLICITANTE]}><Estatus /></Protegida>} />
-              <Route path="/acuse/:folio" element={<Protegida roles={[SOLICITANTE, DELEGACION]}><Documento tipo="acuse" /></Protegida>} />
               {/* Personal de PROBOSQUE */}
               <Route path="/publicar" element={<Protegida roles={[DIRECCION]}><RutaPublicar /></Protegida>} />
               <Route path="/recepcion" element={<Protegida roles={[DELEGACION]}><RutaRecepcion /></Protegida>} />

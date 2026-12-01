@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'django.contrib.gis',#Activa GeoDjango, los campos de ubicacion
     'rest_framework',#Django Rest F, para crear la API
+    'rest_framework.authtoken',
     'rest_framework_gis',#Hace que la API entienda ubicaciones, y las muestre como GeoJSON
     'corsheaders',#Permite que el front llame a la API
     'drf_spectacular',#Genera la documentacion Swagger
@@ -148,9 +149,9 @@ CORS_ALLOW_ALL_ORIGINS = True   # solo para desarrollo
 REST_FRAMEWORK = {
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     'DEFAULT_FILTER_BACKENDS': ['django_filters.rest_framework.DjangoFilterBackend'],
-    # Sin login (decisión del equipo): la API no pide usuario y cualquiera puede llamarla.
-    # También evita el error 403 de CSRF si tienes abierta la sesión del admin.
-    'DEFAULT_AUTHENTICATION_CLASSES': [],
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.TokenAuthentication',
+    ],
     'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.AllowAny'],
 }
 

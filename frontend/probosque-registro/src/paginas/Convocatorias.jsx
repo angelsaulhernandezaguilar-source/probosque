@@ -45,8 +45,8 @@ export default function Convocatorias() {
         <div className="inicio-banda-interior">
           <h1>Apoyos para plantar y cuidar el bosque</h1>
           <p>
-            Regístrate en línea a las convocatorias de PROBOSQUE y sigue tu solicitud con tu cuenta,
-            sin vueltas a la delegación.
+            Regístrate en línea a las convocatorias de PROBOSQUE sin necesidad de crear una cuenta,
+            y conserva el folio que se entrega al finalizar.
           </p>
         </div>
       </section>
@@ -117,9 +117,6 @@ export default function Convocatorias() {
           );
         })}
 
-        <div className="app-accesos">
-          <Link className="app-boton" to="/estatus">Consultar mis solicitudes</Link>
-        </div>
       </div>
     </>
   );

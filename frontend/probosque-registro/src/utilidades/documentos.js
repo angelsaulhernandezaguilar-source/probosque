@@ -105,7 +105,6 @@ export function acuseDe({ solicitud, convocatoria, campos }) {
         ],
       },
     ],
-    firmas: ["Persona solicitante", `Recibió · Delegación Regional Forestal ${r.delegacion ?? ""}`.trim()],
     pie: "Este acuse comprueba la recepción de la solicitud y sus documentos; no implica la aprobación del apoyo.",
   };
 }

@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from django.contrib.gis.db import models
 from django.core.exceptions import ValidationError
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -107,6 +108,13 @@ class Solicitud(models.Model):
 
     # null=True solo mientras se guarda por primera vez: el folio necesita el id (ver save()).
     folio = models.CharField(max_length=20, unique=True, null=True, blank=True, editable=False)
+    usuario = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='beneficiario',
+        null=True,
+        blank=True,
+    )
     convocatoria = models.ForeignKey(Convocatoria, on_delete=models.PROTECT, related_name='solicitudes')
 
     # Datos generales de la persona solicitante (iguales en los 6 programas)

@@ -91,6 +91,7 @@ describe("camposDeConvocatoria", () => {
     const documentos = campos.filter((campo) => campo.seccion === "IV. Documentación presentada");
 
     expect(grupoPrioritario.tipo).toBe("checkbox-group");
+    expect(campoObligatorio(grupoPrioritario, {})).toBe(false);
     expect(grupoPrioritario.exclusiva).toBe("Ninguno");
     expect(grupoPrioritario.opciones.map(({ valor }) => valor)).toContain("Ninguno");
     const identificacion = documentos.find((campo) => campo.id === "identificacionOficial");

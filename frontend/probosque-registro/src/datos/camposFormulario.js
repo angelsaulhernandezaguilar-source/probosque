@@ -200,7 +200,7 @@ const camposPersona = ({ opcionesPersona, grupos, segundaEnTabla }) => [
     "gruposPrioritarios",
     "1.4 ¿La persona solicitante forma parte de uno de estos grupos? De ser así, indica cuáles (puedes elegir varios):",
     grupos,
-    { seccion: SECCION_PERSONA, obligatorio: true, exclusiva: "Ninguno", ancho: "completo" }
+    { seccion: SECCION_PERSONA, obligatorio: false, exclusiva: "Ninguno", ancho: "completo" }
   ),
 
   // Datos que necesita el sistema para avisar del trámite.

@@ -131,6 +131,32 @@ class FlujoAprobacionTests(APITestCase):
         self.assertEqual(self.solicitud.estado, 'JURIDICO_FAVORABLE')
         self.assertIn('Escrituras en regla.', self.solicitud.historial[-1]['nota'])
 
+    def test_beneficiario_crea_cuenta_solo_con_dictamen_favorable(self):
+        r = self.client.post('/api/cuentas/beneficiarios/registrar/', {
+            'folio': 'SIN-2026-0001',
+            'correo': 'p@correo.mx',
+            'clave': 'clave-segura',
+        }, format='json')
+        self.assertEqual(r.status_code, 400)
+
+        self.client.post(self.url('aceptar'))
+        self.dictaminar('FAVORABLE')
+        r = self.client.post('/api/cuentas/beneficiarios/registrar/', {
+            'folio': self.solicitud.folio,
+            'correo': 'p@correo.mx',
+            'clave': 'clave-segura',
+        }, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data['usuario']['rol'], 'solicitante')
+        self.assertTrue(r.data['token'])
+
+        r = self.client.post('/api/cuentas/beneficiarios/registrar/', {
+            'folio': self.solicitud.folio,
+            'correo': 'otro@correo.mx',
+            'clave': 'clave-segura',
+        }, format='json')
+        self.assertEqual(r.status_code, 400)
+
     def test_desfavorable_exige_motivo_y_queda_no_factible(self):
         self.client.post(self.url('aceptar'))
         self.assertEqual(self.dictaminar('DESFAVORABLE').status_code, 400)

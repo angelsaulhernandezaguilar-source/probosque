@@ -245,32 +245,6 @@
   background: #fff;
 }
 
-/* Caja para escribir faltantes (HU-2.1-01) o el motivo del dictamen (HU-2.4-01) */
-.ps-observaciones {
-  display: grid;
-  gap: 6px;
-  padding: 16px 32px 0;
-  border-top: 1px solid var(--linea);
-  background: #f6f8f5;
-}
-
-.ps-observaciones label {
-  font-weight: 700;
-}
-
-.ps-observaciones textarea {
-  min-height: 72px;
-  padding: 10px 12px;
-  border: 1px solid var(--linea);
-  border-radius: var(--radio-control);
-  font: inherit;
-  resize: vertical;
-}
-
-.ps-observaciones + .ps-acciones {
-  border-top: 0;
-}
-
 .ps-datos dt {
   color: var(--tinta-suave);
 }
