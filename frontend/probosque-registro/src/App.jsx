@@ -12,6 +12,8 @@ import Estatus from "./paginas/Estatus";
 import Ingreso from "./paginas/Ingreso";
 import RegistrarBeneficiario from "./paginas/RegistrarBeneficiario";
 import Listados from "./paginas/Listados";
+import Contratos from "./paginas/Contratos";
+import Resultados from "./paginas/Resultados";
 import { calcularApoyo, estadoConvocatoria, fechaLarga, pesos, solicitudDelMismoPredio } from "./utilidades/reglas";
 import EmisionDictamenes from "./vistas/EmisionDictamenes";
 import PublicacionConvocatorias from "./vistas/PublicacionConvocatorias";
@@ -396,6 +398,8 @@ export default function App() {
               <Route path="/dictamenes" element={<Protegida roles={[JURIDICO]}><RutaDictamenes /></Protegida>} />
               <Route path="/dictamen/:folio" element={<Protegida roles={[JURIDICO, COMITE]}><Documento tipo="dictamen" /></Protegida>} />
               <Route path="/listados" element={<Protegida roles={[COMITE]}><Listados /></Protegida>} />
+              <Route path="/resultados" element={<Protegida roles={[COMITE, JURIDICO]}><Resultados /></Protegida>} />
+              <Route path="/contratos" element={<Protegida roles={[JURIDICO]}><Contratos /></Protegida>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>

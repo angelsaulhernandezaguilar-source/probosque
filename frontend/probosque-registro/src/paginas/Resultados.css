@@ -1,0 +1,32 @@
+/* HU-2.5-01 · Consulta de resultados (reutiliza la tabla y el resumen de Listados.css) */
+.li-resumen.re-resumen {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.re-filtros {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 260px) minmax(0, 240px);
+  align-items: end;
+  gap: 16px 24px;
+  margin-bottom: 20px;
+}
+
+.re-botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* App.css solo estiliza input dentro de .app-campo: aquí también hay un select */
+.re-filtros select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1.5px solid #9fb0a3;
+  border-radius: var(--radio-control);
+  background: var(--superficie);
+}
+
+@media (max-width: 820px) {
+  .li-resumen.re-resumen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .re-filtros { grid-template-columns: 1fr; }
+}

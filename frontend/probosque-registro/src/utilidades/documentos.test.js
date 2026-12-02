@@ -96,11 +96,11 @@ describe("pantallas por rol", () => {
     expect(rutas(null)).toEqual(["/"]);
   });
 
-  it("cada rol ve únicamente su pantalla de trabajo", () => {
+  it("cada rol ve únicamente sus pantallas de trabajo", () => {
     expect(rutas({ rol: ROLES.SOLICITANTE })).toEqual(["/", "/estatus"]);
     expect(rutas({ rol: ROLES.DELEGACION })).toEqual(["/", "/recepcion"]);
-    expect(rutas({ rol: ROLES.JURIDICO })).toEqual(["/", "/dictamenes"]);
-    expect(rutas({ rol: ROLES.COMITE })).toEqual(["/", "/listados"]);
+    expect(rutas({ rol: ROLES.JURIDICO })).toEqual(["/", "/dictamenes", "/resultados", "/contratos"]);
+    expect(rutas({ rol: ROLES.COMITE })).toEqual(["/", "/listados", "/resultados"]);
     expect(rutas({ rol: ROLES.DIRECCION })).toEqual(["/", "/publicar"]);
   });
 

@@ -109,6 +109,75 @@ export function acuseDe({ solicitud, convocatoria, campos }) {
   };
 }
 
+// ---------- Contrato de adhesión (HU-2.7-01) ----------
+
+// Plantilla automatizada: se llena con los datos del beneficiario, la superficie aprobada y el
+// fundamento legal que capturó la Unidad Jurídica.
+//   resultado: fila aprobada del listado definitivo ({ folioProyecto, monto, ejercicio })
+//   contrato: { numero, superficie, fundamento, generadoEl, validadoEl }
+export function contratoDe({ solicitud, convocatoria, resultado, contrato }) {
+  const r = solicitud.respuestas;
+  const programa = nombrePrograma(convocatoria?.programa ?? solicitud.programa);
+  const beneficiario = r.razonSocial || nombreDe(r);
+  const monto = Number(resultado.monto) || 0;
+  const apoyo =
+    monto > 0
+      ? monto.toLocaleString("es-MX", { style: "currency", currency: "MXN" })
+      : "Apoyo en especie (sin recurso económico)";
+  return {
+    archivo: `Contrato_${contrato.numero}.pdf`,
+    titulo: "Contrato de adhesión",
+    subtitulo: `Programa ${programa} · Ejercicio fiscal ${resultado.ejercicio}`,
+    folio: contrato.numero,
+    fecha: fechaLarga(contrato.generadoEl),
+    secciones: [
+      {
+        titulo: "Contrato",
+        filas: filas([
+          ["Número de contrato", contrato.numero],
+          ["Folio de proyecto", resultado.folioProyecto],
+          ["Folio del expediente", solicitud.folio],
+          ["Fecha de elaboración", fechaLarga(contrato.generadoEl)],
+          [
+            "Validación jurídica",
+            contrato.validadoEl
+              ? `Validado el ${fechaLarga(contrato.validadoEl)}: listo para formalización`
+              : "Pendiente de validación",
+          ],
+        ]),
+      },
+      ...seccionExpediente(solicitud, convocatoria),
+      {
+        titulo: "Apoyo aprobado",
+        filas: filas([
+          ["Superficie aprobada", `${contrato.superficie} ha`],
+          ["Monto del apoyo", apoyo],
+        ]),
+      },
+      { titulo: "Fundamento legal", parrafos: [contrato.fundamento] },
+      {
+        titulo: "Cláusulas",
+        parrafos: [
+          `PRIMERA. Objeto. PROBOSQUE otorga a ${beneficiario} el apoyo del programa ${programa} para el predio ` +
+            `${r.Nombre_predio ? `"${r.Nombre_predio}"` : "registrado en el expediente"}, por la superficie y el ` +
+            "monto señalados en este contrato.",
+          "SEGUNDA. Obligaciones. La persona beneficiaria se obliga a destinar el apoyo exclusivamente a las " +
+            "actividades autorizadas, a permitir la supervisión de PROBOSQUE y a entregar los reportes que " +
+            "señalan las Reglas de Operación.",
+          "TERCERA. Entrega del apoyo. El apoyo se entrega conforme a la disponibilidad presupuestal, en la " +
+            "cuenta bancaria que la persona beneficiaria registre a su nombre.",
+          "CUARTA. Incumplimiento. El incumplimiento de las obligaciones da lugar a las sanciones y al reintegro " +
+            "de los recursos previstos en las Reglas de Operación.",
+          `QUINTA. Vigencia. Este contrato está vigente durante el ejercicio fiscal ${resultado.ejercicio}, a partir ` +
+            "de la fecha de su firma.",
+        ],
+      },
+    ],
+    firmas: ["Persona beneficiaria", "PROBOSQUE · Instancia Ejecutora"],
+    pie: "Contrato generado con la plantilla automatizada del sistema. Adquiere validez con las firmas de formalización.",
+  };
+}
+
 // ---------- Dictamen jurídico (HU-2.4-01) ----------
 
 export function dictamenDe({ solicitud, convocatoria, campos, dictamen }) {
