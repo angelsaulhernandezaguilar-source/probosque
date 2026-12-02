@@ -48,6 +48,32 @@ npm run dev
 | Documentación de la API (Swagger) | http://localhost:8000/api/docs/ |
 | Admin de Django | http://localhost:8000/admin/ |
 
+En Windows los mismos comandos funcionan en PowerShell; el frontend se levanta en una segunda ventana para dejar libre la primera.
+
+## Pantallas del portal
+
+Cada usuario ve solo las pantallas de su rol. El personal de PROBOSQUE entra con cuentas de demostración (contraseña `probosque2026`); la persona solicitante crea su cuenta con el folio de su solicitud.
+
+| Rol | Cuenta de demostración | Pantallas |
+|---|---|---|
+| Persona solicitante | La que crea con su folio | Mis solicitudes (estatus, acuse y subsanación) |
+| Dirección General | `direccion@probosque.test` | Publicar convocatorias |
+| Delegación Regional | `delegacion.toluca@probosque.test` (una por delegación) | Recepción y cotejo de expedientes |
+| Unidad Jurídica | `juridico@probosque.test` | Dictámenes, Resultados y Contratos |
+| Instancia Ejecutora / Comité | `comite@probosque.test` | Listados y Resultados |
+
+### Módulo 2 · Resultados y contratos
+
+| Historia | Pantalla | Qué hace |
+|---|---|---|
+| HU-2.5-01 | Listados (`/listados`) | El Comité captura el techo presupuestal y aprueba el listado definitivo; cada solicitud aprobada recibe su folio de proyecto |
+| HU-2.5-01 | Resultados (`/resultados`) | Consulta de solicitudes aprobadas, en espera y rechazadas, con filtros por resultado, programa y folio o nombre |
+| HU-2.7-01 | Contratos (`/contratos`) | La Unidad Jurídica captura la superficie aprobada y el fundamento legal, genera el contrato de adhesión con la plantilla, lo valida para formalización y lo descarga en PDF |
+
+Para verlas con datos: entra como Comité, aprueba el listado de una convocatoria en **Listados** y después entra como Unidad Jurídica a **Resultados** y **Contratos**.
+
+Pendiente: los listados aprobados y los contratos se guardan en el navegador (`localStorage`) mientras el backend no tenga esos modelos, y las cláusulas del contrato son un texto genérico que falta ajustar a las Reglas de Operación.
+
 ## Comandos frecuentes
 
 | Comando | Qué hace |
