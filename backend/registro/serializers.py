@@ -78,6 +78,8 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
     fecha_limite_dictamen = serializers.DateField(read_only=True)
     # Monto del apoyo calculado con las RO (por ahora solo Manejo Forestal Sustentable). No se captura.
     apoyo = serializers.JSONField(read_only=True)
+    # Dictámenes ya emitidos (técnico y jurídico), para saber cuál falta y mostrar el puntaje técnico
+    dictamenes = serializers.SerializerMethodField()
 
     class Meta:
         model = Solicitud
@@ -87,11 +89,19 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
             'telefono', 'correo', 'delegacion', 'municipio', 'poligono', 'ubicacion',
             'datos_programa', 'estado', 'fecha_registro', 'limite_subsanacion',
             'limite_aviso_faltantes', 'fecha_limite_dictamen', 'historial', 'documentos', 'apoyo',
-            'folio_proyecto', 'monto_aprobado', 'fecha_aprobacion_comite',
+            'folio_proyecto', 'monto_aprobado', 'fecha_aprobacion_comite', 'dictamenes',
         ]
         # El estado solo cambia con las acciones (aceptar, rechazar, dictaminar...), nunca editándolo directo.
         # El polígono se llena al subir el archivo SIG.
         read_only_fields = ['estado', 'limite_subsanacion', 'poligono']
+
+    def get_dictamenes(self, solicitud) -> list:
+        """[{tipo, resultado, puntaje, fecha}] · related_name='dictamenes' de aprobacion.Dictamen."""
+        return [
+            {'tipo': d.tipo, 'resultado': d.resultado, 'fecha': d.fecha,
+             'puntaje': float(d.puntaje) if d.puntaje is not None else None}
+            for d in solicitud.dictamenes.all()
+        ]
 
     def validate_datos_programa(self, datos):
         if not isinstance(datos, dict):

@@ -208,8 +208,12 @@ class DatosPruebaTests(TestCase):
         call_command('datos_prueba', stdout=StringIO())
         call_command('datos_prueba', stdout=StringIO())  # la segunda vez no debe agregar nada
         solicitudes = Solicitud.objects.filter(correo__endswith='@datos-prueba.mx')
-        self.assertEqual(solicitudes.count(), 6)
+        self.assertEqual(solicitudes.count(), 7)
         self.assertEqual(Convocatoria.objects.count(), 6)  # una abierta por programa
+        # Si a alguien le falta una (por ejemplo, la de MFS que se agregó después), solo carga esa
+        solicitudes.get(correo='solicitante7@datos-prueba.mx').delete()
+        call_command('datos_prueba', stdout=StringIO())
+        self.assertEqual(solicitudes.count(), 7)
         estados = set(solicitudes.values_list('estado', flat=True))
         self.assertEqual(estados, {'RECIBIDA', 'SUBSANACION', 'EN_DICTAMEN', 'JURIDICO_FAVORABLE', 'NO_FACTIBLE'})
         self.assertFalse(solicitudes.filter(ubicacion__isnull=True).exists())  # el KML llenó la ubicación

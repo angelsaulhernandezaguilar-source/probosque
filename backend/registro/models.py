@@ -272,7 +272,7 @@ class Solicitud(models.Model):
         self.limite_subsanacion = None
         self.cambiar_estado(
             self.Estado.EN_DICTAMEN,
-            'La delegación cotejó la documentación completa. Pasa a dictamen jurídico.',
+            'La delegación cotejó la documentación completa. Pasa a dictaminación.',
         )
 
     def pedir_subsanacion(self, faltantes):

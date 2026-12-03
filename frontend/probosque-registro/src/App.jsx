@@ -17,6 +17,7 @@ import Beneficiarios from "./paginas/Beneficiarios";
 import Contratos from "./paginas/Contratos";
 import Resultados from "./paginas/Resultados";
 import { apoyoDe, estadoConvocatoria, fechaLarga, pesos, solicitudDelMismoPredio } from "./utilidades/reglas";
+import DictamenTecnico from "./vistas/DictamenTecnico";
 import EmisionDictamenes from "./vistas/EmisionDictamenes";
 import PublicacionConvocatorias from "./vistas/PublicacionConvocatorias";
 import RecepcionSolicitudes from "./vistas/RecepcionSolicitudes";
@@ -212,7 +213,7 @@ function RutaRecepcion() {
         onAceptar={async (id) => {
           try {
             await aceptarSolicitud(id);
-            setAviso(`${folioDe(id)}: documentación completa. Pasó a dictamen jurídico.`);
+            setAviso(`${folioDe(id)}: documentación completa. Pasó a dictaminación.`);
           } catch (error) {
             setAviso(`No se guardó: ${error.message}`);
           }
@@ -228,6 +229,64 @@ function RutaRecepcion() {
           } catch (error) {
             setAviso(`No se guardó: ${error.message}`);
           }
+        }}
+      />
+    </>
+  );
+}
+
+// Dictamen de un tipo ya emitido ("TECNICO" o "JURIDICO"), o undefined
+const dictamenDe = (s, tipo) => s.dictamenes?.find((d) => d.tipo === tipo);
+// HU-2.3-01: por ahora solo Manejo Forestal Sustentable tiene dictamen técnico (RO MFS 8.1.1.3)
+const PROGRAMAS_CON_DICTAMEN_TECNICO = ["manejo-forestal"];
+const llevaTecnico = (s) => PROGRAMAS_CON_DICTAMEN_TECNICO.includes(s.programa);
+// En dictamen y sin el dictamen de ese tipo: está en la bandeja de esa área
+const pendienteDe = (s, tipo) => s.estado === ESTADOS.EN_DICTAMEN && !dictamenDe(s, tipo);
+
+// Resumen de lo que pidió una solicitud de MFS, para el Área Técnica
+const lista = (valor) => [].concat(valor ?? []).filter(Boolean).join(", ");
+
+function RutaDictamenTecnico() {
+  const { solicitudes, convocatorias, evaluacionTecnica, dictaminarTecnico } = useAlmacen();
+  const [aviso, setAviso] = useState("");
+  const mfs = solicitudes.filter(llevaTecnico);
+
+  const preparar = (s) => {
+    const tecnico = dictamenDe(s, "TECNICO");
+    return {
+      id: s.id,
+      folio: s.folio,
+      nombre: nombreCompleto(s, convocatorias),
+      programa: nombrePrograma(s.programa),
+      ...estadoDe(s),
+      poligono: s.poligono,
+      documentos: s.documentos,
+      plazo: `Dictaminar a más tardar el ${fechaLarga(s.fechaLimiteDictamen)} (45 días hábiles).`, // N5
+      pidio: [
+        ["Estudios técnicos forestales", lista(s.respuestas.estudiosTecnicos) || "Ninguno"],
+        ["Certificaciones FSC", lista(s.respuestas.certificacionesFsc) || "Ninguna"],
+        ["Superficie que declaró", s.respuestas.superficiePredio ? `${s.respuestas.superficiePredio} ha` : "—"],
+        ["Grupos prioritarios", lista(s.respuestas.gruposPrioritarios) || "—"],
+      ],
+      dictamenTecnico: tecnico && { ...tecnico, fechaTexto: fechaLarga(tecnico.fecha) },
+      faltaJuridico: s.estado === ESTADOS.EN_DICTAMEN && !dictamenDe(s, "JURIDICO"),
+    };
+  };
+
+  return (
+    <>
+      {aviso && <p className="app-aviso app-aviso--suelto" role="status">{aviso}</p>}
+      <DictamenTecnico
+        solicitudes={mfs.filter((s) => pendienteDe(s, "TECNICO")).map(preparar)}
+        emitidos={mfs.filter((s) => dictamenDe(s, "TECNICO")).map(preparar)}
+        cargarEvaluacion={evaluacionTecnica}
+        onEmitir={async (id, datos) => {
+          const dictamen = await dictaminarTecnico(id, datos); // si falla, la vista muestra el error
+          const folio = solicitudes.find((s) => s.id === id)?.folio;
+          const siguiente = !datos.favorable
+            ? "Pasó al listado de no factibles."
+            : dictamen.puntaje !== null ? `Puntaje: ${dictamen.puntaje} de 100.` : "";
+          setAviso(`${folio}: dictamen técnico ${datos.favorable ? "favorable" : "desfavorable"}. ${siguiente}`);
         }}
       />
     </>
@@ -251,10 +310,14 @@ function RutaDictamenes() {
     // Dictamen ya emitido: se abre como documento y se descarga en PDF
     pie: <Link to={`/dictamen/${s.folio}`}>Ver dictamen en PDF</Link>,
   });
-  const enDictamen = solicitudes.filter((s) => s.estado === ESTADOS.EN_DICTAMEN).map(preparar);
+  const enDictamen = solicitudes.filter((s) => pendienteDe(s, "JURIDICO")).map(preparar);
   // Emitidos: favorables y desfavorables, cada uno con su estado
   const emitidos = solicitudes
-    .filter((s) => [ESTADOS.JURIDICO_FAVORABLE, ESTADOS.BENEFICIARIO, ESTADOS.NO_FACTIBLE].includes(s.estado))
+    .filter(
+      (s) =>
+        [ESTADOS.JURIDICO_FAVORABLE, ESTADOS.BENEFICIARIO, ESTADOS.NO_FACTIBLE].includes(s.estado) ||
+        (s.estado === ESTADOS.EN_DICTAMEN && dictamenDe(s, "JURIDICO")) // MFS: espera el técnico
+    )
     .map(preparar);
 
   const folioDe = (id) => solicitudes.find((s) => s.id === id)?.folio;
@@ -296,7 +359,8 @@ function Navegacion() {
     "/recepcion": solicitudes.filter(
       (s) => s.estado === ESTADOS.RECIBIDA && s.delegacion === usuario?.delegacion
     ).length,
-    "/dictamenes": solicitudes.filter((s) => s.estado === ESTADOS.EN_DICTAMEN).length,
+    "/dictamen-tecnico": solicitudes.filter((s) => llevaTecnico(s) && pendienteDe(s, "TECNICO")).length,
+    "/dictamenes": solicitudes.filter((s) => pendienteDe(s, "JURIDICO")).length,
     "/listados": solicitudes.filter((s) => s.estado === ESTADOS.JURIDICO_FAVORABLE).length,
   };
 
@@ -383,7 +447,7 @@ function AvisoConexion() {
 }
 
 export default function App() {
-  const { SOLICITANTE, DIRECCION, DELEGACION, JURIDICO, COMITE } = ROLES;
+  const { SOLICITANTE, DIRECCION, DELEGACION, TECNICO, JURIDICO, COMITE } = ROLES;
   return (
     <ProveedorSesion>
       <ProveedorAlmacen>
@@ -403,6 +467,7 @@ export default function App() {
               {/* Personal de PROBOSQUE */}
               <Route path="/publicar" element={<Protegida roles={[DIRECCION]}><RutaPublicar /></Protegida>} />
               <Route path="/recepcion" element={<Protegida roles={[DELEGACION]}><RutaRecepcion /></Protegida>} />
+              <Route path="/dictamen-tecnico" element={<Protegida roles={[TECNICO]}><RutaDictamenTecnico /></Protegida>} />
               <Route path="/dictamenes" element={<Protegida roles={[JURIDICO]}><RutaDictamenes /></Protegida>} />
               <Route path="/dictamen/:folio" element={<Protegida roles={[JURIDICO, COMITE]}><Documento tipo="dictamen" /></Protegida>} />
               <Route path="/listados" element={<Protegida roles={[COMITE]}><Listados /></Protegida>} />

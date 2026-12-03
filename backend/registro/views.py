@@ -114,7 +114,7 @@ def aplicar_regla(request, solicitud, regla, *args):
     except DjangoValidationError as error:
         raise ValidationError({'non_field_errors': error.messages})
     # Se vuelve a leer de la base: el prefetch_related guardó la lista de documentos de ANTES del cambio
-    solicitud = Solicitud.objects.prefetch_related('documentos').get(pk=solicitud.pk)
+    solicitud = Solicitud.objects.prefetch_related('documentos', 'dictamenes').get(pk=solicitud.pk)
     return Response(SolicitudSerializer(solicitud, context={'request': request}).data)
 
 
@@ -135,7 +135,7 @@ class ConvocatoriaViewSet(viewsets.ModelViewSet):
 class SolicitudViewSet(viewsets.ModelViewSet):
     """HU-1.2-01: el solicitante registra (POST). HU-1.2-02: la ventanilla consulta (GET)."""
     # select_related y prefetch_related traen convocatoria, programa y documentos en pocas consultas
-    queryset = Solicitud.objects.select_related('convocatoria__programa').prefetch_related('documentos')
+    queryset = Solicitud.objects.select_related('convocatoria__programa').prefetch_related('documentos', 'dictamenes')
     serializer_class = SolicitudSerializer
     filterset_class = SolicitudFiltro
     http_method_names = ['get', 'post', 'head', 'options']  # el estado cambia solo con las acciones

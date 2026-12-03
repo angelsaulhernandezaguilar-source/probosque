@@ -49,4 +49,9 @@ class DictamenSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
 
     class Meta:
         model = Dictamen
-        fields = ['id', 'solicitud', 'folio', 'tipo', 'resultado', 'observaciones', 'fecha']
+        fields = [
+            'id', 'solicitud', 'folio', 'tipo', 'resultado', 'observaciones', 'fecha',
+            # HU-2.3-01: solo el dictamen técnico. Superficie total, sobreposiciones y puntaje los calcula el sistema.
+            'superficie_arbolada', 'evaluacion', 'superficie_total', 'sobreposiciones', 'puntaje',
+        ]
+        read_only_fields = ['superficie_total', 'sobreposiciones', 'puntaje']

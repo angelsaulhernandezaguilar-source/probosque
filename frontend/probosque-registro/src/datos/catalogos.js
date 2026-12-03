@@ -68,9 +68,9 @@ export const ESTADOS = {
 export const ETIQUETA_ESTADO = {
   RECIBIDA: "Recibida en la delegación (en cotejo de documentos)",
   SUBSANACION: "Documentación incompleta: en plazo para subsanar",
-  EN_DICTAMEN: "Documentación completa: en dictamen jurídico",
-  JURIDICO_FAVORABLE: "Dictamen jurídico favorable",
-  NO_FACTIBLE: "Dictamen jurídico desfavorable: no factible",
+  EN_DICTAMEN: "Documentación completa: en dictaminación (técnica y jurídica)",
+  JURIDICO_FAVORABLE: "Dictámenes favorables: solicitud factible",
+  NO_FACTIBLE: "Dictamen desfavorable: no factible",
   BENEFICIARIO: "Aprobada por el Comité: persona beneficiaria del programa",
 };
 
@@ -78,8 +78,8 @@ export const ETIQUETA_ESTADO = {
 export const ESTADO_CORTO = {
   RECIBIDA: "Por cotejar",
   SUBSANACION: "En subsanación",
-  EN_DICTAMEN: "En dictamen jurídico",
-  JURIDICO_FAVORABLE: "Jurídico favorable",
+  EN_DICTAMEN: "En dictamen",
+  JURIDICO_FAVORABLE: "Factible",
   NO_FACTIBLE: "No factible",
   BENEFICIARIO: "Beneficiario",
 };

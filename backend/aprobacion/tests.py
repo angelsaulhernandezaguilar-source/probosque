@@ -339,3 +339,131 @@ class FlujoAprobacionTests(APITestCase):
         registro = self.solicitud.fecha_registro
         self.assertEqual(r.data['limite_aviso_faltantes'], (registro + timedelta(days=10)).isoformat())
         self.assertEqual(r.data['fecha_limite_dictamen'], sumar_dias_habiles(registro, 45).isoformat())
+
+
+# ---------- HU-2.3-01 · Dictamen técnico de Manejo Forestal Sustentable ----------
+
+def cuadro(lon, lat, lado=0.01):
+    """Polígono cuadrado de prueba cerca de Toluca. 0.01° de lado ≈ 1 km → unas 110 ha."""
+    from django.contrib.gis.geos import MultiPolygon, Polygon
+    return MultiPolygon(Polygon((
+        (lon, lat), (lon + lado, lat), (lon + lado, lat + lado), (lon, lat + lado), (lon, lat),
+    )), srid=4326)
+
+
+@override_settings(MEDIA_ROOT=MEDIA_PRUEBAS)
+class DictamenTecnicoMfsTests(APITestCase):
+    def setUp(self):
+        hoy = timezone.localdate()
+        self.convocatoria = Convocatoria.objects.create(
+            programa=Programa.objects.get(clave='manejo-forestal'), texto='Prueba MFS',
+            fecha_apertura=hoy - timedelta(days=5), fecha_clausura=hoy + timedelta(days=60),
+        )
+        self.solicitud = self.crear_solicitud(cuadro(-99.70, 19.30))
+
+    def crear_solicitud(self, poligono, correo='mfs@correo.mx'):
+        solicitud = Solicitud.objects.create(
+            convocatoria=self.convocatoria, tipo_persona='Núcleo Agrario', nombres='Ejido', primer_apellido='MFS',
+            telefono='7221234567', correo=correo, delegacion='Toluca', poligono=poligono,
+            datos_programa={'estudiosTecnicos': ['Maderable'], 'superficiePredio': 110,
+                            'gruposPrioritarios': ['Repatriadas']},
+        )
+        solicitud.aceptar_expediente()  # cotejo de la delegación: queda EN_DICTAMEN
+        return solicitud
+
+    def todo_si(self):
+        from aprobacion.criterios_mfs import TABLAS
+        return {'ETF': {str(c[0]): True for c in TABLAS['ETF']['criterios']}}
+
+    def tecnico(self, resultado='FAVORABLE', solicitud=None, arbolada='80', evaluacion=None, observaciones=''):
+        return self.client.post('/api/dictamenes/', {
+            'solicitud': (solicitud or self.solicitud).id, 'tipo': 'TECNICO', 'resultado': resultado,
+            'superficie_arbolada': arbolada, 'evaluacion': evaluacion if evaluacion is not None else self.todo_si(),
+            'observaciones': observaciones,
+        }, format='json')
+
+    def juridico(self, resultado='FAVORABLE'):
+        return self.client.post('/api/dictamenes/', {
+            'solicitud': self.solicitud.id, 'tipo': 'JURIDICO', 'resultado': resultado,
+            'observaciones': 'Motivo' if resultado == 'DESFAVORABLE' else '',
+        }, format='json')
+
+    def estado(self):
+        self.solicitud.refresh_from_db()
+        return self.solicitud.estado
+
+    def test_la_evaluacion_trae_la_tabla_la_superficie_y_las_sugerencias(self):
+        r = self.client.get(f'/api/dictamenes/evaluacion-tecnica/?solicitud={self.solicitud.id}')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual([t['clave'] for t in r.data['tablas']], ['ETF'])
+        criterios = {c['numero']: c for c in r.data['tablas'][0]['criterios']}
+        self.assertEqual(len(criterios), 17)
+        self.assertTrue(criterios[7]['automatico'])      # sobreposición: la contesta PostGIS
+        self.assertTrue(criterios[7]['valor'])           # no hay otro predio encimado
+        self.assertTrue(criterios[16]['sugerido'])       # marcó "Repatriadas" en el formulario
+        self.assertGreater(r.data['superficie_total'], 100)  # ~110 ha calculadas del polígono
+        self.assertEqual(r.data['superficie_minima'], 7)
+
+    def test_hacen_falta_los_dos_dictamenes_favorables_en_cualquier_orden(self):
+        r = self.tecnico()
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(float(r.data['puntaje']), 100.0)
+        self.assertEqual(self.estado(), 'EN_DICTAMEN')  # falta el jurídico
+        self.assertIn('Falta el dictamen jurídico', self.solicitud.historial[-1]['nota'])
+        self.assertEqual(self.juridico().status_code, 201)
+        self.assertEqual(self.estado(), 'JURIDICO_FAVORABLE')
+
+        # Al revés: primero el jurídico
+        otra = self.crear_solicitud(cuadro(-99.50, 19.10), 'otra@correo.mx')
+        self.solicitud = otra
+        self.juridico()
+        self.assertEqual(self.estado(), 'EN_DICTAMEN')
+        self.assertIn('Falta el dictamen técnico', self.solicitud.historial[-1]['nota'])
+        self.tecnico()
+        self.assertEqual(self.estado(), 'JURIDICO_FAVORABLE')
+        r = self.client.get(f'/api/solicitudes/{otra.id}/')
+        self.assertEqual({d['tipo'] for d in r.data['dictamenes']}, {'TECNICO', 'JURIDICO'})
+
+    def test_tecnico_desfavorable_queda_no_factible(self):
+        self.assertEqual(self.tecnico('DESFAVORABLE').status_code, 400)  # sin motivo
+        r = self.tecnico('DESFAVORABLE', observaciones='Sin superficie arbolada aprovechable.')
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(self.estado(), 'NO_FACTIBLE')
+
+    def test_hay_que_contestar_todos_los_criterios(self):
+        evaluacion = self.todo_si()
+        del evaluacion['ETF']['3']
+        r = self.tecnico(evaluacion=evaluacion)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('evaluacion', r.data)
+        self.assertEqual(self.tecnico(arbolada=None).status_code, 400)  # pidió PMF: la superficie arbolada es obligatoria
+
+    def test_superficie_arbolada_minima_y_maxima(self):
+        r = self.tecnico(arbolada='6')  # PMF: más de 7 ha (RO 7.2)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('7', str(r.data['superficie_arbolada']))
+        self.assertEqual(self.tecnico(arbolada='500').status_code, 400)  # más que el polígono
+        r = self.tecnico('DESFAVORABLE', arbolada='6', observaciones='Menos de 7 ha arboladas.')
+        self.assertEqual(r.status_code, 201, r.data)
+
+    def test_la_sobreposicion_la_detecta_postgis_y_baja_el_puntaje(self):
+        encimada = self.crear_solicitud(cuadro(-99.695, 19.305), 'vecina@correo.mx')  # se encima con la primera
+        r = self.tecnico(solicitud=encimada)  # manda "Sí, no tiene sobreposición", pero el sistema lo corrige
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data['sobreposiciones'], [self.solicitud.folio])
+        self.assertFalse(r.data['evaluacion']['ETF']['7'])
+        self.assertEqual(float(r.data['puntaje']), 99.0)  # criterio 7: Sí = 4, No = 3
+
+    def test_no_se_emite_dos_veces_ni_para_otro_programa(self):
+        self.tecnico()
+        self.assertEqual(self.tecnico().status_code, 400)
+        peg = Convocatoria.objects.create(
+            programa=Programa.objects.get(clave='guardabosques'), texto='PEG',
+            fecha_apertura=self.convocatoria.fecha_apertura, fecha_clausura=self.convocatoria.fecha_clausura,
+        )
+        otra = Solicitud.objects.create(
+            convocatoria=peg, tipo_persona='Núcleo Agrario', nombres='Ejido', primer_apellido='PEG',
+            telefono='7221234567', correo='peg@correo.mx', delegacion='Toluca',
+        )
+        otra.aceptar_expediente()
+        self.assertEqual(self.tecnico(solicitud=otra).status_code, 400)

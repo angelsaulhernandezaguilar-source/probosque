@@ -2,7 +2,7 @@ import logging
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
@@ -12,7 +12,8 @@ from registro.models import Solicitud
 from registro.serializers import SolicitudSerializer
 from registro.views import aplicar_regla
 
-from .models import Dictamen
+from . import criterios_mfs
+from .models import Dictamen, dictamenes_requeridos, hectareas, sobreposiciones_de
 from .notificaciones import avisar_alta_beneficiario, avisar_faltantes, enviar_contrato
 from .serializers import (
     AprobarListadoSerializer, DictamenSerializer, EnvioContratoSerializer, FaltantesSerializer,
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 class ExpedienteViewSet(viewsets.GenericViewSet):
     """HU-2.1-01: la Delegación Regional coteja el expediente.
     No tiene lista propia: solo las dos acciones sobre una solicitud."""
-    queryset = Solicitud.objects.select_related('convocatoria__programa').prefetch_related('documentos')
+    queryset = Solicitud.objects.select_related('convocatoria__programa').prefetch_related('documentos', 'dictamenes')
     serializer_class = SolicitudSerializer
 
     @extend_schema(request=None, responses=SolicitudSerializer)
@@ -78,16 +79,61 @@ class ExpedienteViewSet(viewsets.GenericViewSet):
             f'La persona ya forma parte del programa (folio de proyecto {datos.validated_data["folio_proyecto"]}).',
             evento='CONTRATO_ENVIADO',
         )
-        solicitud = Solicitud.objects.prefetch_related('documentos').get(pk=solicitud.pk)
+        solicitud = Solicitud.objects.prefetch_related('documentos', 'dictamenes').get(pk=solicitud.pk)
         return Response(SolicitudSerializer(solicitud, context={'request': request}).data)
 
 
 class DictamenViewSet(viewsets.ModelViewSet):
-    """HU-2.4-01: la Unidad Jurídica emite el dictamen (POST) y consulta los emitidos (GET)."""
+    """HU-2.3-01 y HU-2.4-01: el área técnica y la Unidad Jurídica emiten su dictamen (POST)
+    y consultan los emitidos (GET)."""
     queryset = Dictamen.objects.select_related('solicitud')
     serializer_class = DictamenSerializer
     filterset_fields = ['solicitud', 'tipo', 'resultado']
     http_method_names = ['get', 'post', 'head', 'options']  # un dictamen emitido no se edita ni se borra
+
+    @extend_schema(
+        parameters=[OpenApiParameter('solicitud', int, required=True, description='id de la solicitud')],
+        responses=None,
+    )
+    @action(detail=False, methods=['get'], url_path='evaluacion-tecnica')
+    def evaluacion_tecnica(self, request):
+        """GET /api/dictamenes/evaluacion-tecnica/?solicitud=<id> · HU-2.3-01: lo que necesita la pantalla
+        del dictamen técnico (RO MFS 8.1.1.3): tablas de criterios que aplican, superficie del polígono,
+        sobreposiciones y sugerencias. No guarda nada."""
+        try:
+            solicitud = Solicitud.objects.select_related('convocatoria__programa').get(pk=request.query_params.get('solicitud'))
+        except (Solicitud.DoesNotExist, ValueError, TypeError):
+            raise ValidationError({'solicitud': ['No existe esa solicitud.']})
+        if Dictamen.Tipo.TECNICO not in dictamenes_requeridos(solicitud):
+            raise ValidationError({'solicitud': ['Este programa todavía no tiene dictamen técnico en el sistema.']})
+
+        datos = solicitud.datos_programa or {}
+        sobreposiciones = sobreposiciones_de(solicitud)
+        sugeridos = criterios_mfs.sugerencias(datos)
+        tabla_auto, numero_auto = criterios_mfs.CRITERIO_SOBREPOSICION
+        tablas = []
+        for clave in criterios_mfs.tablas_de(datos):
+            criterios = []
+            for numero, texto, si, no in criterios_mfs.TABLAS[clave]['criterios']:
+                automatico = solicitud.poligono is not None and (clave, numero) == (tabla_auto, numero_auto)
+                criterios.append({
+                    'numero': numero, 'texto': texto, 'si': si, 'no': no,
+                    'automatico': automatico,  # lo contesta PostGIS: la pantalla no deja cambiarlo
+                    'valor': (not sobreposiciones) if automatico else None,
+                    'sugerido': sugeridos.get(clave, {}).get(numero, False),
+                })
+            tablas.append({'clave': clave, 'titulo': criterios_mfs.TABLAS[clave]['titulo'], 'criterios': criterios})
+
+        minima = criterios_mfs.superficie_minima(datos)
+        return Response({
+            'solicitud': solicitud.id,
+            'superficie_total': hectareas(solicitud.poligono) if solicitud.poligono else None,
+            'superficie_declarada': datos.get('superficiePredio'),
+            'superficie_minima': minima,
+            'pide_superficie_arbolada': criterios_mfs.pide_estudio_tecnico(datos),
+            'sobreposiciones': sobreposiciones,
+            'tablas': tablas,
+        })
 
 
 class ListadoViewSet(viewsets.ViewSet):
@@ -96,7 +142,7 @@ class ListadoViewSet(viewsets.ViewSet):
     si una solicitud falla, ninguna cambia."""
 
     def _respuesta(self, request, ids):
-        solicitudes = Solicitud.objects.filter(pk__in=ids).prefetch_related('documentos').select_related('convocatoria__programa')
+        solicitudes = Solicitud.objects.filter(pk__in=ids).prefetch_related('documentos', 'dictamenes').select_related('convocatoria__programa')
         return Response(SolicitudSerializer(solicitudes, many=True, context={'request': request}).data)
 
     @extend_schema(request=AprobarListadoSerializer, responses=None)
