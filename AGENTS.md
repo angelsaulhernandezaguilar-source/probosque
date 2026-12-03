@@ -247,6 +247,7 @@ probosque/
 | HU-1.2-02 Ventanilla | 🟡 | Consulta en Recepción y admin; registrar desde ventanilla solo en el admin |
 | HU-1.3-01 Información geográfica | ✅ | `registro/geo.py` lee KML, KMZ, GeoJSON o Shapefile en `.zip` → `Solicitud.poligono` y `ubicacion` |
 | HU-2.1-01 Recepción de expedientes | ✅ | `/api/expedientes/<id>/aceptar/` y `/rechazar/` + pantalla Recepción |
+| HU-2.3-01 Dictamen técnico (solo MFS) | ✅ | `Dictamen` tipo `TECNICO` + `aprobacion/criterios_mfs.py` (tablas de puntos RO MFS 8.1.1.3) + `/api/dictamenes/evaluacion-tecnica/` + pantalla "Dictamen técnico" (rol Área Técnica) |
 | HU-2.4-01 Dictamen jurídico | ✅ | `Dictamen` + `/api/dictamenes/` + pantalla Dictámenes |
 
 ### Backend · app `registro` (módulo 1)
@@ -258,8 +259,9 @@ probosque/
 - Rutas: `/api/programas/`, `/api/convocatorias/` (`?programa=`), `/api/solicitudes/` (`?folio=`, `?estado=`, `?delegacion=`, `?programa=`), `/api/solicitudes/<id>/reenviar/`, `/api/documentos/` (multipart).
 
 ### Backend · app `aprobacion` (módulo 2)
-- `Dictamen`: tipo (`TECNICO` bloqueado hasta la HU-2.3-01, `JURIDICO`), resultado, observaciones (obligatorias si es desfavorable) y fecha. `save()` cambia el estado de la solicitud dentro de `transaction.atomic()`.
-- Rutas: `/api/expedientes/<id>/aceptar/`, `/api/expedientes/<id>/rechazar/` (`{"faltantes": "..."}`) y `/api/dictamenes/`. Usa `SimpleRouter` para no duplicar la raíz `/api/`.
+- `Dictamen`: tipo (`TECNICO` solo para MFS, `JURIDICO`), resultado, observaciones (obligatorias si es desfavorable) y fecha. `dictamenes_requeridos()`: MFS necesita técnico y jurídico (en cualquier orden), los demás solo jurídico. Uno desfavorable → `NO_FACTIBLE`; todos favorables → `JURIDICO_FAVORABLE` (en React se muestra "Factible"); si falta uno, solo se anota en el historial. Todo dentro de `transaction.atomic()`.
+- Dictamen técnico (HU-2.3-01): el sistema calcula `superficie_total` (polígono en EPSG 6372), `sobreposiciones` (PostGIS `__intersects` con más de 0.01 ha encimada) y `puntaje` (promedio de las tablas que aplican); el área técnica captura `superficie_arbolada` (mínimo más de 7 ha si pide PMF, RO 7.2) y `evaluacion` (Sí/No por criterio). Por definir: puntos de los criterios 10 y 17 de cadena de custodia (ilegibles en el PDF) y cómo combinar dos tablas.
+- Rutas: `/api/expedientes/<id>/aceptar/`, `/api/expedientes/<id>/rechazar/` (`{"faltantes": "..."}`), `/api/dictamenes/` y `/api/dictamenes/evaluacion-tecnica/?solicitud=<id>`. Usa `SimpleRouter` para no duplicar la raíz `/api/`.
 
 ### Frontend · `frontend/probosque-registro`
 - Lo bajé de un repositorio de GitHub que ya no se usará; su `.git` viejo quedó respaldado en `~/Desktop/probosque-respaldo/` (fuera del proyecto).
@@ -283,7 +285,7 @@ probosque/
 - Recepción no muestra las solicitudes en subsanación. (Ya resuelto: en Mi estatus el solicitante reemplaza archivos al subsanar; `POST /api/solicitudes/<id>/reenviar/` acepta multipart y sustituye los documentos del mismo tipo.)
 - Nada desecha la solicitud cuando vence el plazo de subsanación; solo se bloquea el reenvío.
 - Invitar al equipo como colaboradores del repositorio (Settings → Collaborators).
-- Siguientes HU del módulo 2: 2.2 (cruce con `ZonaEspecial`), 2.3 (dictamen técnico), 2.5 en adelante.
+- Siguientes HU del módulo 2: 2.2 (cruce con `ZonaEspecial`; el dictamen técnico de MFS ya revisa sobreposiciones, falta ANP y zonas), dictamen técnico de los otros 5 programas.
 
 ### Trampas conocidas en esta computadora
 - En Git Bash, `curl` manda los acentos mal codificados: enviar JSON desde un archivo UTF-8 con `--data-binary @archivo.json`.

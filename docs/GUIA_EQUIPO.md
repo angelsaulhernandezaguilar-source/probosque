@@ -130,13 +130,14 @@ Convocatoria abierta: Plantaciones Sustentables
   CC-2026-0004     Dictamen jurídico favorable
   RHF-2026-0005    No factible
   PEG-2026-0006    Recibida en la delegación
-Listo: 6 convocatorias abiertas y 6 solicitudes de prueba.
+  MFS-2026-0007    Documentación completa, en dictamen
+Listo: 6 convocatorias abiertas y 7 solicitudes de prueba nuevas.
 ```
 
 ### Qué carga
 
 - **Una convocatoria abierta por programa** (los 6), cada una con su **RO real** en PDF (tomada de `docs/reglas-operacion/`). Abren el 1 de enero del año en curso y cierran 90 días después de cargar los datos. Si el programa ya tenía una convocatoria abierta, se usa esa y no se crea otra.
-- **6 solicitudes**, una en cada paso del trámite, para que todas las pantallas tengan algo que mostrar:
+- **7 solicitudes**, una en cada paso del trámite, para que todas las pantallas tengan algo que mostrar:
 
 | Programa | Estado | Para probar |
 |---|---|---|
@@ -146,16 +147,17 @@ Listo: 6 convocatorias abiertas y 6 solicitudes de prueba.
 | Capturando Carbono | Jurídico favorable | Dictamen en PDF y Listados (techo presupuestal) |
 | Restauración | No factible | Dictamen desfavorable con su motivo |
 | Guardabosques | Recibida | Recepción (Guardabosques aún no tiene formulario en React) |
+| Manejo Forestal | En dictamen | Dictamen técnico (Área Técnica) y dictamen jurídico: con los dos favorables queda factible |
 
 - Cada solicitud trae el polígono de ejemplo (`docs/pruebas/predio_las_trancas.kml`, Amecameca), una identificación y una CURP de prueba en PDF, y una CLABE válida.
-- Los correos terminan en `@datos-prueba.mx`. Así el comando reconoce que ya cargó los datos: **si lo corres dos veces, no duplica nada**.
+- Los correos terminan en `@datos-prueba.mx`. Así el comando reconoce qué solicitudes ya cargó: **si lo corres dos veces, no duplica nada**, y si alguien agrega una solicitud nueva a la lista, basta con volver a correrlo.
 
 ### Entrar al portal con cada rol
 
 El portal pide iniciar sesión y muestra solo las pantallas del rol (el detalle está en `frontend/probosque-registro/README.md`):
 
-- **Personal de PROBOSQUE:** en **Ingresar** están las cuentas de demostración (Dirección General, una ventanilla por delegación, Unidad Jurídica y Comité). Todas usan la contraseña `probosque2026`. Cada ventanilla solo ve los expedientes de su delegación.
-- **Solicitante de prueba:** en **Ingresar → Crea tu cuenta** usa el correo de la solicitud que quieras ver, de `solicitante1@datos-prueba.mx` a `solicitante6@datos-prueba.mx` (en el orden de la tabla), y entra a **Mis solicitudes**. Ahí están el estatus, el polígono en el mapa y el acuse en PDF.
+- **Personal de PROBOSQUE:** en **Ingresar** están las cuentas de demostración (Dirección General, una ventanilla por delegación, Área Técnica, Unidad Jurídica y Comité). Todas usan la contraseña `probosque2026`. Cada ventanilla solo ve los expedientes de su delegación.
+- **Solicitante de prueba:** en **Ingresar → Crea tu cuenta** usa el correo de la solicitud que quieras ver, de `solicitante1@datos-prueba.mx` a `solicitante7@datos-prueba.mx` (en el orden de la tabla), y entra a **Mis solicitudes**. Ahí están el estatus, el polígono en el mapa y el acuse en PDF.
 
 ### Volver a empezar desde cero
 

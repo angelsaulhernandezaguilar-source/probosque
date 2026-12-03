@@ -8,6 +8,7 @@ export const ROLES = {
   SOLICITANTE: "solicitante",
   DIRECCION: "direccion",
   DELEGACION: "delegacion",
+  TECNICO: "tecnico",
   JURIDICO: "juridico",
   COMITE: "comite",
 };
@@ -16,6 +17,7 @@ export const NOMBRE_ROL = {
   [ROLES.SOLICITANTE]: "Persona solicitante",
   [ROLES.DIRECCION]: "Dirección General",
   [ROLES.DELEGACION]: "Delegación Regional Forestal",
+  [ROLES.TECNICO]: "Área Técnica del Programa",
   [ROLES.JURIDICO]: "Unidad Jurídica",
   [ROLES.COMITE]: "Instancia Ejecutora / Comité",
 };
@@ -25,6 +27,7 @@ export const INICIO_DE_ROL = {
   [ROLES.SOLICITANTE]: "/estatus",
   [ROLES.DIRECCION]: "/publicar",
   [ROLES.DELEGACION]: "/recepcion",
+  [ROLES.TECNICO]: "/dictamen-tecnico",
   [ROLES.JURIDICO]: "/dictamenes",
   [ROLES.COMITE]: "/listados",
 };
@@ -35,6 +38,7 @@ export const SECCIONES = [
   { a: "/estatus", texto: "Mis solicitudes", roles: [ROLES.SOLICITANTE] },
   { a: "/publicar", texto: "Publicar", roles: [ROLES.DIRECCION] },
   { a: "/recepcion", texto: "Recepción", roles: [ROLES.DELEGACION] },
+  { a: "/dictamen-tecnico", texto: "Dictamen técnico", roles: [ROLES.TECNICO] }, // HU-2.3-01 (por ahora solo MFS)
   { a: "/dictamenes", texto: "Dictámenes", roles: [ROLES.JURIDICO] },
   { a: "/listados", texto: "Listados", roles: [ROLES.COMITE] },
   { a: "/resultados", texto: "Resultados", roles: [ROLES.COMITE, ROLES.JURIDICO] }, // HU-2.5-01 consulta
@@ -64,6 +68,7 @@ export const CUENTAS_DEMO = [
     rol: ROLES.DELEGACION,
     delegacion,
   })),
+  { correo: "tecnico@probosque.test", nombre: "Área Técnica del Programa", rol: ROLES.TECNICO },
   { correo: "juridico@probosque.test", nombre: "Unidad Jurídica", rol: ROLES.JURIDICO },
   { correo: "comite@probosque.test", nombre: "Comité de Admisión", rol: ROLES.COMITE },
 ];

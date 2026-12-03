@@ -24,6 +24,14 @@ export function ordenCronologico(solicitudes) {
   );
 }
 
+// Orden del listado preliminar. Si las solicitudes tienen puntaje del dictamen técnico (MFS),
+// va primero el puntaje más alto y, si empatan, la que se registró antes (RO MFS 8.1.1.3).
+// Sin puntaje (los demás programas) queda el orden cronológico.
+export function ordenPrioridad(solicitudes) {
+  const puntaje = (s) => (s.puntajeTecnico === null || s.puntajeTecnico === undefined ? -1 : Number(s.puntajeTecnico));
+  return ordenCronologico(solicitudes).sort((a, b) => puntaje(b) - puntaje(a)); // sort es estable: respeta la fecha
+}
+
 // Recorre la lista en orden y va restando del techo presupuestal.
 //   solicitudes: [{ id, monto }] ya ordenadas. monto en pesos; 0 = apoyo en especie (solo planta).
 //   techo: presupuesto autorizado en pesos.
