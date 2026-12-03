@@ -33,7 +33,7 @@ describe("numeroContrato", () => {
 });
 
 // ---------- Vista del Comité ----------
-import { contratoParaEnviar, envioDeContrato, listasParaContrato } from "./contratos";
+import { beneficiariosDe, contratoParaEnviar, envioDeContrato } from "./contratos";
 
 const historial = (...estados) => estados.map(([estado, fecha, extra]) => ({ estado, fecha, nota: "", ...extra }));
 const aprobada = (id, extra = {}) => ({
@@ -45,19 +45,22 @@ const conDictamen = (id, extraHistorial = []) => ({
   historial: historial(["RECIBIDA", "2026-10-01"], ["EN_DICTAMEN", "2026-10-05"], ["JURIDICO_FAVORABLE", "2026-10-20"], ...extraHistorial),
 });
 
-describe("listasParaContrato", () => {
-  it("solo deja las que cumplen ventanilla, dictamen favorable y listado definitivo", () => {
-    const solicitudes = [
-      conDictamen(1),
-      conDictamen(2),
-      { id: 3, estado: "JURIDICO_FAVORABLE", historial: historial(["RECIBIDA", "2026-10-01"]) }, // sin ventanilla
-      { ...conDictamen(4), estado: "NO_FACTIBLE" },
-    ];
-    const resultados = [aprobada(1), aprobada(2, { resultado: "ESPERA", folioProyecto: "" }), aprobada(3), aprobada(4)];
-    const filas = listasParaContrato(resultados, solicitudes);
-    expect(filas.map((f) => f.id)).toEqual([1]);
-    expect(filas[0].fechas).toEqual({ ventanilla: "2026-10-05", dictamen: "2026-10-20", listado: "2026-11-20" });
-    expect(filas[0].envio).toBeNull();
+describe("beneficiariosDe", () => {
+  const convocatorias = [{ id: 3, programa: "manejo-forestal", fechaApertura: "2026-02-02" }];
+  const beneficiario = (id, folioProyecto) => ({
+    ...conDictamen(id), estado: "BENEFICIARIO", convocatoriaId: 3, nombres: `Ejido ${id}`, delegacion: "Toluca",
+    folioProyecto, montoAprobado: 65000, fechaAprobacionComite: "2026-11-20",
+  });
+
+  it("solo toma las solicitudes con estado BENEFICIARIO de la base, ordenadas por folio de proyecto", () => {
+    const solicitudes = [beneficiario(2, "MFS-2026-P002"), conDictamen(5), beneficiario(1, "MFS-2026-P001")];
+    const filas = beneficiariosDe(convocatorias, solicitudes);
+    expect(filas.map((f) => f.folioProyecto)).toEqual(["MFS-2026-P001", "MFS-2026-P002"]);
+    expect(filas[0]).toMatchObject({
+      nombre: "Ejido 1", programa: "manejo-forestal", ejercicio: "2026", monto: 65000, delegacion: "Toluca",
+      fechas: { ventanilla: "2026-10-05", dictamen: "2026-10-20", listado: "2026-11-20" },
+      envio: null,
+    });
   });
 
   it("encuentra el último envío del contrato en el historial", () => {

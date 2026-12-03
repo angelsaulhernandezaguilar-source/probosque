@@ -16,6 +16,7 @@ const RUTA = {
   [ESTADOS.EN_DICTAMEN]: ["hecho", "hecho", "actual", ""],
   [ESTADOS.JURIDICO_FAVORABLE]: ["hecho", "hecho", "hecho", "actual"],
   [ESTADOS.NO_FACTIBLE]: ["hecho", "hecho", "negativo", ""],
+  [ESTADOS.BENEFICIARIO]: ["hecho", "hecho", "hecho", "hecho"],
 };
 
 const PASOS = [

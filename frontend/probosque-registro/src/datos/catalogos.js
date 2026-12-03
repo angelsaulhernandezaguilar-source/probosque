@@ -62,6 +62,7 @@ export const ESTADOS = {
   EN_DICTAMEN: "EN_DICTAMEN",
   JURIDICO_FAVORABLE: "JURIDICO_FAVORABLE",
   NO_FACTIBLE: "NO_FACTIBLE",
+  BENEFICIARIO: "BENEFICIARIO", // HU-2.5-01: aprobada por el Comité en el listado definitivo
 };
 
 export const ETIQUETA_ESTADO = {
@@ -70,6 +71,7 @@ export const ETIQUETA_ESTADO = {
   EN_DICTAMEN: "Documentación completa: en dictamen jurídico",
   JURIDICO_FAVORABLE: "Dictamen jurídico favorable",
   NO_FACTIBLE: "Dictamen jurídico desfavorable: no factible",
+  BENEFICIARIO: "Aprobada por el Comité: persona beneficiaria del programa",
 };
 
 // Texto corto para las píldoras de las bandejas (Recepción, Dictámenes, Mis solicitudes)
@@ -79,6 +81,7 @@ export const ESTADO_CORTO = {
   EN_DICTAMEN: "En dictamen jurídico",
   JURIDICO_FAVORABLE: "Jurídico favorable",
   NO_FACTIBLE: "No factible",
+  BENEFICIARIO: "Beneficiario",
 };
 
 // Clase de color de la píldora según el estado ("" = verde normal)

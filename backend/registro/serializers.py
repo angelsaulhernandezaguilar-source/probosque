@@ -87,6 +87,7 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
             'telefono', 'correo', 'delegacion', 'municipio', 'poligono', 'ubicacion',
             'datos_programa', 'estado', 'fecha_registro', 'limite_subsanacion',
             'limite_aviso_faltantes', 'fecha_limite_dictamen', 'historial', 'documentos', 'apoyo',
+            'folio_proyecto', 'monto_aprobado', 'fecha_aprobacion_comite',
         ]
         # El estado solo cambia con las acciones (aceptar, rechazar, dictaminar...), nunca editándolo directo.
         # El polígono se llena al subir el archivo SIG.

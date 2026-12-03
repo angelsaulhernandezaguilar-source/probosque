@@ -13,6 +13,7 @@ import Ingreso from "./paginas/Ingreso";
 import RegistrarBeneficiario from "./paginas/RegistrarBeneficiario";
 import Listados from "./paginas/Listados";
 import ContratosAdhesion from "./paginas/ContratosAdhesion";
+import Beneficiarios from "./paginas/Beneficiarios";
 import Contratos from "./paginas/Contratos";
 import Resultados from "./paginas/Resultados";
 import { apoyoDe, estadoConvocatoria, fechaLarga, pesos, solicitudDelMismoPredio } from "./utilidades/reglas";
@@ -253,7 +254,7 @@ function RutaDictamenes() {
   const enDictamen = solicitudes.filter((s) => s.estado === ESTADOS.EN_DICTAMEN).map(preparar);
   // Emitidos: favorables y desfavorables, cada uno con su estado
   const emitidos = solicitudes
-    .filter((s) => s.estado === ESTADOS.JURIDICO_FAVORABLE || s.estado === ESTADOS.NO_FACTIBLE)
+    .filter((s) => [ESTADOS.JURIDICO_FAVORABLE, ESTADOS.BENEFICIARIO, ESTADOS.NO_FACTIBLE].includes(s.estado))
     .map(preparar);
 
   const folioDe = (id) => solicitudes.find((s) => s.id === id)?.folio;
@@ -408,6 +409,7 @@ export default function App() {
               <Route path="/resultados" element={<Protegida roles={[COMITE, JURIDICO]}><Resultados /></Protegida>} />
               <Route path="/contratos" element={<Protegida roles={[JURIDICO]}><Contratos /></Protegida>} />
               <Route path="/adhesion" element={<Protegida roles={[COMITE]}><ContratosAdhesion /></Protegida>} />
+              <Route path="/beneficiarios" element={<Protegida roles={[COMITE, DIRECCION]}><Beneficiarios /></Protegida>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>

@@ -17,6 +17,12 @@ const TONO = {
   [RESULTADO.SIN_MONTO]: "app-etiqueta--cerrada",
 };
 
+// Resultado de los correos de alta (folio para crear la cuenta) que manda Django al aprobar
+const avisoCorreos = ({ sinCorreo }) =>
+  sinCorreo.length === 0
+    ? "Se les envió un correo con su folio para crear su cuenta en el sistema."
+    : `No se pudo enviar el correo de alta a: ${sinCorreo.join(", ")}. Avísales por otro medio para que creen su cuenta.`;
+
 const nombreDe = (s) =>
   [s.nombres, s.apellidos, s.segundoApellido].filter(Boolean).join(" ") || s.razonSocial || s.folio;
 
@@ -26,7 +32,9 @@ const nombreDe = (s) =>
 //    la que ya no alcanza queda en lista de espera.
 // 3) Listado definitivo: al aprobarlo, cada solicitud aprobada recibe su folio de proyecto.
 export default function Listados() {
-  const { solicitudes, convocatorias, cargando } = useAlmacen();
+  const { solicitudes, convocatorias, cargando, aprobarListado, reabrirListado } = useAlmacen();
+  const [aviso, setAviso] = useState(null); // { texto, error }
+  const [guardando, setGuardando] = useState(false);
   const [convocatoriaId, setConvocatoriaId] = useState(null);
   const [listado, setListado] = useState({ techo: "", montos: {} });
 
@@ -39,7 +47,9 @@ export default function Listados() {
   useEffect(() => {
     if (convocatoriaId !== null || convocatorias.length === 0) return;
     const conDictamen = convocatorias.find((c) =>
-      solicitudes.some((s) => s.convocatoriaId === c.id && s.estado === ESTADOS.JURIDICO_FAVORABLE)
+      solicitudes.some(
+        (s) => s.convocatoriaId === c.id && [ESTADOS.JURIDICO_FAVORABLE, ESTADOS.BENEFICIARIO].includes(s.estado)
+      )
     );
     elegir((conDictamen ?? convocatorias[0]).id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -55,7 +65,7 @@ export default function Listados() {
   const delPrograma = solicitudes.filter((s) => s.convocatoriaId === convocatoriaId);
   const rechazadas = delPrograma.filter((s) => s.estado === ESTADOS.NO_FACTIBLE);
   const enTramite = delPrograma.filter(
-    (s) => s.estado !== ESTADOS.NO_FACTIBLE && s.estado !== ESTADOS.JURIDICO_FAVORABLE
+    (s) => ![ESTADOS.NO_FACTIBLE, ESTADOS.JURIDICO_FAVORABLE, ESTADOS.BENEFICIARIO].includes(s.estado)
   ).length;
 
   // Listado preliminar: en Plantaciones el monto sale del concepto y la superficie, y en Manejo
@@ -84,28 +94,74 @@ export default function Listados() {
   const faltanMontos = cuenta(RESULTADO.SIN_MONTO) > 0;
   const sinTecho = listado.techo === "" || Number(listado.techo) < 0;
 
-  const aprobar = () => {
-    if (!window.confirm("¿Aprobar el listado definitivo? Se asignarán los folios de proyecto.")) return;
+  // Ejecuta una llamada a la API y muestra el resultado o el error
+  // exito puede ser un texto o una función que recibe lo que regresó la acción
+  const guardarEnBase = async (accion, exito) => {
+    setGuardando(true);
+    setAviso(null);
+    try {
+      const resultado = await accion();
+      setAviso({ texto: typeof exito === "function" ? exito(resultado) : exito });
+      return true;
+    } catch (error) {
+      setAviso({ texto: `No se guardó: ${error.message}`, error: true });
+      return false;
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  // Las aprobadas de un listado ya con folios → cuerpo de POST /api/listados/aprobar/
+  const aprobadasDe = (filasListado) =>
+    filasListado
+      .filter((f) => f.resultado === RESULTADO.APROBADA)
+      .map((f) => ({ solicitud: f.id, folio_proyecto: f.folioProyecto, monto: Number(f.monto) || 0 }));
+
+  const aprobar = async () => {
+    if (!window.confirm("¿Aprobar el listado definitivo? Las solicitudes aprobadas pasarán a ser beneficiarias.")) return;
     let consecutivo = 0;
     const ejercicio = convocatoria.fechaApertura.slice(0, 4);
+    const filasDefinitivas = calculo.filas.map((f) => ({
+      ...f,
+      folioProyecto:
+        f.resultado === RESULTADO.APROBADA
+          ? folioProyecto(siglasPrograma(convocatoria.programa), ejercicio, ++consecutivo)
+          : "",
+    }));
+    // Primero la base de datos (estado BENEFICIARIO); si falla, el listado sigue como preliminar
+    const aprobadas = aprobadasDe(filasDefinitivas);
+    const ok =
+      aprobadas.length === 0 ||
+      (await guardarEnBase(
+        () => aprobarListado(convocatoriaId, aprobadas),
+        (r) => `Listado aprobado: ${aprobadas.length} solicitud(es) ya son beneficiarias del programa. ${avisoCorreos(r)}`
+      ));
+    if (!ok) return;
     cambiar({
       aprobadoEl: hoyISO(),
       comprometido: calculo.comprometido,
       disponible: calculo.disponible,
-      filas: calculo.filas.map((f) => ({
-        ...f,
-        folioProyecto:
-          f.resultado === RESULTADO.APROBADA
-            ? folioProyecto(siglasPrograma(convocatoria.programa), ejercicio, ++consecutivo)
-            : "",
-      })),
+      filas: filasDefinitivas,
     });
   };
 
-  const reabrir = () => {
-    if (!window.confirm("¿Reabrir el listado? Se descartan los folios de proyecto asignados.")) return;
+  const reabrir = async () => {
+    if (!window.confirm("¿Reabrir el listado? Las solicitudes aprobadas dejan de ser beneficiarias y se descartan sus folios de proyecto.")) return;
+    const ok = await guardarEnBase(() => reabrirListado(convocatoriaId), "Listado reabierto.");
+    if (!ok) return;
     cambiar({ aprobadoEl: null, filas: undefined, comprometido: undefined, disponible: undefined });
   };
+
+  // Listados aprobados antes de que existiera el estado BENEFICIARIO: están aprobados en este navegador,
+  // pero sus solicitudes siguen como "Jurídico favorable" en la base. Se pueden registrar con un botón.
+  const sinRegistrar = aprobado
+    ? aprobadasDe(filas).filter((a) => solicitudes.find((s) => s.id === a.solicitud)?.estado === ESTADOS.JURIDICO_FAVORABLE)
+    : [];
+  const registrarPendientes = () =>
+    guardarEnBase(
+      () => aprobarListado(convocatoriaId, sinRegistrar),
+      (r) => `${sinRegistrar.length} solicitud(es) registradas como beneficiarias. ${avisoCorreos(r)}`
+    );
 
   if (cargando && convocatorias.length === 0) {
     return <p className="app-aviso app-aviso--suelto" role="status">Cargando solicitudes...</p>;
@@ -160,11 +216,25 @@ export default function Listados() {
             <div><dt>Rechazadas</dt><dd>{rechazadas.length}</dd></div>
           </dl>
 
+          {aviso && (
+            <p className={`app-aviso ${aviso.error ? "app-aviso--alerta" : ""}`} role="status">{aviso.texto}</p>
+          )}
+
           {aprobado && (
             <p className="app-aviso" role="status">
               Listado definitivo aprobado el {fechaLarga(listado.aprobadoEl)}. Las solicitudes aprobadas ya tienen
-              folio de proyecto.{" "}
-              <button type="button" className="app-enlace" onClick={reabrir}>Reabrir listado</button>
+              folio de proyecto y son personas beneficiarias.{" "}
+              <button type="button" className="app-enlace" disabled={guardando} onClick={reabrir}>Reabrir listado</button>
+            </p>
+          )}
+
+          {sinRegistrar.length > 0 && (
+            <p className="app-aviso app-aviso--alerta" role="status">
+              Este listado se aprobó antes de que existiera el estatus de beneficiario: {sinRegistrar.length} solicitud(es)
+              aprobadas todavía no están registradas como beneficiarias en la base de datos.{" "}
+              <button type="button" className="app-enlace" disabled={guardando} onClick={registrarPendientes}>
+                Registrarlas como beneficiarias
+              </button>
             </p>
           )}
 
@@ -238,10 +308,10 @@ export default function Listados() {
               <button
                 type="button"
                 className="app-boton app-boton--primario"
-                disabled={sinTecho || faltanMontos}
+                disabled={sinTecho || faltanMontos || guardando}
                 onClick={aprobar}
               >
-                Aprobar listado definitivo
+                {guardando ? "Guardando..." : "Aprobar listado definitivo"}
               </button>
             </div>
           )}

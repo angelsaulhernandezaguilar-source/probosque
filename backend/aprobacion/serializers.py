@@ -5,6 +5,23 @@ from registro.serializers import ReglasDelModeloMixin
 from .models import CuentaBancaria, Dictamen
 
 
+class AprobadaSerializer(serializers.Serializer):
+    solicitud = serializers.IntegerField()
+    folio_proyecto = serializers.CharField(max_length=30)
+    monto = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
+
+
+class AprobarListadoSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/listados/aprobar/ (HU-2.5-01): las solicitudes que el Comité aprobó."""
+    convocatoria = serializers.IntegerField()
+    aprobadas = AprobadaSerializer(many=True, allow_empty=False)
+
+
+class ReabrirListadoSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/listados/reabrir/."""
+    convocatoria = serializers.IntegerField()
+
+
 class EnvioContratoSerializer(serializers.Serializer):
     """Cuerpo de POST /api/expedientes/<id>/enviar-contrato/ (HU-2.7-01, multipart)."""
     contrato = serializers.FileField(help_text='Contrato de adhesión en PDF, generado con la plantilla del sistema.')

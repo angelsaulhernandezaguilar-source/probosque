@@ -3,6 +3,7 @@
 import shutil
 import tempfile
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -88,6 +89,68 @@ class FlujoAprobacionTests(APITestCase):
         self.assertEqual(self.rechazar_con_aviso('').status_code, 400)
         self.assertEqual(len(mail.outbox), 0)
 
+    # ---------- HU-2.5-01 · Listado definitivo: estado BENEFICIARIO ----------
+
+    def aprobar_listado(self, monto='25550.00', folio='PEG-2026-P001'):
+        return self.client.post('/api/listados/aprobar/', {
+            'convocatoria': self.convocatoria.id,
+            'aprobadas': [{'solicitud': self.solicitud.id, 'folio_proyecto': folio, 'monto': monto}],
+        }, format='json')
+
+    def llevar_a_beneficiario(self):
+        self.client.post(self.url('aceptar'))
+        self.dictaminar('FAVORABLE')
+        r = self.aprobar_listado()
+        self.assertEqual(r.status_code, 200, r.data)
+        return r
+
+    def test_aprobar_listado_la_vuelve_beneficiaria(self):
+        r = self.llevar_a_beneficiario()
+        self.assertEqual(r.data['sin_correo'], [])
+        s = r.data['solicitudes'][0]
+        self.assertEqual(s['estado'], 'BENEFICIARIO')
+        self.assertEqual(s['folio_proyecto'], 'PEG-2026-P001')
+        self.assertEqual(s['monto_aprobado'], '25550.00')
+        self.assertEqual(s['fecha_aprobacion_comite'], timezone.localdate().isoformat())
+        self.assertIn('Ya es persona beneficiaria', s['historial'][-1]['nota'])
+        # Aparece en el filtro de beneficiarios de la API
+        r = self.client.get('/api/solicitudes/?estado=BENEFICIARIO')
+        self.assertEqual([x['folio'] for x in r.data], [self.solicitud.folio])
+
+    def test_solo_se_aprueba_con_dictamen_favorable_y_todo_o_nada(self):
+        self.client.post(self.url('aceptar'))  # en dictamen, todavía sin dictamen favorable
+        r = self.aprobar_listado()
+        self.assertEqual(r.status_code, 400)
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.estado, 'EN_DICTAMEN')
+        self.assertIsNone(self.solicitud.folio_proyecto)
+
+    def test_no_se_aprueba_una_solicitud_de_otra_convocatoria(self):
+        self.client.post(self.url('aceptar'))
+        self.dictaminar('FAVORABLE')
+        r = self.client.post('/api/listados/aprobar/', {
+            'convocatoria': self.convocatoria.id + 999,
+            'aprobadas': [{'solicitud': self.solicitud.id, 'folio_proyecto': 'X', 'monto': '1'}],
+        }, format='json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_reabrir_listado_quita_el_estatus_de_beneficiario(self):
+        self.llevar_a_beneficiario()
+        r = self.client.post('/api/listados/reabrir/', {'convocatoria': self.convocatoria.id}, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data[0]['estado'], 'JURIDICO_FAVORABLE')
+        self.assertIsNone(r.data[0]['folio_proyecto'])
+        # Se puede volver a aprobar con el mismo folio
+        self.assertEqual(self.aprobar_listado().status_code, 200)
+
+    def test_no_se_reabre_si_ya_se_envio_el_contrato(self):
+        self.llevar_a_beneficiario()
+        self.enviar_contrato()
+        r = self.client.post('/api/listados/reabrir/', {'convocatoria': self.convocatoria.id}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.estado, 'BENEFICIARIO')
+
     # ---------- HU-2.7-01 · Envío del contrato de adhesión ----------
 
     def enviar_contrato(self, archivo=None):
@@ -97,8 +160,8 @@ class FlujoAprobacionTests(APITestCase):
         }, format='multipart')
 
     def test_contrato_llega_al_correo_con_pdf_y_notificacion(self):
-        self.client.post(self.url('aceptar'))  # la ventanilla acepta
-        self.dictaminar('FAVORABLE')
+        self.llevar_a_beneficiario()
+        mail.outbox.clear()  # quita el correo de alta del Comité
         r = self.enviar_contrato()
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(len(mail.outbox), 1)
@@ -110,25 +173,25 @@ class FlujoAprobacionTests(APITestCase):
         self.assertEqual((nombre, tipo), ('Contrato_CA-PEG-2026-P001.pdf', 'application/pdf'))
         self.assertEqual(contenido, b'%PDF-1.4 contrato')
         # Queda en el historial, pero el estado no cambia
-        self.assertEqual(r.data['estado'], 'JURIDICO_FAVORABLE')
+        self.assertEqual(r.data['estado'], 'BENEFICIARIO')
         self.assertEqual(r.data['historial'][-1]['evento'], 'CONTRATO_ENVIADO')
 
-    def test_no_se_envia_contrato_sin_dictamen_favorable(self):
+    def test_no_se_envia_contrato_si_no_es_beneficiario(self):
         self.client.post(self.url('aceptar'))  # cotejada, pero sin dictamen
+        self.assertEqual(self.enviar_contrato().status_code, 400)
+        self.dictaminar('FAVORABLE')  # con dictamen, pero sin listado definitivo
         self.assertEqual(self.enviar_contrato().status_code, 400)
         self.assertEqual(len(mail.outbox), 0)
 
     def test_el_contrato_debe_ser_pdf(self):
-        self.client.post(self.url('aceptar'))
-        self.dictaminar('FAVORABLE')
+        self.llevar_a_beneficiario()
         r = self.enviar_contrato(SimpleUploadedFile('contrato.docx', b'x'))
         self.assertEqual(r.status_code, 400)
         self.assertIn('contrato', r.data)
 
     @override_settings(EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend', EMAIL_HOST='servidor.invalido', EMAIL_PORT=1)
     def test_si_el_correo_falla_no_se_anota_en_el_historial(self):
-        self.client.post(self.url('aceptar'))
-        self.dictaminar('FAVORABLE')
+        self.llevar_a_beneficiario()
         with self.assertLogs('aprobacion.views', level='ERROR'):
             r = self.enviar_contrato()
         self.assertEqual(r.status_code, 503)
@@ -203,30 +266,59 @@ class FlujoAprobacionTests(APITestCase):
         self.assertEqual(self.solicitud.estado, 'JURIDICO_FAVORABLE')
         self.assertIn('Escrituras en regla.', self.solicitud.historial[-1]['nota'])
 
-    def test_beneficiario_crea_cuenta_solo_con_dictamen_favorable(self):
-        r = self.client.post('/api/cuentas/beneficiarios/registrar/', {
-            'folio': 'SIN-2026-0001',
-            'correo': 'p@correo.mx',
-            'clave': 'clave-segura',
+    def crear_cuenta(self, correo='p@correo.mx', folio=None):
+        return self.client.post('/api/cuentas/beneficiarios/registrar/', {
+            'folio': folio or self.solicitud.folio, 'correo': correo, 'clave': 'clave-segura',
         }, format='json')
-        self.assertEqual(r.status_code, 400)
 
+    def test_al_aprobar_el_comite_llega_el_correo_con_el_folio_para_crear_la_cuenta(self):
+        self.llevar_a_beneficiario()
+        self.assertEqual(len(mail.outbox), 1)
+        correo = mail.outbox[0]
+        self.assertEqual(correo.to, ['p@correo.mx'])
+        self.assertIn('ya es persona beneficiaria', correo.subject)
+        self.assertIn(f'Folio de solicitud: {self.solicitud.folio}', correo.body)
+        self.assertIn('Folio de proyecto: PEG-2026-P001', correo.body)
+        self.assertIn(f'/registrar-beneficiario?folio={self.solicitud.folio}', correo.body)
+
+    def test_si_el_correo_de_alta_falla_la_aprobacion_se_conserva(self):
         self.client.post(self.url('aceptar'))
         self.dictaminar('FAVORABLE')
-        r = self.client.post('/api/cuentas/beneficiarios/registrar/', {
-            'folio': self.solicitud.folio,
-            'correo': 'p@correo.mx',
-            'clave': 'clave-segura',
-        }, format='json')
+        with patch('aprobacion.notificaciones.send_mail', side_effect=OSError('SMTP caído')):
+            r = self.aprobar_listado()
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data['sin_correo'], [self.solicitud.folio])
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.estado, 'BENEFICIARIO')
+
+    def test_la_cuenta_es_solo_para_beneficiarios_y_queda_ligada_al_folio(self):
+        self.assertEqual(self.crear_cuenta(folio='SIN-2026-0001').status_code, 400)  # folio inexistente
+        self.client.post(self.url('aceptar'))
+        self.dictaminar('FAVORABLE')
+        self.assertEqual(self.crear_cuenta().status_code, 400)  # dictamen favorable, pero sin Comité
+
+        self.aprobar_listado()
+        r = self.crear_cuenta()
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data['usuario']['folio'], self.solicitud.folio)
+        self.assertTrue(r.data['token'])
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.usuario.email, 'p@correo.mx')
+
+        # Inicia sesión con correo y contraseña
+        r = self.client.post('/api/cuentas/beneficiarios/ingresar/', {'correo': 'p@correo.mx', 'clave': 'clave-segura'}, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['usuario']['folio'], self.solicitud.folio)
+        r = self.client.post('/api/cuentas/beneficiarios/ingresar/', {'correo': 'p@correo.mx', 'clave': 'otra-clave'}, format='json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_beneficiario_no_crea_dos_cuentas_ni_con_otro_correo(self):
+        self.llevar_a_beneficiario()
+        self.assertEqual(self.crear_cuenta(correo='otro@correo.mx').status_code, 400)  # no coincide
+        r = self.crear_cuenta()
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual(r.data['usuario']['rol'], 'solicitante')
-        self.assertTrue(r.data['token'])
-
-        r = self.client.post('/api/cuentas/beneficiarios/registrar/', {
-            'folio': self.solicitud.folio,
-            'correo': 'otro@correo.mx',
-            'clave': 'clave-segura',
-        }, format='json')
+        r = self.crear_cuenta()  # segunda cuenta para el mismo folio
         self.assertEqual(r.status_code, 400)
 
     def test_desfavorable_exige_motivo_y_queda_no_factible(self):

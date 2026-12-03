@@ -65,6 +65,22 @@ export function resultadosDe(convocatorias, solicitudes, leerListado) {
         });
       }
     }
+    // Beneficiarias registradas en la base cuyo listado no está guardado en este navegador
+    const yaListadas = new Set(filas.map((f) => f.id));
+    for (const s of solicitudes) {
+      if (s.convocatoriaId !== convocatoria.id || s.estado !== ESTADOS.BENEFICIARIO || yaListadas.has(s.id)) continue;
+      filas.push({
+        ...comunes,
+        id: s.id,
+        folio: s.folio,
+        nombre: nombreSolicitante(s),
+        municipio: s.Municipio_predio ?? "",
+        resultado: RESULTADO_FINAL.APROBADA,
+        monto: s.montoAprobado ?? 0,
+        folioProyecto: s.folioProyecto ?? "",
+        fecha: s.fechaAprobacionComite ?? "",
+      });
+    }
     for (const s of solicitudes) {
       if (s.convocatoriaId !== convocatoria.id || s.estado !== ESTADOS.NO_FACTIBLE) continue;
       filas.push({

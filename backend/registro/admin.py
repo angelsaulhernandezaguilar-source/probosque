@@ -25,7 +25,7 @@ class DocumentoInline(admin.TabularInline):
 
 @admin.register(Solicitud)
 class SolicitudAdmin(GISModelAdmin):  # GISModelAdmin dibuja un mapa para el campo ubicacion
-    list_display = ['folio', 'nombres', 'primer_apellido', 'convocatoria', 'delegacion', 'estado', 'fecha_registro']
+    list_display = ['folio', 'nombres', 'primer_apellido', 'convocatoria', 'delegacion', 'estado', 'folio_proyecto', 'fecha_registro']
     list_filter = ['estado', 'delegacion', 'convocatoria__programa']
     search_fields = ['folio', 'nombres', 'primer_apellido']
     readonly_fields = ['folio', 'fecha_registro', 'historial']

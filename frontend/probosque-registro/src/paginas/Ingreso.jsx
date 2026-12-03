@@ -73,7 +73,7 @@ export default function Ingreso() {
           </button>
         </form>
         <p className="ingreso-cambio">
-          ¿Aprobaste una solicitud? <Link className="app-enlace" to="/registrar-beneficiario">Crea tu cuenta de beneficiario</Link>
+          ¿El Comité aprobó tu solicitud? <Link className="app-enlace" to="/registrar-beneficiario">Crea tu cuenta de beneficiario</Link>
         </p>
       </section>
 

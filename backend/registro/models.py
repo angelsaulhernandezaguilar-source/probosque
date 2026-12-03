@@ -4,6 +4,7 @@
 # Se importa "models" desde GeoDjango: trae los campos normales de Django
 # y además los geográficos (PointField, MultiPolygonField...).
 from datetime import timedelta
+from decimal import Decimal
 
 from django.contrib.gis.db import models
 from django.core.exceptions import ValidationError
@@ -98,6 +99,7 @@ class Solicitud(models.Model):
         EN_DICTAMEN = 'EN_DICTAMEN', 'Documentación completa, en dictamen'
         JURIDICO_FAVORABLE = 'JURIDICO_FAVORABLE', 'Dictamen jurídico favorable'
         NO_FACTIBLE = 'NO_FACTIBLE', 'No factible'
+        BENEFICIARIO = 'BENEFICIARIO', 'Beneficiario (aprobada por el Comité)'  # HU-2.5-01 listado definitivo
 
     # Máquina de estados: desde cada estado, a cuáles se puede pasar.
     # Es como el switch de un reducer: cualquier otro cambio se rechaza.
@@ -105,6 +107,8 @@ class Solicitud(models.Model):
         Estado.RECIBIDA: [Estado.EN_DICTAMEN, Estado.SUBSANACION],              # HU-2.1-01 cotejo
         Estado.SUBSANACION: [Estado.RECIBIDA],                                  # el solicitante reenvía
         Estado.EN_DICTAMEN: [Estado.JURIDICO_FAVORABLE, Estado.NO_FACTIBLE],    # HU-2.4-01 dictamen
+        Estado.JURIDICO_FAVORABLE: [Estado.BENEFICIARIO],                       # HU-2.5-01 el Comité aprueba
+        Estado.BENEFICIARIO: [Estado.JURIDICO_FAVORABLE],                       # el Comité reabre el listado
     }
 
     # null=True solo mientras se guarda por primera vez: el folio necesita el id (ver save()).
@@ -141,6 +145,12 @@ class Solicitud(models.Model):
     fecha_registro = models.DateField(default=timezone.localdate, editable=False)
     limite_subsanacion = models.DateField(null=True, blank=True)
     historial = models.JSONField(default=list, blank=True, editable=False)  # [{fecha, estado, nota}]
+
+    # HU-2.5-01: se llenan cuando el Comité aprueba el listado definitivo (estado BENEFICIARIO)
+    # y se vacían si lo reabre. null en folio_proyecto permite que sea único sin chocar entre vacíos.
+    folio_proyecto = models.CharField(max_length=30, unique=True, null=True, blank=True, editable=False)
+    monto_aprobado = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, editable=False)
+    fecha_aprobacion_comite = models.DateField(null=True, blank=True, editable=False)
 
     class Meta:
         ordering = ['-fecha_registro', '-id']
@@ -222,6 +232,40 @@ class Solicitud(models.Model):
             entrada['evento'] = evento
         self.historial = [*self.historial, entrada]
         self.save(update_fields=['historial'])
+
+    # ---------- HU-2.5-01 · Listado definitivo del Comité ----------
+
+    def aprobar_por_comite(self, folio_proyecto, monto):
+        """El Comité la aprueba en el listado definitivo: pasa a BENEFICIARIO con su folio de proyecto y monto."""
+        if monto is None or monto < 0:
+            raise ValidationError(f'{self.folio}: el monto aprobado no puede ser negativo.')
+        # En MFS el monto lo fija la tabla de las RO (num. 7.2): el Comité no puede aprobar otro
+        calculado = self.apoyo
+        if calculado is not None and Decimal(str(calculado['total'])) != Decimal(monto):
+            raise ValidationError(
+                f'{self.folio}: el monto debe ser ${calculado["total"]:,.2f}, el que fijan las Reglas de Operación.'
+            )
+        self.folio_proyecto = folio_proyecto
+        self.monto_aprobado = monto
+        self.fecha_aprobacion_comite = timezone.localdate()
+        self.save(update_fields=['folio_proyecto', 'monto_aprobado', 'fecha_aprobacion_comite'])
+        self.cambiar_estado(
+            self.Estado.BENEFICIARIO,
+            f'El Comité aprobó la solicitud en el listado definitivo con el folio de proyecto {folio_proyecto} '
+            f'y un apoyo de ${monto:,.2f}. Ya es persona beneficiaria del programa.',
+        )
+
+    def quitar_del_listado(self):
+        """El Comité reabre el listado: deja de ser beneficiaria y regresa a JURIDICO_FAVORABLE."""
+        if any(h.get('evento') == 'CONTRATO_ENVIADO' for h in self.historial):
+            raise ValidationError(
+                f'{self.folio}: ya se le envió el contrato de adhesión; el listado no se puede reabrir.'
+            )
+        self.folio_proyecto = None
+        self.monto_aprobado = None
+        self.fecha_aprobacion_comite = None
+        self.save(update_fields=['folio_proyecto', 'monto_aprobado', 'fecha_aprobacion_comite'])
+        self.cambiar_estado(self.Estado.JURIDICO_FAVORABLE, 'El Comité reabrió el listado; la solicitud vuelve a evaluación.')
 
     def aceptar_expediente(self):
         """HU-2.1-01: la delegación cotejó y el expediente está completo."""

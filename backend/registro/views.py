@@ -20,21 +20,12 @@ from .serializers import ConvocatoriaSerializer, DocumentoSerializer, ProgramaSe
 
 
 def cuenta_beneficiario_activa(solicitud):
-    """Una cuenta solo existe para solicitudes aprobadas con dictamen jurídico favorable."""
-    if solicitud.estado != Solicitud.Estado.JURIDICO_FAVORABLE:
+    """HU-2.5-01: la cuenta es para personas beneficiarias, es decir, solicitudes que el Comité aprobó en el
+    listado definitivo (estado BENEFICIARIO). Ese estado ya implica ventanilla aceptada y dictamen favorable.
+    Si el Comité reabre el listado, la cuenta queda sin acceso hasta que lo vuelva a aprobar."""
+    if solicitud.estado != Solicitud.Estado.BENEFICIARIO:
         raise ValidationError(
-            {'folio': 'La solicitud debe tener un dictamen jurídico favorable y estar aprobada.'}
-        )
-
-    from aprobacion.models import Dictamen
-    existe = Dictamen.objects.filter(
-        solicitud=solicitud,
-        tipo=Dictamen.Tipo.JURIDICO,
-        resultado=Dictamen.Resultado.FAVORABLE,
-    ).exists()
-    if not existe:
-        raise ValidationError(
-            {'folio': 'La solicitud no tiene un dictamen jurídico favorable asociado.'}
+            {'folio': 'La solicitud todavía no ha sido aprobada por el Comité en el listado definitivo.'}
         )
 
 

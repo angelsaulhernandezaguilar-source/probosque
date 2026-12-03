@@ -66,6 +66,10 @@ function solicitudDesdeApi(s) {
     fechaLimiteDictamen: s.fecha_limite_dictamen,
     // Monto calculado por Django con las RO (por ahora solo MFS): { conceptos, total, primera, segunda } o null
     apoyoCalculado: s.apoyo,
+    // HU-2.5-01: datos de la aprobación del Comité (estado BENEFICIARIO); null mientras no sea beneficiaria
+    folioProyecto: s.folio_proyecto,
+    montoAprobado: s.monto_aprobado === null || s.monto_aprobado === undefined ? null : Number(s.monto_aprobado),
+    fechaAprobacionComite: s.fecha_aprobacion_comite,
   };
 }
 
@@ -175,6 +179,22 @@ export function ProveedorAlmacen({ children }) {
         correoEnviado: respuesta.correo_enviado, // true, false (falló el envío) o undefined (no se pidió)
         correo: solicitud.correo,
       };
+    },
+
+    // Comité · HU-2.5-01: las aprobadas del listado definitivo pasan a BENEFICIARIO en la base
+    //   aprobadas: [{ solicitud: id, folio_proyecto, monto }]
+    // Django le manda a cada beneficiaria un correo con su folio para crear su cuenta.
+    // Regresa los folios a los que no les llegó el correo (servidor de correo caído).
+    async aprobarListado(convocatoriaId, aprobadas) {
+      const respuesta = await pedir("/listados/aprobar/", { metodo: "POST", datos: { convocatoria: convocatoriaId, aprobadas } });
+      respuesta.solicitudes.forEach(actualizar);
+      return { sinCorreo: respuesta.sin_correo };
+    },
+
+    // Reabrir: las beneficiarias de la convocatoria regresan a "Jurídico favorable"
+    async reabrirListado(convocatoriaId) {
+      const lista = await pedir("/listados/reabrir/", { metodo: "POST", datos: { convocatoria: convocatoriaId } });
+      lista.forEach(actualizar);
     },
 
     // Comité · HU-2.7-01: manda el contrato (PDF) al correo del beneficiario con la notificación de alta

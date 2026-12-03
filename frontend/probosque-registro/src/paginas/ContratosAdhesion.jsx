@@ -2,12 +2,10 @@ import { useState } from "react";
 import { nombrePrograma } from "../datos/catalogos";
 import { useAlmacen } from "../estado/Almacen";
 import { leerContratos } from "../estado/contratos";
-import { leerListado } from "../estado/listados";
-import { contratoParaEnviar, listasParaContrato } from "../utilidades/contratos";
+import { beneficiariosDe, contratoParaEnviar } from "../utilidades/contratos";
 import { contratoDe } from "../utilidades/documentos";
 import { descargarPdf, pdfComoArchivo } from "../utilidades/pdf";
 import { fechaLarga, hoyISO, pesos } from "../utilidades/reglas";
-import { resultadosDe } from "../utilidades/resultados";
 import "./Listados.css"; // misma tabla que los listados del Comité
 import "./Contratos.css";
 
@@ -20,7 +18,7 @@ export default function ContratosAdhesion() {
   const [trabajando, setTrabajando] = useState(null); // id de la fila que está generando o enviando
   const [aviso, setAviso] = useState(null); // { texto, error }
 
-  const filas = listasParaContrato(resultadosDe(convocatorias, solicitudes, leerListado), solicitudes);
+  const filas = beneficiariosDe(convocatorias, solicitudes);
   const enviados = filas.filter((f) => f.envio).length;
 
   // El mismo modelo de documento sirve para descargar y para enviar: así lo que se ve es lo que llega
@@ -74,8 +72,8 @@ export default function ContratosAdhesion() {
 
       {filas.length === 0 ? (
         <p className="app-vacio">
-          Todavía no hay solicitudes que cumplan las tres condiciones. Aparecen aquí cuando el Comité aprueba el
-          listado definitivo de una convocatoria.
+          Todavía no hay personas beneficiarias. Aparecen aquí cuando el Comité aprueba el listado definitivo de una
+          convocatoria.
         </p>
       ) : (
         <>
@@ -155,10 +153,6 @@ export default function ContratosAdhesion() {
           </div>
         </>
       )}
-      <p className="li-nota">
-        El listado definitivo se guarda en este navegador mientras el backend no tenga el modelo de listados: abre
-        esta vista en el mismo navegador donde se aprobó el listado.
-      </p>
     </div>
   );
 }

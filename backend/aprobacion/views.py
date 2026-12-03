@@ -1,5 +1,7 @@
 import logging
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -11,8 +13,11 @@ from registro.serializers import SolicitudSerializer
 from registro.views import aplicar_regla
 
 from .models import Dictamen
-from .notificaciones import avisar_faltantes, enviar_contrato
-from .serializers import DictamenSerializer, EnvioContratoSerializer, FaltantesSerializer
+from .notificaciones import avisar_alta_beneficiario, avisar_faltantes, enviar_contrato
+from .serializers import (
+    AprobarListadoSerializer, DictamenSerializer, EnvioContratoSerializer, FaltantesSerializer,
+    ReabrirListadoSerializer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,12 +57,13 @@ class ExpedienteViewSet(viewsets.GenericViewSet):
         datos = EnvioContratoSerializer(data=request.data)
         datos.is_valid(raise_exception=True)
         solicitud = self.get_object()
-        # JURIDICO_FAVORABLE solo se alcanza después de que la ventanilla aceptó el expediente (EN_DICTAMEN).
-        # El listado definitivo todavía vive en el navegador del Comité, así que eso lo revisa el frontend.
-        if solicitud.estado != Solicitud.Estado.JURIDICO_FAVORABLE:
+        # BENEFICIARIO solo se alcanza con ventanilla aceptada → dictamen favorable → listado definitivo
+        if solicitud.estado != Solicitud.Estado.BENEFICIARIO:
             raise ValidationError({'non_field_errors': [
-                'Solo se envía el contrato a solicitudes cotejadas por la ventanilla y con dictamen jurídico favorable.'
+                'Solo se envía el contrato a personas beneficiarias: solicitudes aprobadas por el Comité en el listado definitivo.'
             ]})
+        if datos.validated_data['folio_proyecto'] != solicitud.folio_proyecto:
+            raise ValidationError({'folio_proyecto': [f'El folio de proyecto de esta solicitud es {solicitud.folio_proyecto}.']})
         numero = datos.validated_data['numero']
         try:
             enviar_contrato(solicitud, datos.validated_data['contrato'], numero, datos.validated_data['folio_proyecto'])
@@ -82,3 +88,54 @@ class DictamenViewSet(viewsets.ModelViewSet):
     serializer_class = DictamenSerializer
     filterset_fields = ['solicitud', 'tipo', 'resultado']
     http_method_names = ['get', 'post', 'head', 'options']  # un dictamen emitido no se edita ni se borra
+
+
+class ListadoViewSet(viewsets.ViewSet):
+    """HU-2.5-01: el Comité aprueba (o reabre) el listado definitivo de una convocatoria.
+    Las aprobadas pasan a BENEFICIARIO con su folio de proyecto y monto. Todo o nada (transaction.atomic):
+    si una solicitud falla, ninguna cambia."""
+
+    def _respuesta(self, request, ids):
+        solicitudes = Solicitud.objects.filter(pk__in=ids).prefetch_related('documentos').select_related('convocatoria__programa')
+        return Response(SolicitudSerializer(solicitudes, many=True, context={'request': request}).data)
+
+    @extend_schema(request=AprobarListadoSerializer, responses=None)
+    @action(detail=False, methods=['post'])
+    def aprobar(self, request):
+        """POST /api/listados/aprobar/ · {convocatoria, aprobadas: [{solicitud, folio_proyecto, monto}]}"""
+        datos = AprobarListadoSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        convocatoria = datos.validated_data['convocatoria']
+        aprobadas = datos.validated_data['aprobadas']
+        ids = [a['solicitud'] for a in aprobadas]
+        encontradas = {s.pk: s for s in Solicitud.objects.filter(pk__in=ids, convocatoria_id=convocatoria)}
+        faltan = [i for i in ids if i not in encontradas]
+        if faltan:
+            raise ValidationError({'aprobadas': [f'Las solicitudes {faltan} no son de la convocatoria {convocatoria}.']})
+        try:
+            with transaction.atomic():
+                for a in aprobadas:
+                    encontradas[a['solicitud']].aprobar_por_comite(a['folio_proyecto'], a['monto'])
+        except DjangoValidationError as error:
+            raise ValidationError({'non_field_errors': error.messages})
+        # Los correos van después de guardar: si uno falla, la aprobación no se deshace
+        sin_correo = [s.folio for s in encontradas.values() if not avisar_alta_beneficiario(s)]
+        respuesta = self._respuesta(request, ids)
+        return Response({'solicitudes': respuesta.data, 'sin_correo': sin_correo})
+
+    @extend_schema(request=ReabrirListadoSerializer, responses=SolicitudSerializer(many=True))
+    @action(detail=False, methods=['post'])
+    def reabrir(self, request):
+        """POST /api/listados/reabrir/ · {convocatoria}: las beneficiarias de esa convocatoria regresan a JURIDICO_FAVORABLE."""
+        datos = ReabrirListadoSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        beneficiarias = list(Solicitud.objects.filter(
+            convocatoria_id=datos.validated_data['convocatoria'], estado=Solicitud.Estado.BENEFICIARIO,
+        ))
+        try:
+            with transaction.atomic():
+                for solicitud in beneficiarias:
+                    solicitud.quitar_del_listado()
+        except DjangoValidationError as error:
+            raise ValidationError({'non_field_errors': error.messages})
+        return self._respuesta(request, [s.pk for s in beneficiarias])

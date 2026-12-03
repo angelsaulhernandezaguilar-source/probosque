@@ -176,3 +176,6 @@ if EMAIL_HOST:
 else:
     EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
     DEFAULT_FROM_EMAIL = 'PROBOSQUE <no-responder@probosque.test>'
+
+# Dirección del frontend, para los enlaces que van en los correos (p. ej. "crea tu cuenta").
+FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:5173').rstrip('/')

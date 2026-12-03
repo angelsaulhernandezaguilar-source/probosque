@@ -1,12 +1,14 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useSesion } from "../estado/Sesion";
 import "./Ingreso.css";
 
 export default function RegistrarBeneficiario() {
   const { crearCuentaBeneficiario } = useSesion();
   const navegar = useNavigate();
-  const [folio, setFolio] = useState("");
+  // El correo de alta trae el enlace /registrar-beneficiario?folio=MFS-2026-0002: el folio llega ya escrito
+  const [parametros] = useSearchParams();
+  const [folio, setFolio] = useState((parametros.get("folio") ?? "").toUpperCase());
   const [correo, setCorreo] = useState("");
   const [clave, setClave] = useState("");
   const [error, setError] = useState("");
@@ -31,8 +33,8 @@ export default function RegistrarBeneficiario() {
       <section className="app-panel ingreso-formulario">
         <h1 className="app-titulo">Registrar beneficiario</h1>
         <p className="app-entrada">
-          Crea tu cuenta con el folio de una solicitud que tenga dictamen jurídico favorable.
-          El correo debe coincidir con el registrado en la solicitud.
+          Si el Comité aprobó tu solicitud, te llegó un correo con tu folio. Crea tu cuenta con ese folio y el
+          mismo correo que registraste en la solicitud; después inicia sesión con tu correo y contraseña.
         </p>
 
         <form onSubmit={enviar}>

@@ -282,3 +282,21 @@ class ApoyoManejoForestalTests(APITestCase):
         }, format='json')
         self.assertEqual(r.status_code, 400)
         self.assertIn('datos_programa', r.data)
+
+    def test_el_comite_no_puede_aprobar_otro_monto_en_mfs(self):
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        hoy = timezone.localdate()
+        convocatoria = Convocatoria.objects.create(
+            programa=Programa.objects.get(clave='manejo-forestal'), texto='Prueba MFS',
+            fecha_apertura=hoy - timedelta(days=1), fecha_clausura=hoy + timedelta(days=30),
+        )
+        s = Solicitud.objects.create(
+            convocatoria=convocatoria, tipo_persona='Núcleo Agrario', nombres='Ejido', primer_apellido='X',
+            telefono='7221234567', correo='x@correo.mx', delegacion='Toluca',
+            datos_programa={'estudiosTecnicos': ['Maderable'], 'superficiePredio': 120},
+            estado=Solicitud.Estado.JURIDICO_FAVORABLE,
+        )
+        with self.assertRaisesMessage(DjangoValidationError, '65,000.00'):
+            s.aprobar_por_comite('MFS-2026-P001', 70000)
+        s.aprobar_por_comite('MFS-2026-P001', 65000)
+        self.assertEqual(s.estado, 'BENEFICIARIO')

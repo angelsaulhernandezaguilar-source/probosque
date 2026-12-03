@@ -1,5 +1,7 @@
-"""Correos al solicitante: aviso de faltantes de la ventanilla (HU-2.1-01) y contrato de adhesión (HU-2.7-01)."""
+"""Correos al solicitante: aviso de faltantes de la ventanilla (HU-2.1-01), alta como beneficiario con su
+folio para crear la cuenta (HU-2.5-01) y contrato de adhesión (HU-2.7-01)."""
 import logging
+from urllib.parse import quote
 
 from django.conf import settings
 from django.core.mail import EmailMessage, send_mail
@@ -27,6 +29,46 @@ def avisar_faltantes(solicitud, faltantes):
         return True
     except Exception:  # SMTP caído, credenciales mal, sin internet...
         logger.exception('No se pudo enviar el aviso de faltantes de %s', solicitud.folio)
+        return False
+
+
+def avisar_alta_beneficiario(solicitud):
+    """HU-2.5-01: el Comité aprobó la solicitud en el listado definitivo. Se le avisa a la persona y se le
+    manda su folio con el enlace para crear su cuenta (folio + correo + contraseña) e iniciar sesión.
+    Igual que el aviso de faltantes: la aprobación ya quedó guardada, así que si el correo falla solo se
+    registra el error y se regresa False."""
+    programa = solicitud.convocatoria.programa.nombre
+    enlace = f'{settings.FRONTEND_URL}/registrar-beneficiario?folio={quote(solicitud.folio)}'
+    if solicitud.usuario_id:  # ya tenía cuenta (el Comité reabrió y volvió a aprobar el listado)
+        cuenta = (
+            f'Ya tiene una cuenta en el sistema con este correo. Inicie sesión en '
+            f'{settings.FRONTEND_URL}/ingresar para consultar su estatus.'
+        )
+    else:
+        cuenta = (
+            f'Para dar seguimiento a su apoyo, cree su cuenta en el sistema PROBOSQUE:\n\n'
+            f'  1. Entre a {enlace}\n'
+            f'  2. Escriba su folio de solicitud: {solicitud.folio}\n'
+            f'  3. Escriba este mismo correo ({solicitud.correo}) y elija una contraseña de al menos 8 caracteres.\n\n'
+            f'Después podrá iniciar sesión con su correo y contraseña en {settings.FRONTEND_URL}/ingresar.'
+        )
+    asunto = f'PROBOSQUE · Solicitud {solicitud.folio} aprobada: ya es persona beneficiaria'
+    mensaje = (
+        f'Estimada persona beneficiaria ({solicitud.nombres} {solicitud.primer_apellido}):\n\n'
+        f'El Comité de Admisión y Seguimiento aprobó su solicitud en el listado definitivo del programa '
+        f'{programa}, ejercicio fiscal {solicitud.convocatoria.ejercicio}.\n\n'
+        f'Folio de solicitud: {solicitud.folio}\n'
+        f'Folio de proyecto: {solicitud.folio_proyecto}\n'
+        f'Monto del apoyo aprobado: ${solicitud.monto_aprobado:,.2f}\n\n'
+        f'{cuenta}\n\n'
+        f'Próximamente recibirá su contrato de adhesión.\n\n'
+        f'Este correo se generó automáticamente; no lo responda.'
+    )
+    try:
+        send_mail(asunto, mensaje, settings.DEFAULT_FROM_EMAIL, [solicitud.correo])
+        return True
+    except Exception:
+        logger.exception('No se pudo enviar el aviso de alta de %s', solicitud.folio)
         return False
 
 
