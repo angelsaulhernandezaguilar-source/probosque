@@ -161,3 +161,18 @@ SPECTACULAR_SETTINGS = {
     'DESCRIPTION': 'Portal de los 6 programas de PROBOSQUE. Módulo 1: convocatoria y registro.',
     'VERSION': '0.1.0',
 }
+# Correo (HU-2.1-01: aviso de documentos faltantes o incorrectos al solicitante).
+# Sin EMAIL_HOST el correo no sale: se imprime en la consola (docker compose logs backend).
+# Para mandarlo de verdad, define en un archivo .env (junto a docker-compose.yml, no se sube a GitHub):
+#   EMAIL_HOST=smtp.gmail.com  EMAIL_HOST_USER=cuenta@gmail.com  EMAIL_HOST_PASSWORD=<contraseña de aplicación>
+EMAIL_HOST = os.environ.get('EMAIL_HOST', '')
+if EMAIL_HOST:
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+    EMAIL_PORT = int(os.environ.get('EMAIL_PORT') or 587)
+    EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+    EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+    EMAIL_USE_TLS = True
+    DEFAULT_FROM_EMAIL = f'PROBOSQUE <{EMAIL_HOST_USER}>'  # Gmail solo deja mandar desde la propia cuenta
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+    DEFAULT_FROM_EMAIL = 'PROBOSQUE <no-responder@probosque.test>'

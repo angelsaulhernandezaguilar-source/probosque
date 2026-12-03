@@ -7,6 +7,7 @@ from registro.serializers import SolicitudSerializer
 from registro.views import aplicar_regla
 
 from .models import Dictamen
+from .notificaciones import avisar_faltantes
 from .serializers import DictamenSerializer, FaltantesSerializer
 
 
@@ -30,7 +31,12 @@ class ExpedienteViewSet(viewsets.GenericViewSet):
         datos = FaltantesSerializer(data=request.data)
         datos.is_valid(raise_exception=True)
         solicitud = self.get_object()
-        return aplicar_regla(request, solicitud, solicitud.pedir_subsanacion, datos.validated_data['faltantes'])
+        faltantes = datos.validated_data['faltantes'].strip()
+        respuesta = aplicar_regla(request, solicitud, solicitud.pedir_subsanacion, faltantes)
+        # Si la ventanilla marcó documentos incorrectos, se avisa por correo (ya con el plazo calculado)
+        if datos.validated_data['notificar']:
+            respuesta.data['correo_enviado'] = avisar_faltantes(solicitud, faltantes)
+        return respuesta
 
 
 class DictamenViewSet(viewsets.ModelViewSet):

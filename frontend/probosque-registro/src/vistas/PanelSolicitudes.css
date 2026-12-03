@@ -205,18 +205,30 @@
 
 .ps-documento-revision {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  width: fit-content;
+  gap: 8px 18px;
   margin-top: 8px;
   color: var(--tinta-suave);
   font-size: 0.9rem;
+}
+
+.ps-documento-revision label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   cursor: pointer;
 }
 
 .ps-documento-revision input {
   width: auto;
   margin: 0;
+}
+
+/* Caja que aparece al marcar "Documento incorrecto" */
+.ps-documento-observaciones {
+  flex-basis: 100%;
+  min-height: 70px;
 }
 
 .ps-vista-pdf {

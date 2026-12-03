@@ -30,6 +30,11 @@ services:
       POSTGRES_USER: probosque
       POSTGRES_PASSWORD: probosque
       POSTGRES_HOST: db
+      # Correo (opcional). Se leen del archivo .env; si no existe, el correo solo se imprime en los logs
+      EMAIL_HOST: ${EMAIL_HOST:-}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
     # El backend espera a que el healthcheck de db diga "healthy", no solo a que el contenedor arranque.
     depends_on:
       db:
