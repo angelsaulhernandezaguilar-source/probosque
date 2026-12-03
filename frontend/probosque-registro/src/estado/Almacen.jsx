@@ -64,6 +64,8 @@ function solicitudDesdeApi(s) {
     poligono: s.poligono, // GeoJSON MultiPolygon con los límites del predio (lo dibuja MapaPredio) o null
     limiteAvisoFaltantes: s.limite_aviso_faltantes, // N5: plazos calculados por Django
     fechaLimiteDictamen: s.fecha_limite_dictamen,
+    // Monto calculado por Django con las RO (por ahora solo MFS): { conceptos, total, primera, segunda } o null
+    apoyoCalculado: s.apoyo,
   };
 }
 
@@ -173,6 +175,15 @@ export function ProveedorAlmacen({ children }) {
         correoEnviado: respuesta.correo_enviado, // true, false (falló el envío) o undefined (no se pidió)
         correo: solicitud.correo,
       };
+    },
+
+    // Comité · HU-2.7-01: manda el contrato (PDF) al correo del beneficiario con la notificación de alta
+    async enviarContrato(id, archivo, numero, folioProyecto) {
+      const datos = new FormData();
+      datos.append("contrato", archivo);
+      datos.append("numero", numero);
+      datos.append("folio_proyecto", folioProyecto);
+      return actualizar(await pedir(`/expedientes/${id}/enviar-contrato/`, { metodo: "POST", datos }));
     },
 
     // Unidad Jurídica · HU-2.4-01

@@ -5,6 +5,20 @@ from registro.serializers import ReglasDelModeloMixin
 from .models import CuentaBancaria, Dictamen
 
 
+class EnvioContratoSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/expedientes/<id>/enviar-contrato/ (HU-2.7-01, multipart)."""
+    contrato = serializers.FileField(help_text='Contrato de adhesión en PDF, generado con la plantilla del sistema.')
+    numero = serializers.CharField(max_length=40, help_text='Número de contrato, por ejemplo CA-MFS-2026-P001.')
+    folio_proyecto = serializers.CharField(max_length=40, help_text='Folio de proyecto que asignó el Comité.')
+
+    def validate_contrato(self, archivo):
+        if not archivo.name.lower().endswith('.pdf'):
+            raise serializers.ValidationError('El contrato debe ser un archivo PDF.')
+        if archivo.size > 5 * 1024 * 1024:
+            raise serializers.ValidationError('El PDF no puede pesar más de 5 MB.')
+        return archivo
+
+
 class FaltantesSerializer(serializers.Serializer):
     """Cuerpo de POST /api/expedientes/<id>/rechazar/ (HU-2.1-01: aviso de faltantes)."""
     faltantes = serializers.CharField(help_text='Qué documentos faltan o qué hay que corregir.')

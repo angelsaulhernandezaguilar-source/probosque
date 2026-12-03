@@ -1,8 +1,8 @@
 import { nombrePrograma } from "../datos/catalogos";
 import { campoVisible, formularioDePrograma } from "../datos/camposFormulario";
-import { fechaLarga } from "./reglas";
+import { apoyoDe, fechaLarga } from "./reglas";
 
-// Documentos oficiales que genera el sistema: el acuse de recepción y el dictamen jurídico.
+// Documentos oficiales que genera el sistema: el acuse de recepción, el dictamen jurídico y el contrato.
 // Cada función arma un "modelo" (título, secciones, firmas) con puro texto. Ese mismo modelo
 // se dibuja en pantalla (componentes/DocumentoOficial.jsx) y se convierte en PDF (utilidades/pdf.js),
 // así lo que se ve y lo que se descarga siempre dicen lo mismo.
@@ -111,19 +111,69 @@ export function acuseDe({ solicitud, convocatoria, campos }) {
 
 // ---------- Contrato de adhesión (HU-2.7-01) ----------
 
-// Plantilla automatizada: se llena con los datos del beneficiario, la superficie aprobada y el
-// fundamento legal que capturó la Unidad Jurídica.
+const moneda = (monto) => Number(monto).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
+
+// Lo que pide la segunda ministración en MFS (RO MFS, tabla de entregables del numeral 7.2).
+// Las modalidades 1 a 10 son estudios técnicos (ETF) y de la 11 a la 15, certificación FSC.
+function entregableMfs(conceptos = []) {
+  const etf = "al presentar copia de la Bitácora para la autorización del Programa de Manejo";
+  const fsc = "al presentar la solicitud de auditoría ante la entidad certificadora o el plan de auditoría";
+  const pideEtf = conceptos.some((c) => c.numero <= 10);
+  const pideFsc = conceptos.some((c) => c.numero >= 11);
+  if (pideEtf && pideFsc) return `${etf} (estudios técnicos) y ${fsc} (certificación FSC)`;
+  return pideFsc ? fsc : etf;
+}
+
+// Obligaciones que se transcriben en el contrato. Todas las RO las reúnen en el numeral 8.1.7;
+// aquí van las que aplican a la ejecución del apoyo. MFS lleva además sus entregables propios.
+function obligacionesDe(programa) {
+  const comunes = [
+    "Suscribir en tiempo y forma este contrato, en apego a los tiempos establecidos en la Convocatoria.",
+    "Cumplir con el clausulado de este contrato y realizar las actividades especificadas en él.",
+    "Utilizar el recurso económico exclusivamente para los fines para los que fue otorgado.",
+    "Aceptar y otorgar todas las facilidades al personal de PROBOSQUE para las visitas de verificación en campo.",
+    "Reintegrar a la cuenta bancaria de PROBOSQUE los recursos recibidos y no aplicados, una vez que se le notifique.",
+  ];
+  if (programa !== "manejo-forestal") return comunes;
+  return [
+    ...comunes,
+    "Cuidar el desarrollo del proyecto hasta su finalización y cumplir las condiciones que dieron origen a su elegibilidad.",
+    "Estudios Técnicos Forestales: presentar copia de la Bitácora para la autorización del Programa de Manejo " +
+      "Forestal o, en su caso, del resolutivo respectivo.",
+    "Certificación FSC: presentar la solicitud de auditoría o el plan de auditoría; en el mantenimiento, la " +
+      "solicitud de la auditoría anual a la casa certificadora.",
+  ];
+}
+
+// Plantilla automatizada: se llena con los datos del beneficiario, el monto aprobado por el Comité y lo que
+// dicen las Reglas de Operación del programa.
 //   resultado: fila aprobada del listado definitivo ({ folioProyecto, monto, ejercicio })
 //   contrato: { numero, superficie, fundamento, generadoEl, validadoEl }
-export function contratoDe({ solicitud, convocatoria, resultado, contrato }) {
+//   conValidacion: false en el contrato que se envía al beneficiario (no lleva el estado interno de Jurídico)
+export function contratoDe({ solicitud, convocatoria, resultado, contrato, conValidacion = true }) {
   const r = solicitud.respuestas;
-  const programa = nombrePrograma(convocatoria?.programa ?? solicitud.programa);
+  const claveProg = convocatoria?.programa ?? solicitud.programa;
+  const programa = nombrePrograma(claveProg);
   const beneficiario = r.razonSocial || nombreDe(r);
   const monto = Number(resultado.monto) || 0;
-  const apoyo =
-    monto > 0
-      ? monto.toLocaleString("es-MX", { style: "currency", currency: "MXN" })
-      : "Apoyo en especie (sin recurso económico)";
+  // Si el sistema calculó el monto con las RO (MFS en Django, Plantaciones en el navegador) se desglosan
+  // las ministraciones; si no, solo se cita el numeral.
+  const calculo = apoyoDe(solicitud);
+  const conceptos = (calculo?.conceptos ?? []).map(
+    (c) => `Modalidad ${c.numero} · ${c.modalidad}: ${moneda(c.monto)}`
+  );
+  const ministraciones =
+    calculo && calculo.total === monto
+      ? [
+          ["Primera ministración", `${moneda(calculo.primera)}, posterior a la firma de este contrato`],
+          [
+            "Segunda ministración",
+            `${moneda(calculo.segunda)}, ${claveProg === "manejo-forestal" ? entregableMfs(calculo.conceptos) : "conforme a las Reglas de Operación"}`,
+          ],
+        ]
+      : [];
+  const segunda = segundaPersonaDe(r);
+
   return {
     archivo: `Contrato_${contrato.numero}.pdf`,
     titulo: "Contrato de adhesión",
@@ -138,42 +188,48 @@ export function contratoDe({ solicitud, convocatoria, resultado, contrato }) {
           ["Folio de proyecto", resultado.folioProyecto],
           ["Folio del expediente", solicitud.folio],
           ["Fecha de elaboración", fechaLarga(contrato.generadoEl)],
-          [
-            "Validación jurídica",
-            contrato.validadoEl
-              ? `Validado el ${fechaLarga(contrato.validadoEl)}: listo para formalización`
-              : "Pendiente de validación",
-          ],
+          conValidacion
+            ? [
+                "Validación jurídica",
+                contrato.validadoEl
+                  ? `Validado el ${fechaLarga(contrato.validadoEl)}: listo para formalización`
+                  : "Pendiente de validación",
+              ]
+            : ["", ""],
         ]),
       },
       ...seccionExpediente(solicitud, convocatoria),
       {
         titulo: "Apoyo aprobado",
         filas: filas([
-          ["Superficie aprobada", `${contrato.superficie} ha`],
-          ["Monto del apoyo", apoyo],
+          ["Superficie aprobada", contrato.superficie ? `${contrato.superficie} ha` : ""],
+          ["Monto del apoyo", monto > 0 ? moneda(monto) : "Apoyo en especie (sin recurso económico)"],
+          ...ministraciones,
         ]),
+        lista: conceptos,
       },
       { titulo: "Fundamento legal", parrafos: [contrato.fundamento] },
       {
         titulo: "Cláusulas",
         parrafos: [
           `PRIMERA. Objeto. PROBOSQUE otorga a ${beneficiario} el apoyo del programa ${programa} para el predio ` +
-            `${r.Nombre_predio ? `"${r.Nombre_predio}"` : "registrado en el expediente"}, por la superficie y el ` +
-            "monto señalados en este contrato.",
-          "SEGUNDA. Obligaciones. La persona beneficiaria se obliga a destinar el apoyo exclusivamente a las " +
-            "actividades autorizadas, a permitir la supervisión de PROBOSQUE y a entregar los reportes que " +
-            "señalan las Reglas de Operación.",
-          "TERCERA. Entrega del apoyo. El apoyo se entrega conforme a la disponibilidad presupuestal, en la " +
-            "cuenta bancaria que la persona beneficiaria registre a su nombre.",
-          "CUARTA. Incumplimiento. El incumplimiento de las obligaciones da lugar a las sanciones y al reintegro " +
-            "de los recursos previstos en las Reglas de Operación.",
+            `${r.Nombre_predio ? `"${r.Nombre_predio}"` : "registrado en el expediente"}, aprobado por el Comité en ` +
+            "el listado definitivo, por la superficie y el monto señalados en este contrato.",
+          "SEGUNDA. Entrega del apoyo. Los apoyos se cubren en su totalidad por el Gobierno del Estado de México, " +
+            "a través de PROBOSQUE, y son gratuitos. Se entregan en las ministraciones señaladas, mediante " +
+            "transferencia electrónica a la cuenta bancaria que la persona beneficiaria registre a su nombre, " +
+            "sujetos a la disponibilidad presupuestal de PROBOSQUE.",
+          "TERCERA. Obligaciones. La persona beneficiaria se obliga a cumplir las obligaciones del numeral 8.1.7 de " +
+            "las Reglas de Operación, entre ellas las siguientes:",
+          ...obligacionesDe(claveProg).map((texto, i) => `${String.fromCharCode(97 + i)}) ${texto}`),
+          "CUARTA. Incumplimiento. El incumplimiento de las obligaciones da lugar a las sanciones, la cancelación " +
+            "del apoyo y el reintegro de los recursos previstos en las Reglas de Operación.",
           `QUINTA. Vigencia. Este contrato está vigente durante el ejercicio fiscal ${resultado.ejercicio}, a partir ` +
             "de la fecha de su firma.",
         ],
       },
     ],
-    firmas: ["Persona beneficiaria", "PROBOSQUE · Instancia Ejecutora"],
+    firmas: ["Persona beneficiaria", ...(segunda ? [`Segunda persona beneficiaria · ${segunda}`] : []), "PROBOSQUE · Instancia Ejecutora"],
     pie: "Contrato generado con la plantilla automatizada del sistema. Adquiere validez con las firmas de formalización.",
   };
 }

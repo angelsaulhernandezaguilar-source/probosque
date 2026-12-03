@@ -1,4 +1,5 @@
-import { nombrePrograma } from "../datos/catalogos";
+import { ESTADOS, nombrePrograma } from "../datos/catalogos";
+import { RESULTADO_FINAL, superficieSolicitada } from "./resultados";
 
 // HU-2.7-01 · Estructuración y validación de contratos (Unidad Jurídica).
 // Aquí solo están las reglas; la pantalla es paginas/Contratos.jsx y el texto del contrato
@@ -50,3 +51,42 @@ export function validarContrato({ superficie, fundamento }, superficieMaxima = n
   }
   return errores;
 }
+
+// ---------- Vista del Comité: contratos de adhesión por enviar ----------
+
+// Fecha de la primera vez que la solicitud pasó por ese estado (sale del historial de Django)
+const fechaDeEstado = (solicitud, estado) => (solicitud.historial ?? []).find((h) => h.estado === estado)?.fecha ?? "";
+
+// Último envío del contrato por correo ({ fecha, nota }) o null. Django lo anota con evento CONTRATO_ENVIADO.
+export const envioDeContrato = (solicitud) =>
+  [...(solicitud.historial ?? [])].reverse().find((h) => h.evento === "CONTRATO_ENVIADO") ?? null;
+
+// Solicitudes que ya pueden recibir su contrato de adhesión. Deben cumplir las tres condiciones:
+//   1) la ventanilla aceptó el expediente   → en el historial aparece EN_DICTAMEN
+//   2) dictamen jurídico favorable          → estado JURIDICO_FAVORABLE
+//   3) aprobada en el listado definitivo    → resultado APROBADA con folio de proyecto
+// resultados: filas de resultadosDe(); devuelve cada fila con { solicitud, fechas, envio }.
+export function listasParaContrato(resultados, solicitudes) {
+  return resultados.flatMap((r) => {
+    if (r.resultado !== RESULTADO_FINAL.APROBADA || !r.folioProyecto) return [];
+    const solicitud = solicitudes.find((s) => s.id === r.id);
+    if (!solicitud || solicitud.estado !== ESTADOS.JURIDICO_FAVORABLE) return [];
+    const ventanilla = fechaDeEstado(solicitud, ESTADOS.EN_DICTAMEN);
+    if (!ventanilla) return [];
+    return [{
+      ...r,
+      solicitud,
+      fechas: { ventanilla, dictamen: fechaDeEstado(solicitud, ESTADOS.JURIDICO_FAVORABLE), listado: r.fecha },
+      envio: envioDeContrato(solicitud),
+    }];
+  });
+}
+
+// Datos del contrato que genera el Comité. Si la Unidad Jurídica ya lo trabajó en su pantalla
+// (superficie aprobada y fundamento), se respetan; si no, se usan la superficie solicitada y el fundamento base.
+export const contratoParaEnviar = (resultado, solicitud, guardado, hoy) => ({
+  numero: numeroContrato(resultado.folioProyecto),
+  superficie: guardado?.superficie ?? superficieSolicitada(solicitud) ?? "",
+  fundamento: guardado?.fundamento ?? fundamentoPorOmision(resultado.programa, resultado.ejercicio),
+  generadoEl: hoy,
+});

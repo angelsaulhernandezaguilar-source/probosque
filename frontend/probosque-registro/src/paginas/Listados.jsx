@@ -9,7 +9,7 @@ import {
   ordenCronologico,
   RESULTADO,
 } from "../utilidades/listados";
-import { calcularApoyo, fechaLarga, hoyISO, pesos } from "../utilidades/reglas";
+import { apoyoDe, fechaLarga, hoyISO, pesos } from "../utilidades/reglas";
 import "./Listados.css";
 
 const TONO = {
@@ -58,10 +58,11 @@ export default function Listados() {
     (s) => s.estado !== ESTADOS.NO_FACTIBLE && s.estado !== ESTADOS.JURIDICO_FAVORABLE
   ).length;
 
-  // Listado preliminar: en Plantaciones el monto sale del concepto y la superficie;
-  // en los demás programas lo captura la Instancia Ejecutora.
+  // Listado preliminar: en Plantaciones el monto sale del concepto y la superficie, y en Manejo
+  // Forestal Sustentable lo calcula Django con la tabla de las RO (num. 7.2). En esos dos no se puede
+  // cambiar; en los demás programas todavía lo captura la Instancia Ejecutora.
   const preliminar = ordenCronologico(delPrograma.filter((s) => s.estado === ESTADOS.JURIDICO_FAVORABLE)).map((s) => {
-    const apoyo = calcularApoyo(s.concepto, s.superficie);
+    const apoyo = apoyoDe(s);
     return {
       id: s.id,
       folio: s.folio,

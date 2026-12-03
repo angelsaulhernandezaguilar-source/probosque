@@ -80,6 +80,12 @@ export function calcularApoyo(conceptoId, superficie) {
   return { total, primera, segunda: Math.round((total - primera) * 100) / 100 };
 }
 
+// Monto del apoyo de una solicitud ya registrada:
+//   Manejo Forestal Sustentable → lo calcula Django con la tabla de las RO (s.apoyoCalculado)
+//   Plantaciones                → concepto × superficie (calcularApoyo)
+// null si el programa no tiene cálculo: ahí la Instancia Ejecutora captura el monto en Listados.
+export const apoyoDe = (s) => s?.apoyoCalculado ?? calcularApoyo(s?.concepto, s?.superficie);
+
 export const pesos = (monto) =>
   monto.toLocaleString("es-MX", { style: "currency", currency: "MXN" });
 

@@ -7,7 +7,7 @@ import { useAlmacen } from "../estado/Almacen";
 import { useSesion } from "../estado/Sesion";
 import EnlaceUbicacion from "../componentes/EnlaceUbicacion";
 import MapaPredio from "../componentes/MapaPredio";
-import { calcularApoyo, fechaLarga, pesos } from "../utilidades/reglas";
+import { apoyoDe, fechaLarga, pesos } from "../utilidades/reglas";
 
 // Qué mostrar en cada paso de la ruta según el estado de la solicitud
 const RUTA = {
@@ -125,7 +125,7 @@ export default function Estatus() {
   const campoInicial = respuestas && campos.find(
     (campo) => campo.tipo !== "file" && campo.tipo !== "checkbox" && respuestas[campo.id]
   );
-  const apoyo = solicitud && calcularApoyo(solicitud.concepto, solicitud.superficie);
+  const apoyo = solicitud && apoyoDe(solicitud);
   const programaDe = (s) => {
     const c = convocatorias.find((item) => item.id === s.convocatoriaId);
     return c ? nombrePrograma(c.programa) : "";
@@ -247,7 +247,7 @@ export default function Estatus() {
                 <dt>Apoyo estimado</dt>
                 <dd>
                   {apoyo.total > 0
-                    ? `${pesos(apoyo.total)}: ${pesos(apoyo.primera)} al firmar y ${pesos(apoyo.segunda)} al verificar`
+                    ? `${pesos(apoyo.total)}: ${pesos(apoyo.primera)} en la primera ministración y ${pesos(apoyo.segunda)} en la segunda`
                     : "Sin recurso económico: se entrega planta"}
                 </dd>
               </>

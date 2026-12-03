@@ -213,3 +213,72 @@ class DatosPruebaTests(TestCase):
         estados = set(solicitudes.values_list('estado', flat=True))
         self.assertEqual(estados, {'RECIBIDA', 'SUBSANACION', 'EN_DICTAMEN', 'JURIDICO_FAVORABLE', 'NO_FACTIBLE'})
         self.assertFalse(solicitudes.filter(ubicacion__isnull=True).exists())  # el KML llenó la ubicación
+
+
+class ApoyoManejoForestalTests(APITestCase):
+    """RO MFS 2026, numeral 7.2: el monto sale de la tabla, no se captura."""
+
+    def calcular(self, estudios=(), certificaciones=(), superficie=None):
+        from .apoyos import calcular_apoyo_mfs
+        return calcular_apoyo_mfs({
+            'estudiosTecnicos': list(estudios), 'certificacionesFsc': list(certificaciones),
+            'superficiePredio': superficie,
+        })
+
+    def test_pmf_maderable_segun_superficie(self):
+        self.assertEqual(self.calcular(['Maderable'], superficie=300)['total'], 165000)
+        self.assertEqual(self.calcular(['Maderable'], superficie=250)['total'], 65000)  # 250 ya no es "mayor a 250"
+        self.assertEqual(self.calcular(['Maderable'], superficie='96')['total'], 65000)
+        self.assertEqual(self.calcular(['Maderable'], superficie=95)['total'], 30000)
+        self.assertEqual(self.calcular(['PMF Combinado'], superficie=251)['total'], 175000)
+        self.assertEqual(self.calcular(['PMF Combinado'], superficie=100)['total'], 75000)
+
+    def test_ministraciones_70_30_en_etf_y_50_50_en_fsc(self):
+        apoyo = self.calcular(['Maderable'], ['Declaración de servicios ecosistémicos'], superficie=300)
+        self.assertEqual(apoyo['total'], 165000 + 20000)
+        self.assertEqual(apoyo['primera'], 115500 + 10000)  # 70% de 165,000 + 50% de 20,000
+        self.assertEqual(apoyo['segunda'], 49500 + 10000)
+        self.assertEqual([c['numero'] for c in apoyo['conceptos']], [1, 15])
+
+    def test_montos_fijos(self):
+        self.assertEqual(self.calcular(['No Maderable', 'Informe preventivo'])['total'], 25000 + 30000)
+        self.assertEqual(self.calcular(['Documento Técnico Unificado (DTU)'])['total'], 175000)
+        self.assertEqual(self.calcular(certificaciones=['Certificación para Manejo Forestal (de forma Grupal)'])['total'], 600000)
+        self.assertEqual(self.calcular(certificaciones=['Mantenimiento a la Certificación para la Cadena de Custodia'])['total'], 95600)
+
+    def test_reglas_que_rechazan(self):
+        with self.assertRaisesMessage(ValueError, 'más de 7 hectáreas'):
+            self.calcular(['Maderable'], superficie=7)
+        with self.assertRaisesMessage(ValueError, 'solo el combinado'):
+            self.calcular(['PMF Combinado', 'Maderable'], superficie=100)
+        with self.assertRaisesMessage(ValueError, 'al menos un'):
+            self.calcular()
+        with self.assertRaisesMessage(ValueError, 'superficie'):
+            self.calcular(['Maderable'])
+
+    def test_la_api_calcula_el_monto_y_rechaza_lo_que_no_encaja(self):
+        hoy = timezone.localdate()
+        convocatoria = Convocatoria.objects.create(
+            programa=Programa.objects.get(clave='manejo-forestal'), texto='Prueba MFS',
+            fecha_apertura=hoy - timedelta(days=1), fecha_clausura=hoy + timedelta(days=30),
+        )
+        datos = {
+            'convocatoria': convocatoria.id, 'tipo_persona': 'Núcleo Agrario', 'nombres': 'Ejido',
+            'primer_apellido': 'San Juan', 'telefono': '7221234567', 'correo': 'prueba@correo.mx',
+            'delegacion': 'Toluca', 'municipio': 'Villa Victoria',
+        }
+        r = self.client.post('/api/solicitudes/', {
+            **datos, 'datos_programa': {'estudiosTecnicos': ['Maderable'], 'superficiePredio': '120'},
+        }, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data['apoyo']['total'], 65000)
+        # El monto es de solo lectura: aunque se mande, se ignora
+        r = self.client.post('/api/solicitudes/', {
+            **datos, 'apoyo': {'total': 1}, 'datos_programa': {'estudiosTecnicos': ['Maderable'], 'superficiePredio': 300},
+        }, format='json')
+        self.assertEqual(r.data['apoyo']['total'], 165000)
+        r = self.client.post('/api/solicitudes/', {
+            **datos, 'datos_programa': {'estudiosTecnicos': ['Maderable'], 'superficiePredio': 5},
+        }, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('datos_programa', r.data)

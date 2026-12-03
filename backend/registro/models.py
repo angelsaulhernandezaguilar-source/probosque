@@ -11,6 +11,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from .apoyos import PROGRAMA_MFS, calcular_apoyo_mfs
 from .geo import leer_poligono, leer_poligono_subido
 from .plazos import sumar_dias_habiles
 
@@ -156,6 +157,12 @@ class Solicitud(models.Model):
                 f'La convocatoria no está abierta. El registro es del {c.fecha_apertura:%d/%m/%Y} '
                 f'al {c.fecha_clausura:%d/%m/%Y}.'
             )
+        # RO MFS 7.2: el monto sale de la tabla; si la solicitud no encaja en ninguna modalidad, no se registra
+        if self.convocatoria_id and self.convocatoria.programa.clave == PROGRAMA_MFS:
+            try:
+                calcular_apoyo_mfs(self.datos_programa or {})
+            except ValueError as error:
+                raise ValidationError({'datos_programa': str(error)})
 
     def save(self, *args, **kwargs):
         if self._state.adding and not self.historial:
@@ -169,6 +176,19 @@ class Solicitud(models.Model):
             # Folio = siglas del programa + año + id con 4 dígitos. Ejemplo: PEG-2026-0001
             self.folio = f'{self.convocatoria.programa.siglas}-{self.convocatoria.ejercicio}-{self.pk:04d}'
             super().save(update_fields=['folio'])
+
+    # ---------- Monto del apoyo ----------
+
+    @property
+    def apoyo(self):
+        """Monto calculado con las RO: {'conceptos', 'total', 'primera', 'segunda'}.
+        None si el programa aún no tiene cálculo en el backend (por ahora solo MFS)."""
+        if self.convocatoria.programa.clave != PROGRAMA_MFS:
+            return None
+        try:
+            return calcular_apoyo_mfs(self.datos_programa or {})
+        except ValueError:
+            return None  # solicitudes registradas antes de esta regla
 
     # ---------- Plazos (N5) ----------
 
@@ -193,6 +213,15 @@ class Solicitud(models.Model):
         self.estado = nuevo
         self.historial = [*self.historial, {'fecha': timezone.localdate().isoformat(), 'estado': nuevo, 'nota': nota}]
         self.save(update_fields=['estado', 'historial', 'limite_subsanacion'])
+
+    def anotar(self, nota, evento=''):
+        """Agrega una nota al historial SIN cambiar el estado (por ejemplo, el envío del contrato).
+        "evento" es una clave fija para que el frontend la encuentre sin leer el texto."""
+        entrada = {'fecha': timezone.localdate().isoformat(), 'estado': self.estado, 'nota': nota}
+        if evento:
+            entrada['evento'] = evento
+        self.historial = [*self.historial, entrada]
+        self.save(update_fields=['historial'])
 
     def aceptar_expediente(self):
         """HU-2.1-01: la delegación cotejó y el expediente está completo."""

@@ -1,4 +1,5 @@
-// Convierte un documento oficial (ver utilidades/documentos.js) en un archivo PDF y lo descarga.
+// Convierte un documento oficial (ver utilidades/documentos.js) en un PDF: para descargarlo
+// (descargarPdf) o para mandarlo al backend como archivo (pdfComoArchivo).
 // jsPDF se importa hasta que alguien pide un PDF: así no pesa en la carga inicial de la app.
 
 const MARGEN = 56; // puntos (72 pt = 1 pulgada)
@@ -6,7 +7,7 @@ const VERDE = [28, 74, 55];
 const GRIS = [77, 95, 85];
 const TINTA = [20, 35, 27];
 
-export async function descargarPdf(documento) {
+async function construirPdf(documento) {
   const { jsPDF } = await import("jspdf");
   const pdf = new jsPDF({ unit: "pt", format: "letter" });
   const ancho = pdf.internal.pageSize.getWidth();
@@ -125,5 +126,15 @@ export async function descargarPdf(documento) {
     pdf.text(`Página ${n} de ${paginas}`, ancho - MARGEN, alto - 34, { align: "right" });
   }
 
-  pdf.save(documento.archivo);
+  return pdf;
+}
+
+export async function descargarPdf(documento) {
+  (await construirPdf(documento)).save(documento.archivo);
+}
+
+// El mismo PDF como File, listo para subirlo en un FormData (envío del contrato por correo)
+export async function pdfComoArchivo(documento) {
+  const blob = (await construirPdf(documento)).output("blob");
+  return new File([blob], documento.archivo, { type: "application/pdf" });
 }

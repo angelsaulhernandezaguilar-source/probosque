@@ -12,9 +12,10 @@ import Estatus from "./paginas/Estatus";
 import Ingreso from "./paginas/Ingreso";
 import RegistrarBeneficiario from "./paginas/RegistrarBeneficiario";
 import Listados from "./paginas/Listados";
+import ContratosAdhesion from "./paginas/ContratosAdhesion";
 import Contratos from "./paginas/Contratos";
 import Resultados from "./paginas/Resultados";
-import { calcularApoyo, estadoConvocatoria, fechaLarga, pesos, solicitudDelMismoPredio } from "./utilidades/reglas";
+import { apoyoDe, estadoConvocatoria, fechaLarga, pesos, solicitudDelMismoPredio } from "./utilidades/reglas";
 import EmisionDictamenes from "./vistas/EmisionDictamenes";
 import PublicacionConvocatorias from "./vistas/PublicacionConvocatorias";
 import RecepcionSolicitudes from "./vistas/RecepcionSolicitudes";
@@ -161,7 +162,7 @@ function RutaRecepcion() {
   const prepararSolicitud = (s) => {
     const convocatoria = convocatorias.find((c) => c.id === s.convocatoriaId);
     const respuestas = respuestasDe(s);
-    const apoyo = calcularApoyo(s.concepto, s.superficie);
+    const apoyo = apoyoDe(s);
     return {
       id: s.id,
       folio: s.folio,
@@ -406,6 +407,7 @@ export default function App() {
               <Route path="/listados" element={<Protegida roles={[COMITE]}><Listados /></Protegida>} />
               <Route path="/resultados" element={<Protegida roles={[COMITE, JURIDICO]}><Resultados /></Protegida>} />
               <Route path="/contratos" element={<Protegida roles={[JURIDICO]}><Contratos /></Protegida>} />
+              <Route path="/adhesion" element={<Protegida roles={[COMITE]}><ContratosAdhesion /></Protegida>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>

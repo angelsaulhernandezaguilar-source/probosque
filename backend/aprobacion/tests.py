@@ -88,6 +88,53 @@ class FlujoAprobacionTests(APITestCase):
         self.assertEqual(self.rechazar_con_aviso('').status_code, 400)
         self.assertEqual(len(mail.outbox), 0)
 
+    # ---------- HU-2.7-01 · Envío del contrato de adhesión ----------
+
+    def enviar_contrato(self, archivo=None):
+        archivo = archivo or SimpleUploadedFile('Contrato.pdf', b'%PDF-1.4 contrato', content_type='application/pdf')
+        return self.client.post(self.url('enviar-contrato'), {
+            'contrato': archivo, 'numero': 'CA-PEG-2026-P001', 'folio_proyecto': 'PEG-2026-P001',
+        }, format='multipart')
+
+    def test_contrato_llega_al_correo_con_pdf_y_notificacion(self):
+        self.client.post(self.url('aceptar'))  # la ventanilla acepta
+        self.dictaminar('FAVORABLE')
+        r = self.enviar_contrato()
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(len(mail.outbox), 1)
+        correo = mail.outbox[0]
+        self.assertEqual(correo.to, ['p@correo.mx'])
+        self.assertIn('Ya forma parte del programa', correo.subject)
+        self.assertIn('forma parte del programa Guardabosques', correo.body)
+        nombre, contenido, tipo = correo.attachments[0]
+        self.assertEqual((nombre, tipo), ('Contrato_CA-PEG-2026-P001.pdf', 'application/pdf'))
+        self.assertEqual(contenido, b'%PDF-1.4 contrato')
+        # Queda en el historial, pero el estado no cambia
+        self.assertEqual(r.data['estado'], 'JURIDICO_FAVORABLE')
+        self.assertEqual(r.data['historial'][-1]['evento'], 'CONTRATO_ENVIADO')
+
+    def test_no_se_envia_contrato_sin_dictamen_favorable(self):
+        self.client.post(self.url('aceptar'))  # cotejada, pero sin dictamen
+        self.assertEqual(self.enviar_contrato().status_code, 400)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_el_contrato_debe_ser_pdf(self):
+        self.client.post(self.url('aceptar'))
+        self.dictaminar('FAVORABLE')
+        r = self.enviar_contrato(SimpleUploadedFile('contrato.docx', b'x'))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('contrato', r.data)
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend', EMAIL_HOST='servidor.invalido', EMAIL_PORT=1)
+    def test_si_el_correo_falla_no_se_anota_en_el_historial(self):
+        self.client.post(self.url('aceptar'))
+        self.dictaminar('FAVORABLE')
+        with self.assertLogs('aprobacion.views', level='ERROR'):
+            r = self.enviar_contrato()
+        self.assertEqual(r.status_code, 503)
+        self.solicitud.refresh_from_db()
+        self.assertNotIn('evento', self.solicitud.historial[-1])
+
     def test_plazo_de_subsanacion_no_pasa_del_cierre(self):
         self.convocatoria.fecha_clausura = timezone.localdate() + timedelta(days=1)
         self.convocatoria.save()

@@ -76,6 +76,8 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
     documentos = DocumentoSerializer(many=True, read_only=True)  # los archivos ya cargados
     limite_aviso_faltantes = serializers.DateField(read_only=True)  # propiedades del modelo (plazos)
     fecha_limite_dictamen = serializers.DateField(read_only=True)
+    # Monto del apoyo calculado con las RO (por ahora solo Manejo Forestal Sustentable). No se captura.
+    apoyo = serializers.JSONField(read_only=True)
 
     class Meta:
         model = Solicitud
@@ -84,7 +86,7 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
             'tipo_persona', 'nombres', 'primer_apellido', 'segundo_apellido',
             'telefono', 'correo', 'delegacion', 'municipio', 'poligono', 'ubicacion',
             'datos_programa', 'estado', 'fecha_registro', 'limite_subsanacion',
-            'limite_aviso_faltantes', 'fecha_limite_dictamen', 'historial', 'documentos',
+            'limite_aviso_faltantes', 'fecha_limite_dictamen', 'historial', 'documentos', 'apoyo',
         ]
         # El estado solo cambia con las acciones (aceptar, rechazar, dictaminar...), nunca editándolo directo.
         # El polígono se llena al subir el archivo SIG.
@@ -98,3 +100,4 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
         if clabe and not clabe_valida(str(clabe)):
             raise serializers.ValidationError({'clabe': 'La CLABE debe tener 18 dígitos y un dígito de control válido.'})
         return datos
+
