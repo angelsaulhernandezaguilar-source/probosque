@@ -164,11 +164,15 @@ export function ProveedorAlmacen({ children }) {
     async aceptarSolicitud(id) {
       actualizar(await pedir(`/expedientes/${id}/aceptar/`, { metodo: "POST" }));
     },
-    async rechazarSolicitud(id, faltantes) {
-      const solicitud = actualizar(
-        await pedir(`/expedientes/${id}/rechazar/`, { metodo: "POST", datos: { faltantes } })
-      );
-      return solicitud.limiteSubsanacion; // Django calcula el plazo (5 días hábiles)
+    // notificar = true → Django manda por correo los faltantes al solicitante
+    async rechazarSolicitud(id, faltantes, notificar = false) {
+      const respuesta = await pedir(`/expedientes/${id}/rechazar/`, { metodo: "POST", datos: { faltantes, notificar } });
+      const solicitud = actualizar(respuesta);
+      return {
+        limite: solicitud.limiteSubsanacion, // Django calcula el plazo (5 días hábiles)
+        correoEnviado: respuesta.correo_enviado, // true, false (falló el envío) o undefined (no se pidió)
+        correo: solicitud.correo,
+      };
     },
 
     // Unidad Jurídica · HU-2.4-01

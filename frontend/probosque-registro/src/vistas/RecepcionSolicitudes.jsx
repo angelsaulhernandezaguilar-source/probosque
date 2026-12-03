@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import MapaPredio from "../componentes/MapaPredio";
+import RevisionDocumento, { hayIncorrectos, resumenIncorrectos } from "../componentes/RevisionDocumento";
 import { mostrarEnCelular } from "../utilidades/pantalla";
 import "./PanelSolicitudes.css";
 
@@ -56,7 +57,8 @@ export default function RecepcionSolicitudes({
   // Guardamos solo el id de la solicitud elegida, no el objeto completo
   const [seleccionadaId, setSeleccionadaId] = useState(null);
   const [documentoPrevisualizadoId, setDocumentoPrevisualizadoId] = useState(null);
-  const [documentosRevisados, setDocumentosRevisados] = useState({});
+  // Checklist por documento: { [docId]: { estado: "correcto" | "incorrecto", observaciones } }
+  const [revision, setRevision] = useState({});
 
   // Buscamos el objeto completo cada vez que se renderiza
   const seleccionada = [...solicitudes, ...enSubsanacion, ...atendidas].find((s) => s.id === seleccionadaId);
@@ -67,7 +69,7 @@ export default function RecepcionSolicitudes({
   const elegir = (id) => {
     setSeleccionadaId(id);
     setDocumentoPrevisualizadoId(null);
-    setDocumentosRevisados({});
+    setRevision({});
     mostrarEnCelular(detalleRef); // en pantallas angostas el detalle queda abajo de la lista
   };
 
@@ -145,19 +147,11 @@ export default function RecepcionSolicitudes({
                   <li key={doc.id}>
                     <a href={doc.url} target="_blank" rel="noreferrer">{doc.nombre}</a>
                     {seleccionadaPendiente && (
-                      <label className="ps-documento-revision">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(documentosRevisados[doc.id])}
-                          onChange={(e) =>
-                            setDocumentosRevisados((actuales) => ({
-                              ...actuales,
-                              [doc.id]: e.target.checked,
-                            }))
-                          }
-                        />
-                        Revisado y correcto
-                      </label>
+                      <RevisionDocumento
+                        nombre={doc.nombre}
+                        valor={revision[doc.id]}
+                        onCambiar={(valor) => setRevision((actual) => ({ ...actual, [doc.id]: valor }))}
+                      />
                     )}
                     {doc.nombre.toLowerCase().endsWith(".pdf") && (
                       <div className="ps-vista-pdf">
@@ -197,13 +191,22 @@ export default function RecepcionSolicitudes({
               <button
                 type="button"
                 className="ps-boton ps-boton--secundario"
-                onClick={() => onRechazar?.(seleccionada.id, "Documentación incompleta.")}
+                // Los documentos marcados como incorrectos (con sus observaciones) son los faltantes.
+                // Si hay alguno, también se le manda la lista por correo al solicitante.
+                onClick={() =>
+                  onRechazar?.(
+                    seleccionada.id,
+                    resumenIncorrectos(seleccionada.documentos, revision) || "Documentación incompleta.",
+                    hayIncorrectos(revision)
+                  )
+                }
               >
                 Rechazar solicitud
               </button>
               <button
                 type="button"
                 className="ps-boton ps-boton--primario"
+                disabled={hayIncorrectos(revision)} // no se acepta con documentos incorrectos
                 onClick={() => onAceptar?.(seleccionada.id)}
               >
                 Aceptar solicitud

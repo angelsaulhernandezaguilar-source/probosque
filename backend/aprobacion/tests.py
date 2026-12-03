@@ -4,6 +4,7 @@ import shutil
 import tempfile
 from datetime import timedelta
 
+from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.utils import timezone
@@ -62,6 +63,30 @@ class FlujoAprobacionTests(APITestCase):
         esperado = sumar_dias_habiles(timezone.localdate(), 5)
         self.assertEqual(r.data['limite_subsanacion'], esperado.isoformat())
         self.assertIn('Falta la CURP.', r.data['historial'][-1]['nota'])
+
+    # Aviso por correo: durante las pruebas Django no manda correos, los guarda en mail.outbox
+
+    def rechazar_con_aviso(self, faltantes):
+        return self.client.post(self.url('rechazar'), {'faltantes': faltantes, 'notificar': True}, format='json')
+
+    def test_con_documentos_incorrectos_manda_correo_al_solicitante(self):
+        r = self.rechazar_con_aviso('- INE.pdf: está vencida\n- Escrituras.pdf: ilegible')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertTrue(r.data['correo_enviado'])
+        self.assertEqual(len(mail.outbox), 1)
+        correo = mail.outbox[0]
+        self.assertEqual(correo.to, ['p@correo.mx'])
+        self.assertIn(self.solicitud.folio, correo.subject)
+        self.assertIn('INE.pdf: está vencida', correo.body)
+        self.assertIn(r.data['limite_subsanacion'][8:10], correo.body)  # el día del plazo
+
+    def test_sin_notificar_no_manda_correo(self):
+        self.assertEqual(self.rechazar().status_code, 200)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_si_el_rechazo_falla_no_manda_correo(self):
+        self.assertEqual(self.rechazar_con_aviso('').status_code, 400)
+        self.assertEqual(len(mail.outbox), 0)
 
     def test_plazo_de_subsanacion_no_pasa_del_cierre(self):
         self.convocatoria.fecha_clausura = timezone.localdate() + timedelta(days=1)

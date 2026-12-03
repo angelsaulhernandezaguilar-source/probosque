@@ -213,10 +213,14 @@ function RutaRecepcion() {
             setAviso(`No se guardó: ${error.message}`);
           }
         }}
-        onRechazar={async (id, faltantes) => {
+        onRechazar={async (id, faltantes, notificar) => {
           try {
-            const limite = await rechazarSolicitud(id, faltantes);
-            setAviso(`${folioDe(id)}: documentación incompleta. El solicitante puede subsanar hasta el ${fechaLarga(limite)}.`);
+            const { limite, correoEnviado, correo } = await rechazarSolicitud(id, faltantes, notificar);
+            const avisoCorreo =
+              correoEnviado === true ? ` Se le envió la lista por correo a ${correo}.`
+              : correoEnviado === false ? " No se pudo enviar el correo: avísale por teléfono."
+              : "";
+            setAviso(`${folioDe(id)}: documentación incompleta. El solicitante puede subsanar hasta el ${fechaLarga(limite)}.${avisoCorreo}`);
           } catch (error) {
             setAviso(`No se guardó: ${error.message}`);
           }
@@ -237,6 +241,8 @@ function RutaDictamenes() {
     programa: nombrePrograma(s.programa),
     ...estadoDe(s),
     documentos: s.documentos,
+    poligono: s.poligono, // GeoJSON del predio; se dibuja sobre las delegaciones forestales
+    delegacion: s.delegacion, // para avisar si el polígono cae en otra delegación
     plazo: `Dictaminar a más tardar el ${fechaLarga(s.fechaLimiteDictamen)} (45 días hábiles).`, // N5
     // Dictamen ya emitido: se abre como documento y se descarga en PDF
     pie: <Link to={`/dictamen/${s.folio}`}>Ver dictamen en PDF</Link>,

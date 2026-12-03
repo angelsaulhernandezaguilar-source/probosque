@@ -1,5 +1,8 @@
 import { useRef, useState } from "react";
 import { mostrarEnCelular } from "../utilidades/pantalla";
+import MapaPredio from "../componentes/MapaPredio";
+import RevisionDocumento, { hayIncorrectos, resumenIncorrectos } from "../componentes/RevisionDocumento";
+import { delegacionDelPredio } from "../datos/delegacionesForestales";
 import { GrupoExpedientes } from "./RecepcionSolicitudes";
 import "./PanelSolicitudes.css";
 
@@ -11,8 +14,21 @@ export default function EmisionDictamenes({ solicitudes = [], emitidos = [], onF
   const [seleccionadaId, setSeleccionadaId] = useState(null);
   const [documentoPrevisualizadoId, setDocumentoPrevisualizadoId] = useState(null);
   const [observaciones, setObservaciones] = useState(""); // fundamento del dictamen
+  // Checklist por documento: { [docId]: { estado: "correcto" | "incorrecto", observaciones } }
+  const [revision, setRevision] = useState({});
   const seleccionada = [...solicitudes, ...emitidos].find((s) => s.id === seleccionadaId);
   const seleccionadaPendiente = solicitudes.some((s) => s.id === seleccionadaId);
+  // Delegación donde cae el polígono (null si no hay polígono o cae fuera del Edomex)
+  const delegacionMapa = delegacionDelPredio(seleccionada?.poligono)?.nombre ?? null;
+  // RO 8.1.3: la solicitud solo se recibe en la delegación del predio. Avisa si el polígono no coincide
+  const otraDelegacion =
+    delegacionMapa && seleccionada?.delegacion && delegacionMapa !== seleccionada.delegacion;
+
+  // Fundamento que se guarda: lo que escribió el jurídico + los documentos incorrectos con sus observaciones
+  const incorrectos = resumenIncorrectos(seleccionada?.documentos, revision);
+  const fundamento = [observaciones.trim(), incorrectos && `Documentos incorrectos:\n${incorrectos}`]
+    .filter(Boolean)
+    .join("\n\n");
 
   const detalleRef = useRef(null); // para bajar al detalle en el celular
 
@@ -20,6 +36,7 @@ export default function EmisionDictamenes({ solicitudes = [], emitidos = [], onF
     setSeleccionadaId(id);
     setDocumentoPrevisualizadoId(null);
     setObservaciones("");
+    setRevision({});
     mostrarEnCelular(detalleRef); // en pantallas angostas el detalle queda abajo de la lista
   };
 
@@ -65,12 +82,35 @@ export default function EmisionDictamenes({ solicitudes = [], emitidos = [], onF
                 </div>
                 <span className={`app-etiqueta ${seleccionada.tono ?? ""}`}>{seleccionada.estadoLargo}</span>
               </header>
+
+              {/* Polígono del predio sobre las 9 Delegaciones Regionales Forestales */}
+              <h3 className="ps-subtitulo">Polígono del predio</h3>
+              {delegacionMapa && (
+                <p className="ps-plazo">
+                  El polígono está en la Delegación Regional Forestal {delegacionMapa}.
+                  {otraDelegacion && ` Ojo: la solicitud se registró en la delegación ${seleccionada.delegacion}.`}
+                </p>
+              )}
+              <MapaPredio
+                poligono={seleccionada.poligono}
+                alto={360}
+                mostrarDelegaciones
+                delegacionResaltada={delegacionMapa}
+              />
+
               <h3 className="ps-subtitulo">Documentos ({seleccionada.documentos.length})</h3>
               {seleccionadaPendiente && seleccionada.plazo && <p className="ps-plazo">{seleccionada.plazo}</p>}
               <ul className="ps-documentos">
                 {seleccionada.documentos.map((doc) => (
                   <li key={doc.id}>
                     <a href={doc.url} target="_blank" rel="noreferrer">{doc.nombre}</a>
+                    {seleccionadaPendiente && (
+                      <RevisionDocumento
+                        nombre={doc.nombre}
+                        valor={revision[doc.id]}
+                        onCambiar={(valor) => setRevision((actual) => ({ ...actual, [doc.id]: valor }))}
+                      />
+                    )}
                     {doc.nombre.toLowerCase().endsWith(".pdf") && (
                       <div className="ps-vista-pdf">
                         <button
@@ -118,15 +158,16 @@ export default function EmisionDictamenes({ solicitudes = [], emitidos = [], onF
               <button
                 type="button"
                 className="ps-boton ps-boton--secundario"
-                disabled={!observaciones.trim()}
-                onClick={() => onDesfavorable?.(seleccionada.id, observaciones.trim())}
+                disabled={!fundamento}
+                onClick={() => onDesfavorable?.(seleccionada.id, fundamento)}
               >
                 Emitir desfavorable
               </button>
               <button
                 type="button"
                 className="ps-boton ps-boton--primario"
-                onClick={() => onFavorable?.(seleccionada.id, observaciones.trim())}
+                disabled={hayIncorrectos(revision)} // no puede ser favorable con documentos incorrectos
+                onClick={() => onFavorable?.(seleccionada.id, fundamento)}
               >
                 Emitir favorable
               </button>
