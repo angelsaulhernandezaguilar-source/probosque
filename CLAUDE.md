@@ -41,7 +41,7 @@ Contexto para Claude Code. Responde siempre en **español**.
 ## 3. Decisiones cerradas (no las reabras salvo que yo lo pida)
 
 - **El archivo general de servicios no se mueve.** El equipo no quiere más funcionalidad. Lo que falte se resuelve como validación dentro de un servicio existente, no como servicio nuevo.
-- **Sin seguridad:** no hay login, ni permisos, ni tablas de Usuario o Auditoría. La persona elige su rol y el frontend le muestra sus pantallas. Por eso la **N10 (proteger datos personales) queda sin cubrir a propósito**.
+- **Seguridad mínima:** no hay permisos ni tabla de Auditoría; la API sigue con `AllowAny`. El personal entra con cuentas demo validadas en el navegador (`src/datos/usuarios.js`). Desde el commit "registro beneficiarios" el **beneficiario** sí tiene cuenta real (`User` de Django + token de DRF), que solo puede crear con el folio de una solicitud con dictamen jurídico favorable. Aun así, la **N10 (proteger datos personales) sigue sin cubrirse**.
 - Prioridad de necesidades: "si no se resuelve, el sistema no funciona", **no** por cuántas veces aparece en la convocatoria. Ya no hay prioridad Baja, solo Alta y Media.
 - Stack: Django + Django REST Framework + GeoDjango, PostgreSQL con PostGIS, React.
 - Docker: **uso mínimo** (base de datos y backend en Docker Compose; React corre normal con `npm`).
@@ -248,6 +248,7 @@ probosque/
 | HU-1.3-01 Información geográfica | ✅ | `registro/geo.py` lee KML, KMZ, GeoJSON o Shapefile en `.zip` → `Solicitud.poligono` y `ubicacion` |
 | HU-2.1-01 Recepción de expedientes | ✅ | `/api/expedientes/<id>/aceptar/` y `/rechazar/` + pantalla Recepción |
 | HU-2.4-01 Dictamen jurídico | ✅ | `Dictamen` + `/api/dictamenes/` + pantalla Dictámenes |
+| Cuenta de beneficiario | ✅ | `POST /api/cuentas/beneficiarios/registrar/` (folio + correo de la solicitud + clave) e `/ingresar/`; liga `Solicitud.usuario`. Pantalla `RegistrarBeneficiario.jsx` |
 
 ### Backend · app `registro` (módulo 1)
 - Modelos: `Programa` (catálogo de 6 cargado en la migración 0002; `clave` = id que usa React), `Convocatoria`, `Solicitud`, `Documento`.
@@ -259,6 +260,7 @@ probosque/
 
 ### Backend · app `aprobacion` (módulo 2)
 - `Dictamen`: tipo (`TECNICO` bloqueado hasta la HU-2.3-01, `JURIDICO`), resultado, observaciones (obligatorias si es desfavorable) y fecha. `save()` cambia el estado de la solicitud dentro de `transaction.atomic()`.
+- `CuentaBancaria` (uno a uno con `Solicitud`, valida la CLABE en `clean()`): modelo y migración `0002`, todavía sin API ni admin.
 - Rutas: `/api/expedientes/<id>/aceptar/`, `/api/expedientes/<id>/rechazar/` (`{"faltantes": "..."}`) y `/api/dictamenes/`. Usa `SimpleRouter` para no duplicar la raíz `/api/`.
 
 ### Frontend · `frontend/probosque-registro`
