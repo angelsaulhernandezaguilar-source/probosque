@@ -38,7 +38,7 @@ const fechaDeRechazo = (solicitud) =>
 
 // Devuelve una fila por solicitud con resultado:
 //   { id, folio, nombre, municipio, convocatoriaId, programa, ejercicio, resultado, monto, folioProyecto, fecha }
-// leerListado(convocatoriaId) regresa el listado guardado de esa convocatoria (estado/listados.js).
+// leerListado(convocatoriaId) regresa el listado de esa convocatoria (useAlmacen, viene de /api/listados/).
 // Una convocatoria sin listado definitivo aprobado todavía no tiene aprobadas ni en espera.
 export function resultadosDe(convocatorias, solicitudes, leerListado) {
   const filas = [];

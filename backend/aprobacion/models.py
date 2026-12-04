@@ -1,10 +1,12 @@
 # Módulo 2 · Aprobación (servicios 2.1 a 2.9)
 # Por ahora: HU-2.4-01 (dictamen jurídico). La HU-2.1-01 (cotejo) usa los métodos de Solicitud.
+from decimal import Decimal, InvalidOperation
+
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.utils import timezone
 
-from registro.models import Solicitud
+from registro.models import Convocatoria, Solicitud
 from registro.validadores import clabe_valida
 
 
@@ -84,3 +86,83 @@ class Dictamen(models.Model):
                         Solicitud.Estado.NO_FACTIBLE,
                         f'La Unidad Jurídica emitió dictamen desfavorable.{observaciones} Pasa al listado de no factibles.',
                     )
+
+
+class Listado(models.Model):
+    """HU-2.5-01 · Listado de una convocatoria (uno por convocatoria).
+    Mientras se trabaja guarda el techo presupuestal y los montos capturados a mano (programas sin cálculo
+    automático). Al aprobarse guarda la foto del listado definitivo (filas, comprometido y disponible), para que
+    se vea igual aunque después cambien los datos. Antes vivía en el navegador del Comité (localStorage)."""
+
+    convocatoria = models.OneToOneField(
+        Convocatoria, on_delete=models.CASCADE, primary_key=True, related_name='listado'
+    )
+    techo = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    montos = models.JSONField(default=dict, blank=True)  # {id de solicitud: monto capturado}
+    aprobado_el = models.DateField(null=True, blank=True)
+    comprometido = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    disponible = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    filas = models.JSONField(default=list, blank=True)  # foto del listado definitivo
+
+    def __str__(self):
+        return f'Listado de {self.convocatoria}'
+
+    @property
+    def aprobado(self):
+        return self.aprobado_el is not None
+
+    def clean(self):
+        if self.techo is not None and self.techo < 0:
+            raise ValidationError({'techo': 'El techo presupuestal no puede ser negativo.'})
+        if self.aprobado:
+            if self.techo is None:
+                raise ValidationError({'techo': 'Captura el techo presupuestal antes de aprobar el listado.'})
+            # Suficiencia presupuestal: lo comprometido no puede pasar del techo
+            if self.comprometido is not None and self.comprometido > self.techo:
+                raise ValidationError(
+                    {'comprometido': f'Lo aprobado (${self.comprometido:,.2f}) rebasa el techo presupuestal (${self.techo:,.2f}).'}
+                )
+
+
+# Cada programa llama distinto a su campo de superficie (igual que superficieSolicitada() del frontend)
+CAMPOS_SUPERFICIE = ['superficie', 'superficieTotal', 'superficieConvocatoriaEstatal', 'superficiePredio']
+
+
+def superficie_solicitada(solicitud):
+    """Hectáreas que pidió la solicitud, o None si su programa no la captura."""
+    for campo in CAMPOS_SUPERFICIE:
+        try:
+            ha = Decimal(str((solicitud.datos_programa or {}).get(campo)))
+        except (InvalidOperation, ValueError):
+            continue
+        if ha > 0:
+            return ha
+    return None
+
+
+class Contrato(models.Model):
+    """HU-2.7-01 · Contrato de adhesión que estructura y valida la Unidad Jurídica (uno por solicitud).
+    El PDF no se guarda: se arma con la plantilla (frontend) a partir de estos datos y los de la solicitud.
+    Antes vivía en el navegador de Jurídico (localStorage)."""
+
+    solicitud = models.OneToOneField(
+        Solicitud, on_delete=models.CASCADE, primary_key=True, related_name='contrato'
+    )
+    superficie = models.DecimalField(max_digits=10, decimal_places=2)  # hectáreas aprobadas
+    fundamento = models.TextField()
+    generado_el = models.DateField(default=timezone.localdate)
+    validado_el = models.DateField(null=True, blank=True)  # listo para formalización (HU-2.8-01)
+
+    def __str__(self):
+        return f'Contrato de {self.solicitud}'
+
+    def clean(self):
+        if self.solicitud.estado != Solicitud.Estado.BENEFICIARIO:
+            raise ValidationError('Solo se estructura el contrato de personas beneficiarias (aprobadas por el Comité).')
+        if self.superficie is None or self.superficie <= 0:
+            raise ValidationError({'superficie': 'Captura la superficie aprobada en hectáreas (mayor que cero).'})
+        maxima = superficie_solicitada(self.solicitud)
+        if maxima is not None and self.superficie > maxima:
+            raise ValidationError({'superficie': f'La superficie aprobada no puede ser mayor que la solicitada ({maxima:g} ha).'})
+        if not (self.fundamento or '').strip():
+            raise ValidationError({'fundamento': 'Escribe el fundamento legal aplicable.'})

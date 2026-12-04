@@ -78,7 +78,12 @@ export default function RegistroConvocatoria({
   const faltantes = camposVisibles.filter(
     (campo) => campoObligatorio(campo, respuestas) && !tieneValor(campo, respuestas[campo.id])
   );
-  const completo = faltantes.length === 0 && !errorSuperficie && !errorPredio;
+  // Reglas propias de un campo (p. ej. predios del grupo FSC): { idCampo: mensaje }
+  const erroresCampo = Object.fromEntries(
+    camposVisibles.map((campo) => [campo.id, campo.validar?.(respuestas) ?? ""]).filter(([, error]) => error)
+  );
+  const completo =
+    faltantes.length === 0 && !errorSuperficie && !errorPredio && Object.keys(erroresCampo).length === 0;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -268,6 +273,7 @@ export default function RegistroConvocatoria({
                 <div className={`rc-campo rc-campo--${campo.ancho ?? "mitad"}`}>
                   {control(campo, id, valor, campoObligatorio(campo, respuestas))}
                   {campo.nota && <small className="rc-ayuda">{campo.nota}</small>}
+                  {erroresCampo[campo.id] && <small className="rc-error" role="alert">{erroresCampo[campo.id]}</small>}
                 </div>
               </Fragment>
             );

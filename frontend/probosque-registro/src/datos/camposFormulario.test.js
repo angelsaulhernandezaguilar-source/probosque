@@ -154,6 +154,25 @@ describe("campos que solo aplican en algunos casos", () => {
   });
 });
 
+describe("predios del grupo FSC (RO MFS 7.2, tabla B)", () => {
+  const predios = formularioDePrograma("manejo-forestal").campos.find((c) => c.id === "prediosGrupo");
+  const grupal = "Certificación para Manejo Forestal (de forma Grupal)";
+  const mantenimiento = "Mantenimiento a la Certificación de manejo forestal en forma grupal";
+
+  it("solo se pregunta en las certificaciones grupales", () => {
+    expect(campoVisible(predios, { certificacionesFsc: ["Certificación para la Cadena de Custodia FSC"] })).toBe(false);
+    expect(campoVisible(predios, { certificacionesFsc: [grupal] })).toBe(true);
+    expect(campoVisible(predios, { certificacionesFsc: [mantenimiento] })).toBe(true);
+  });
+
+  it("pide 3 predios en la certificación y 2 en el mantenimiento", () => {
+    expect(predios.validar({ certificacionesFsc: [grupal], prediosGrupo: "2" })).toContain("al menos 3");
+    expect(predios.validar({ certificacionesFsc: [grupal], prediosGrupo: "3" })).toBe("");
+    expect(predios.validar({ certificacionesFsc: [mantenimiento], prediosGrupo: "2" })).toBe("");
+    expect(predios.validar({ certificacionesFsc: [mantenimiento], prediosGrupo: "1" })).toContain("al menos 2");
+  });
+});
+
 // Ajustes pedidos en la revisión del 25 de noviembre
 describe("ajustes de la revisión", () => {
   const campos = (programa) => formularioDePrograma(programa).campos;

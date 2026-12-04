@@ -3,6 +3,7 @@
 import shutil
 import tempfile
 from datetime import timedelta
+from decimal import Decimal
 from unittest.mock import patch
 
 from django.core import mail
@@ -13,6 +14,8 @@ from rest_framework.test import APITestCase
 
 from registro.models import Convocatoria, Documento, Programa, Solicitud
 from registro.plazos import sumar_dias_habiles
+
+from .models import Listado
 
 
 MEDIA_PRUEBAS = tempfile.mkdtemp()  # los archivos de prueba no ensucian backend/media
@@ -91,9 +94,12 @@ class FlujoAprobacionTests(APITestCase):
 
     # ---------- HU-2.5-01 · Listado definitivo: estado BENEFICIARIO ----------
 
-    def aprobar_listado(self, monto='25550.00', folio='PEG-2026-P001'):
+    def aprobar_listado(self, monto='25550.00', folio='PEG-2026-P001', techo='100000.00'):
+        fila = {'id': self.solicitud.id, 'folio': self.solicitud.folio, 'resultado': 'APROBADA',
+                'monto': monto, 'folioProyecto': folio}
         return self.client.post('/api/listados/aprobar/', {
-            'convocatoria': self.convocatoria.id,
+            'convocatoria': self.convocatoria.id, 'techo': techo, 'comprometido': monto,
+            'disponible': str(Decimal(techo) - Decimal(monto)), 'filas': [fila],
             'aprobadas': [{'solicitud': self.solicitud.id, 'folio_proyecto': folio, 'monto': monto}],
         }, format='json')
 
@@ -129,7 +135,7 @@ class FlujoAprobacionTests(APITestCase):
         self.client.post(self.url('aceptar'))
         self.dictaminar('FAVORABLE')
         r = self.client.post('/api/listados/aprobar/', {
-            'convocatoria': self.convocatoria.id + 999,
+            'convocatoria': self.convocatoria.id + 999, 'techo': '10', 'comprometido': '1', 'disponible': '9', 'filas': [],
             'aprobadas': [{'solicitud': self.solicitud.id, 'folio_proyecto': 'X', 'monto': '1'}],
         }, format='json')
         self.assertEqual(r.status_code, 400)
@@ -138,10 +144,64 @@ class FlujoAprobacionTests(APITestCase):
         self.llevar_a_beneficiario()
         r = self.client.post('/api/listados/reabrir/', {'convocatoria': self.convocatoria.id}, format='json')
         self.assertEqual(r.status_code, 200, r.data)
-        self.assertEqual(r.data[0]['estado'], 'JURIDICO_FAVORABLE')
-        self.assertIsNone(r.data[0]['folio_proyecto'])
+        self.assertEqual(r.data['solicitudes'][0]['estado'], 'JURIDICO_FAVORABLE')
+        self.assertIsNone(r.data['solicitudes'][0]['folio_proyecto'])
+        self.assertIsNone(r.data['listado']['aprobado_el'])
+        self.assertEqual(r.data['listado']['techo'], '100000.00')  # el techo se conserva para volver a aprobar
         # Se puede volver a aprobar con el mismo folio
         self.assertEqual(self.aprobar_listado().status_code, 200)
+
+    # ---------- El listado vive en la base de datos ----------
+
+    def test_borrador_y_listado_aprobado_quedan_en_la_base(self):
+        r = self.client.post('/api/listados/guardar/', {
+            'convocatoria': self.convocatoria.id, 'techo': '50000', 'montos': {str(self.solicitud.id): '25550'},
+        }, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['montos'], {str(self.solicitud.id): '25550'})
+
+        r = self.llevar_a_beneficiario()
+        listado = r.data['listado']
+        self.assertEqual(listado['aprobado_el'], timezone.localdate().isoformat())
+        self.assertEqual(listado['comprometido'], '25550.00')
+        self.assertEqual(listado['filas'][0]['folioProyecto'], 'PEG-2026-P001')
+        self.assertEqual(len(self.client.get('/api/listados/').data), 1)
+        # Aprobado ya no se puede editar
+        r = self.client.post('/api/listados/guardar/', {'convocatoria': self.convocatoria.id, 'techo': '1'}, format='json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_no_se_aprueba_mas_alla_del_techo_presupuestal(self):
+        self.client.post(self.url('aceptar'))
+        self.dictaminar('FAVORABLE')
+        r = self.aprobar_listado(monto='25550.00', techo='20000.00')
+        self.assertEqual(r.status_code, 400)
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.estado, 'JURIDICO_FAVORABLE')  # todo o nada
+        self.assertFalse(Listado.objects.filter(aprobado_el__isnull=False).exists())
+
+    def test_importar_listado_del_navegador(self):
+        self.llevar_a_beneficiario()
+        Listado.objects.all().delete()  # como si la aprobación se hubiera hecho antes de existir el modelo
+        navegador = {
+            'convocatoria': self.convocatoria.id, 'techo': '100000', 'montos': {}, 'aprobado_el': '2026-11-20',
+            'comprometido': '25550', 'disponible': '74450',
+            'filas': [{'id': self.solicitud.id, 'resultado': 'APROBADA', 'folioProyecto': 'PEG-2026-P001'}],
+        }
+        r = self.client.post('/api/listados/importar/', navegador, format='json')
+        self.assertEqual(r.data['aprobado_el'], '2026-11-20')  # cuadra con la base: se importa aprobado
+        # Una segunda importación no pisa lo que ya está en la base
+        r = self.client.post('/api/listados/importar/', {**navegador, 'techo': '1'}, format='json')
+        self.assertEqual(r.data['techo'], '100000.00')
+
+    def test_importar_listado_que_no_cuadra_queda_como_borrador(self):
+        self.client.post(self.url('aceptar'))
+        self.dictaminar('FAVORABLE')  # nunca llegó a BENEFICIARIO en la base
+        r = self.client.post('/api/listados/importar/', {
+            'convocatoria': self.convocatoria.id, 'techo': '100000', 'aprobado_el': '2026-11-20',
+            'filas': [{'id': self.solicitud.id, 'resultado': 'APROBADA', 'folioProyecto': 'PEG-2026-P001'}],
+        }, format='json')
+        self.assertIsNone(r.data['aprobado_el'])
+        self.assertEqual(r.data['techo'], '100000.00')
 
     def test_no_se_reabre_si_ya_se_envio_el_contrato(self):
         self.llevar_a_beneficiario()
@@ -150,6 +210,51 @@ class FlujoAprobacionTests(APITestCase):
         self.assertEqual(r.status_code, 400)
         self.solicitud.refresh_from_db()
         self.assertEqual(self.solicitud.estado, 'BENEFICIARIO')
+
+    # ---------- HU-2.7-01 · Contrato que estructura y valida Jurídico (en la base) ----------
+
+    def generar_contrato(self, superficie='10', fundamento='RO numeral 10.1'):
+        return self.client.post('/api/contratos/generar/', {
+            'solicitud': self.solicitud.id, 'superficie': superficie, 'fundamento': fundamento,
+        }, format='json')
+
+    def test_juridico_genera_y_valida_el_contrato_en_la_base(self):
+        self.assertEqual(self.generar_contrato().status_code, 400)  # todavía no es beneficiaria
+        self.llevar_a_beneficiario()
+        r = self.generar_contrato()
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['generado_el'], timezone.localdate().isoformat())
+        self.assertIsNone(r.data['validado_el'])
+
+        r = self.client.post('/api/contratos/validar/', {'solicitud': self.solicitud.id, 'validado': True}, format='json')
+        self.assertEqual(r.data['validado_el'], timezone.localdate().isoformat())
+        self.assertEqual(self.generar_contrato(superficie='5').status_code, 400)  # validado: no se edita
+        r = self.client.post('/api/contratos/validar/', {'solicitud': self.solicitud.id, 'validado': False}, format='json')
+        self.assertIsNone(r.data['validado_el'])
+        self.assertEqual(self.generar_contrato(superficie='5').data['superficie'], '5.00')
+        self.assertEqual(len(self.client.get('/api/contratos/').data), 1)
+
+    def test_contrato_revisa_superficie_y_fundamento(self):
+        self.llevar_a_beneficiario()
+        self.solicitud.datos_programa = {**self.solicitud.datos_programa, 'superficie': '12'}
+        self.solicitud.save(update_fields=['datos_programa'])
+        r = self.generar_contrato(superficie='15')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('12 ha', str(r.data['superficie']))
+        self.assertEqual(self.generar_contrato(superficie='0').status_code, 400)
+        self.assertEqual(self.generar_contrato(fundamento='   ').status_code, 400)
+        self.assertEqual(self.generar_contrato(superficie='12').status_code, 200)
+
+    def test_importar_contrato_del_navegador(self):
+        self.llevar_a_beneficiario()
+        r = self.client.post('/api/contratos/importar/', {
+            'solicitud': self.solicitud.id, 'superficie': '10', 'fundamento': 'RO', 'generado_el': '2026-11-25',
+            'validado_el': '2026-11-26',
+        }, format='json')
+        self.assertEqual(r.data['validado_el'], '2026-11-26')
+        # No pisa lo que ya está en la base, y descarta lo que no cumple las reglas
+        r = self.client.post('/api/contratos/importar/', {'solicitud': self.solicitud.id, 'superficie': '1', 'fundamento': 'X'}, format='json')
+        self.assertEqual(r.data['superficie'], '10.00')
 
     # ---------- HU-2.7-01 · Envío del contrato de adhesión ----------
 

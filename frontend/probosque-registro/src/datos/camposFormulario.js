@@ -14,6 +14,7 @@ import { MUNICIPIOS, delegacionDeMunicipio } from "./municipios";
 // Otras dos propiedades opcionales:
 //   calcular(respuestas)    → el valor lo pone el sistema (no se captura): la delegación sale del municipio
 //   nota                    → texto de ayuda que se muestra debajo del campo
+//   validar(respuestas)     → mensaje de error si el valor no cumple una regla de las RO ("" o undefined = bien)
 
 // ---------- Constructores de campos ----------
 
@@ -499,6 +500,8 @@ const FSC = {
 const pideEtf = (opcion) => (r) => marcada(r, "estudiosTecnicos", opcion);
 const pideFsc = (opcion) => (r) => marcada(r, "certificacionesFsc", opcion);
 const pideAlgunEtf = (r) => algunaMarcada(r, "estudiosTecnicos");
+// Mínimo de predios del grupo según la certificación grupal que pida (la más exigente manda)
+const minimoPrediosGrupo = (r) => (pideFsc(FSC.manejo)(r) ? 3 : 2);
 // Hay que elegir al menos un estudio técnico o una certificación
 const sinEtfNiFsc = (r) => !algunaMarcada(r, "estudiosTecnicos") && !algunaMarcada(r, "certificacionesFsc");
 
@@ -555,6 +558,20 @@ const camposManejoForestal = [
     subseccion: SUB_FSC,
     ancho: "completo",
     obligatorio: sinEtfNiFsc,
+  }),
+  // RO MFS 7.2, tabla B: la certificación grupal pide 3 predios o más y su mantenimiento, 2 o más
+  numero("prediosGrupo", "Número de predios que integran el grupo", true, {
+    seccion: SECCION_PROGRAMA,
+    subseccion: SUB_FSC,
+    visibleSi: (r) => pideFsc(FSC.manejo)(r) || pideFsc(FSC.mantManejo)(r),
+    nota: "Certificación grupal: 3 predios o más. Mantenimiento grupal: 2 predios o más (RO, numeral 7.2).",
+    validar: (r) => {
+      const minimo = minimoPrediosGrupo(r);
+      const predios = Number(r.prediosGrupo);
+      if (r.prediosGrupo === undefined || r.prediosGrupo === "") return "";
+      if (!Number.isInteger(predios) || predios < minimo) return `El grupo debe tener al menos ${minimo} predios.`;
+      return "";
+    },
   }),
 
   // IV. Documentación del FO-PB-501B (numeración del formato)

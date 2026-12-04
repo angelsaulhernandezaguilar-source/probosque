@@ -95,9 +95,8 @@ src/
 ├── App.css                  Sistema visual: colores, tipografías, botones, campos y paneles
 ├── api/cliente.js           Único archivo que conoce la dirección del backend
 ├── estado/
-│   ├── Almacen.jsx          Datos de la API de Django (convocatorias, solicitudes, dictámenes)
-│   ├── Sesion.jsx           Usuario con sesión iniciada
-│   └── listados.js          Listados del Comité (en el navegador hasta que exista la API)
+│   ├── Almacen.jsx          Datos de la API de Django (convocatorias, solicitudes, listados, contratos)
+│   └── Sesion.jsx           Usuario con sesión iniciada
 ├── datos/
 │   ├── catalogos.js         Programas, delegaciones, conceptos de apoyo y estados
 │   ├── camposFormulario.js  Formularios FO-PB-501A / 501B por programa
@@ -126,9 +125,9 @@ src/
 
 ## Límites del prototipo
 
-- La sesión, las cuentas de solicitantes y los listados del Comité viven en el navegador: faltan en el
-  backend la autenticación y los modelos de presupuesto y listados (y que el predio único y la
-  delegación por municipio se validen también en Django).
+- Las cuentas del personal (Dirección, Delegación, Jurídico, Comité) son cuentas de demostración que se
+  validan en el navegador; las de beneficiarios sí están en Django. Falta validar en Django el predio único
+  y la delegación por municipio.
 - Los días hábiles saltan sábados y domingos, pero no días festivos.
 - Quedan fuera el dictamen técnico (SIG), la publicación de resultados, el contrato de adhesión,
   los pagos y la verificación en campo.

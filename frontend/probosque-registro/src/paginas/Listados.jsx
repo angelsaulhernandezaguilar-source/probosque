@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ESTADOS, nombrePrograma, siglasPrograma } from "../datos/catalogos";
 import { useAlmacen } from "../estado/Almacen";
-import { guardarListado, leerListado } from "../estado/listados";
 import {
   asignarPresupuesto,
   ETIQUETA_RESULTADO,
@@ -9,7 +8,7 @@ import {
   ordenCronologico,
   RESULTADO,
 } from "../utilidades/listados";
-import { apoyoDe, fechaLarga, hoyISO, pesos } from "../utilidades/reglas";
+import { apoyoDe, fechaLarga, pesos } from "../utilidades/reglas";
 import "./Listados.css";
 
 const TONO = {
@@ -23,6 +22,9 @@ const avisoCorreos = ({ sinCorreo }) =>
     ? "Se les envió un correo con su folio para crear su cuenta en el sistema."
     : `No se pudo enviar el correo de alta a: ${sinCorreo.join(", ")}. Avísales por otro medio para que creen su cuenta.`;
 
+// Django guarda pesos con 2 decimales: se redondea al centavo antes de enviar
+const aCentavos = (monto) => Math.round((Number(monto) || 0) * 100) / 100;
+
 const nombreDe = (s) =>
   [s.nombres, s.apellidos, s.segundoApellido].filter(Boolean).join(" ") || s.razonSocial || s.folio;
 
@@ -32,16 +34,26 @@ const nombreDe = (s) =>
 //    la que ya no alcanza queda en lista de espera.
 // 3) Listado definitivo: al aprobarlo, cada solicitud aprobada recibe su folio de proyecto.
 export default function Listados() {
-  const { solicitudes, convocatorias, cargando, aprobarListado, reabrirListado } = useAlmacen();
+  const { solicitudes, convocatorias, cargando, leerListado, guardarListado, aprobarListado, reabrirListado } =
+    useAlmacen();
   const [aviso, setAviso] = useState(null); // { texto, error }
   const [guardando, setGuardando] = useState(false);
   const [convocatoriaId, setConvocatoriaId] = useState(null);
+  // Copia local del listado para escribir sin esperar a la API; la base de datos es la que manda
   const [listado, setListado] = useState({ techo: "", montos: {} });
+  const temporizador = useRef(null);
+  const guardado = convocatoriaId === null ? null : leerListado(convocatoriaId);
 
   const elegir = (id) => {
+    clearTimeout(temporizador.current);
     setConvocatoriaId(id);
-    setListado(leerListado(id));
   };
+
+  // Al cambiar de convocatoria, o al aprobar o reabrir, se toma lo que tiene la base
+  useEffect(() => {
+    if (guardado) setListado(guardado);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [convocatoriaId, guardado?.aprobadoEl]);
 
   // Al cargar se abre la primera convocatoria que ya tiene solicitudes dictaminadas
   useEffect(() => {
@@ -55,11 +67,19 @@ export default function Listados() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [convocatorias, solicitudes]);
 
+  // Techo y montos: se ven al instante y se guardan en la base medio segundo después de dejar de escribir
+  // (como un debounce en Express/React: una sola petición en lugar de una por tecla)
   const cambiar = (parcial) => {
     const nuevo = { ...listado, ...parcial };
     setListado(nuevo);
-    guardarListado(convocatoriaId, nuevo);
+    clearTimeout(temporizador.current);
+    temporizador.current = setTimeout(() => {
+      guardarListado(convocatoriaId, { techo: nuevo.techo, montos: nuevo.montos }).catch((error) =>
+        setAviso({ texto: `No se guardó el borrador: ${error.message}`, error: true })
+      );
+    }, 500);
   };
+  useEffect(() => () => clearTimeout(temporizador.current), []);
 
   const convocatoria = convocatorias.find((c) => c.id === convocatoriaId);
   const delPrograma = solicitudes.filter((s) => s.convocatoriaId === convocatoriaId);
@@ -115,7 +135,7 @@ export default function Listados() {
   const aprobadasDe = (filasListado) =>
     filasListado
       .filter((f) => f.resultado === RESULTADO.APROBADA)
-      .map((f) => ({ solicitud: f.id, folio_proyecto: f.folioProyecto, monto: Number(f.monto) || 0 }));
+      .map((f) => ({ solicitud: f.id, folio_proyecto: f.folioProyecto, monto: aCentavos(f.monto) }));
 
   const aprobar = async () => {
     if (!window.confirm("¿Aprobar el listado definitivo? Las solicitudes aprobadas pasarán a ser beneficiarias.")) return;
@@ -128,40 +148,29 @@ export default function Listados() {
           ? folioProyecto(siglasPrograma(convocatoria.programa), ejercicio, ++consecutivo)
           : "",
     }));
-    // Primero la base de datos (estado BENEFICIARIO); si falla, el listado sigue como preliminar
+    // Django guarda la foto del listado y pasa las aprobadas a BENEFICIARIO; si falla, sigue como preliminar
+    clearTimeout(temporizador.current);
     const aprobadas = aprobadasDe(filasDefinitivas);
-    const ok =
-      aprobadas.length === 0 ||
-      (await guardarEnBase(
-        () => aprobarListado(convocatoriaId, aprobadas),
-        (r) => `Listado aprobado: ${aprobadas.length} solicitud(es) ya son beneficiarias del programa. ${avisoCorreos(r)}`
-      ));
-    if (!ok) return;
-    cambiar({
-      aprobadoEl: hoyISO(),
-      comprometido: calculo.comprometido,
-      disponible: calculo.disponible,
-      filas: filasDefinitivas,
-    });
+    await guardarEnBase(
+      () =>
+        aprobarListado(convocatoriaId, {
+          techo: aCentavos(listado.techo),
+          comprometido: calculo.comprometido,
+          disponible: calculo.disponible,
+          filas: filasDefinitivas,
+          aprobadas,
+        }),
+      (r) =>
+        aprobadas.length === 0
+          ? "Listado aprobado sin solicitudes aprobadas: el techo no alcanzó para ninguna."
+          : `Listado aprobado: ${aprobadas.length} solicitud(es) ya son beneficiarias del programa. ${avisoCorreos(r)}`
+    );
   };
 
   const reabrir = async () => {
     if (!window.confirm("¿Reabrir el listado? Las solicitudes aprobadas dejan de ser beneficiarias y se descartan sus folios de proyecto.")) return;
-    const ok = await guardarEnBase(() => reabrirListado(convocatoriaId), "Listado reabierto.");
-    if (!ok) return;
-    cambiar({ aprobadoEl: null, filas: undefined, comprometido: undefined, disponible: undefined });
+    await guardarEnBase(() => reabrirListado(convocatoriaId), "Listado reabierto.");
   };
-
-  // Listados aprobados antes de que existiera el estado BENEFICIARIO: están aprobados en este navegador,
-  // pero sus solicitudes siguen como "Jurídico favorable" en la base. Se pueden registrar con un botón.
-  const sinRegistrar = aprobado
-    ? aprobadasDe(filas).filter((a) => solicitudes.find((s) => s.id === a.solicitud)?.estado === ESTADOS.JURIDICO_FAVORABLE)
-    : [];
-  const registrarPendientes = () =>
-    guardarEnBase(
-      () => aprobarListado(convocatoriaId, sinRegistrar),
-      (r) => `${sinRegistrar.length} solicitud(es) registradas como beneficiarias. ${avisoCorreos(r)}`
-    );
 
   if (cargando && convocatorias.length === 0) {
     return <p className="app-aviso app-aviso--suelto" role="status">Cargando solicitudes...</p>;
@@ -228,15 +237,6 @@ export default function Listados() {
             </p>
           )}
 
-          {sinRegistrar.length > 0 && (
-            <p className="app-aviso app-aviso--alerta" role="status">
-              Este listado se aprobó antes de que existiera el estatus de beneficiario: {sinRegistrar.length} solicitud(es)
-              aprobadas todavía no están registradas como beneficiarias en la base de datos.{" "}
-              <button type="button" className="app-enlace" disabled={guardando} onClick={registrarPendientes}>
-                Registrarlas como beneficiarias
-              </button>
-            </p>
-          )}
 
           <h2 className="app-subtitulo">{aprobado ? "Listado definitivo" : "Listado preliminar"}</h2>
           {filas.length === 0 ? (

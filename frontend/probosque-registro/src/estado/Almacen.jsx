@@ -73,11 +73,101 @@ function solicitudDesdeApi(s) {
   };
 }
 
+// HU-2.5-01 · Listado de una convocatoria. Mismo formato que tenía cuando vivía en localStorage:
+// { techo, montos: { [idSolicitud]: monto }, aprobadoEl, comprometido, disponible, filas }
+const LISTADO_VACIO = { techo: "", montos: {} };
+const numeroONada = (valor) => (valor === null || valor === undefined ? undefined : Number(valor));
+
+function listadoDesdeApi(l) {
+  return {
+    techo: l.techo === null ? "" : String(Number(l.techo)),
+    montos: l.montos ?? {},
+    aprobadoEl: l.aprobado_el,
+    comprometido: numeroONada(l.comprometido),
+    disponible: numeroONada(l.disponible),
+    filas: l.aprobado_el ? l.filas : undefined,
+  };
+}
+
+// Migración de una sola vez: los listados que se guardaron en este navegador antes de que existiera
+// /api/listados/ se suben a la base. Django no pisa los que ya tiene. Al terminar se borra la copia local.
+const LLAVE_LISTADOS_NAVEGADOR = "probosque.listados";
+
+async function importarListadosDelNavegador(enBase) {
+  let locales;
+  try {
+    locales = JSON.parse(localStorage.getItem(LLAVE_LISTADOS_NAVEGADOR)) ?? {};
+  } catch {
+    return [];
+  }
+  const yaEnBase = new Set(enBase.map((l) => String(l.convocatoria)));
+  const importados = [];
+  for (const [convocatoria, l] of Object.entries(locales)) {
+    if (yaEnBase.has(convocatoria)) continue;
+    importados.push(
+      await pedir("/listados/importar/", {
+        metodo: "POST",
+        datos: {
+          convocatoria: Number(convocatoria),
+          techo: l.techo === "" || l.techo === undefined ? null : l.techo,
+          montos: Object.fromEntries(Object.entries(l.montos ?? {}).map(([id, monto]) => [id, String(monto)])),
+          aprobado_el: l.aprobadoEl ?? null,
+          comprometido: l.comprometido ?? null,
+          disponible: l.disponible ?? null,
+          filas: l.filas ?? [],
+        },
+      })
+    );
+  }
+  localStorage.removeItem(LLAVE_LISTADOS_NAVEGADOR);
+  return importados;
+}
+
+// HU-2.7-01 · Contrato que estructura Jurídico: { superficie, fundamento, generadoEl, validadoEl }
+const contratoDesdeApi = (c) => ({
+  superficie: Number(c.superficie),
+  fundamento: c.fundamento,
+  generadoEl: c.generado_el,
+  validadoEl: c.validado_el,
+});
+
+// Igual que con los listados: los contratos que estaban en este navegador se suben una sola vez
+const LLAVE_CONTRATOS_NAVEGADOR = "probosque.contratos";
+
+async function importarContratosDelNavegador(enBase) {
+  let locales;
+  try {
+    locales = JSON.parse(localStorage.getItem(LLAVE_CONTRATOS_NAVEGADOR)) ?? {};
+  } catch {
+    return [];
+  }
+  const yaEnBase = new Set(enBase.map((c) => String(c.solicitud)));
+  const importados = [];
+  for (const [solicitud, c] of Object.entries(locales)) {
+    if (yaEnBase.has(solicitud) || !c?.generadoEl) continue;
+    const contrato = await pedir("/contratos/importar/", {
+      metodo: "POST",
+      datos: {
+        solicitud: Number(solicitud),
+        superficie: c.superficie,
+        fundamento: c.fundamento ?? "",
+        generado_el: c.generadoEl,
+        validado_el: c.validadoEl ?? null,
+      },
+    });
+    if (contrato) importados.push(contrato); // null = ya no cumple las reglas, se descarta
+  }
+  localStorage.removeItem(LLAVE_CONTRATOS_NAVEGADOR);
+  return importados;
+}
+
 const Contexto = createContext(null);
 
 export function ProveedorAlmacen({ children }) {
   const [convocatorias, setConvocatorias] = useState([]);
   const [solicitudes, setSolicitudes] = useState([]);
+  const [listados, setListados] = useState({}); // { [idConvocatoria]: listado }
+  const [contratos, setContratos] = useState({}); // { [idSolicitud]: contrato de Jurídico }
   const [cargando, setCargando] = useState(true);
   const [errorConexion, setErrorConexion] = useState("");
 
@@ -85,12 +175,18 @@ export function ProveedorAlmacen({ children }) {
   const recargar = useCallback(async () => {
     setCargando(true);
     try {
-      const [listaConvocatorias, listaSolicitudes] = await Promise.all([
+      const [listaConvocatorias, listaSolicitudes, listaListados, listaContratos] = await Promise.all([
         pedir("/convocatorias/"),
         pedir("/solicitudes/"),
+        pedir("/listados/"),
+        pedir("/contratos/"),
       ]);
+      const todos = [...listaListados, ...(await importarListadosDelNavegador(listaListados))];
+      const todosContratos = [...listaContratos, ...(await importarContratosDelNavegador(listaContratos))];
+      setContratos(Object.fromEntries(todosContratos.map((c) => [c.solicitud, contratoDesdeApi(c)])));
       setConvocatorias(listaConvocatorias.map(convocatoriaDesdeApi));
       setSolicitudes(listaSolicitudes.map(solicitudDesdeApi));
+      setListados(Object.fromEntries(todos.map((l) => [l.convocatoria, listadoDesdeApi(l)])));
       setErrorConexion("");
     } catch (error) {
       setErrorConexion(error.message);
@@ -111,8 +207,24 @@ export function ProveedorAlmacen({ children }) {
     return solicitud;
   };
 
+  // Guarda en el almacén el listado que regresó Django
+  const ponerListado = (listadoApi) =>
+    setListados((actuales) => ({ ...actuales, [listadoApi.convocatoria]: listadoDesdeApi(listadoApi) }));
+
   const acciones = {
     recargar,
+
+    // HU-2.5-01 · Listado de una convocatoria (vacío si todavía no se ha capturado nada)
+    leerListado: (convocatoriaId) => listados[convocatoriaId] ?? LISTADO_VACIO,
+
+    // Borrador: techo presupuestal y montos capturados a mano
+    async guardarListado(convocatoriaId, { techo, montos }) {
+      const respuesta = await pedir("/listados/guardar/", {
+        metodo: "POST",
+        datos: { convocatoria: convocatoriaId, techo: techo === "" ? null : techo, montos },
+      });
+      ponerListado(respuesta);
+    },
 
     // Dirección General · HU-1.1-01
     async publicarConvocatoria({ programa, fechaApertura, fechaClausura, reglas, archivoConvocatoria }) {
@@ -182,19 +294,39 @@ export function ProveedorAlmacen({ children }) {
     },
 
     // Comité · HU-2.5-01: las aprobadas del listado definitivo pasan a BENEFICIARIO en la base
-    //   aprobadas: [{ solicitud: id, folio_proyecto, monto }]
-    // Django le manda a cada beneficiaria un correo con su folio para crear su cuenta.
-    // Regresa los folios a los que no les llegó el correo (servidor de correo caído).
-    async aprobarListado(convocatoriaId, aprobadas) {
-      const respuesta = await pedir("/listados/aprobar/", { metodo: "POST", datos: { convocatoria: convocatoriaId, aprobadas } });
+    //   definitivo: { techo, comprometido, disponible, filas, aprobadas: [{ solicitud: id, folio_proyecto, monto }] }
+    // Django guarda la foto del listado y le manda a cada beneficiaria un correo con su folio para crear
+    // su cuenta. Regresa los folios a los que no les llegó el correo (servidor de correo caído).
+    async aprobarListado(convocatoriaId, definitivo) {
+      const respuesta = await pedir("/listados/aprobar/", {
+        metodo: "POST",
+        datos: { convocatoria: convocatoriaId, ...definitivo },
+      });
       respuesta.solicitudes.forEach(actualizar);
+      ponerListado(respuesta.listado);
       return { sinCorreo: respuesta.sin_correo };
     },
 
-    // Reabrir: las beneficiarias de la convocatoria regresan a "Jurídico favorable"
+    // Reabrir: el listado vuelve a borrador y las beneficiarias regresan a "Jurídico favorable"
     async reabrirListado(convocatoriaId) {
-      const lista = await pedir("/listados/reabrir/", { metodo: "POST", datos: { convocatoria: convocatoriaId } });
-      lista.forEach(actualizar);
+      const respuesta = await pedir("/listados/reabrir/", { metodo: "POST", datos: { convocatoria: convocatoriaId } });
+      respuesta.solicitudes.forEach(actualizar);
+      ponerListado(respuesta.listado);
+    },
+
+    // Unidad Jurídica · HU-2.7-01: genera (o vuelve a generar) el contrato con la superficie y el fundamento
+    async generarContrato(solicitudId, { superficie, fundamento }) {
+      const c = await pedir("/contratos/generar/", {
+        metodo: "POST",
+        datos: { solicitud: solicitudId, superficie, fundamento },
+      });
+      setContratos((actuales) => ({ ...actuales, [solicitudId]: contratoDesdeApi(c) }));
+    },
+
+    // validado = true lo deja listo para formalización; false le quita la validación para corregirlo
+    async cambiarValidacionContrato(solicitudId, validado) {
+      const c = await pedir("/contratos/validar/", { metodo: "POST", datos: { solicitud: solicitudId, validado } });
+      setContratos((actuales) => ({ ...actuales, [solicitudId]: contratoDesdeApi(c) }));
     },
 
     // Comité · HU-2.7-01: manda el contrato (PDF) al correo del beneficiario con la notificación de alta
@@ -223,7 +355,7 @@ export function ProveedorAlmacen({ children }) {
   };
 
   return (
-    <Contexto.Provider value={{ convocatorias, solicitudes, cargando, errorConexion, ...acciones }}>
+    <Contexto.Provider value={{ convocatorias, solicitudes, contratos, cargando, errorConexion, ...acciones }}>
       {children}
     </Contexto.Provider>
   );

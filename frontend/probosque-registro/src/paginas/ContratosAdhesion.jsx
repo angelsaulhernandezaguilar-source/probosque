@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { nombrePrograma } from "../datos/catalogos";
 import { useAlmacen } from "../estado/Almacen";
-import { leerContratos } from "../estado/contratos";
 import { beneficiariosDe, contratoParaEnviar } from "../utilidades/contratos";
 import { contratoDe } from "../utilidades/documentos";
 import { descargarPdf, pdfComoArchivo } from "../utilidades/pdf";
@@ -14,7 +13,7 @@ import "./Contratos.css";
 // listado definitivo. Cada una tiene un botón que genera su contrato en PDF y lo manda al correo del
 // beneficiario junto con la notificación de que ya forma parte del programa.
 export default function ContratosAdhesion() {
-  const { solicitudes, convocatorias, cargando, enviarContrato } = useAlmacen();
+  const { solicitudes, convocatorias, contratos, cargando, enviarContrato } = useAlmacen();
   const [trabajando, setTrabajando] = useState(null); // id de la fila que está generando o enviando
   const [aviso, setAviso] = useState(null); // { texto, error }
 
@@ -27,7 +26,7 @@ export default function ContratosAdhesion() {
       solicitud: f.solicitud,
       convocatoria: convocatorias.find((c) => c.id === f.convocatoriaId),
       resultado: f,
-      contrato: contratoParaEnviar(f, f.solicitud, leerContratos()[f.id], hoyISO()),
+      contrato: contratoParaEnviar(f, f.solicitud, contratos[f.id], hoyISO()),
       conValidacion: false,
     });
 

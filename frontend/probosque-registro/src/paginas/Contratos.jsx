@@ -3,8 +3,6 @@ import { useSearchParams } from "react-router-dom";
 import DocumentoOficial from "../componentes/DocumentoOficial";
 import { nombrePrograma } from "../datos/catalogos";
 import { useAlmacen } from "../estado/Almacen";
-import { guardarContrato, leerContratos } from "../estado/contratos";
-import { leerListado } from "../estado/listados";
 import {
   ESTADO_CONTRATO,
   ETIQUETA_CONTRATO,
@@ -16,7 +14,7 @@ import {
 } from "../utilidades/contratos";
 import { contratoDe } from "../utilidades/documentos";
 import { descargarPdf } from "../utilidades/pdf";
-import { fechaLarga, hoyISO, pesos } from "../utilidades/reglas";
+import { fechaLarga, pesos } from "../utilidades/reglas";
 import { RESULTADO_FINAL, resultadosDe, superficieSolicitada } from "../utilidades/resultados";
 import "./Listados.css"; // misma tabla que los listados del Comité
 import "./Contratos.css";
@@ -28,7 +26,7 @@ const Etiqueta = ({ contrato }) => {
 
 // Un contrato: la Unidad Jurídica captura la superficie aprobada y el fundamento legal,
 // genera el contrato con la plantilla, lo revisa en pantalla y lo valida.
-function EditorContrato({ resultado, solicitud, convocatoria, guardado, onGuardar, onVolver }) {
+function EditorContrato({ resultado, solicitud, convocatoria, guardado, onGenerar, onValidar, onVolver }) {
   const solicitada = superficieSolicitada(solicitud);
   const [datos, setDatos] = useState({
     superficie: guardado?.superficie ?? (solicitada ?? ""),
@@ -37,6 +35,21 @@ function EditorContrato({ resultado, solicitud, convocatoria, guardado, onGuarda
   const [errores, setErrores] = useState({});
   const [aviso, setAviso] = useState("");
   const [descargando, setDescargando] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+
+  // Las tres acciones van a la base de datos: si Django rechaza algo, se muestra su mensaje
+  const enBase = async (accion, exito) => {
+    setGuardando(true);
+    setAviso("");
+    try {
+      await accion();
+      setAviso(exito);
+    } catch (error) {
+      setAviso(`No se guardó: ${error.message}`);
+    } finally {
+      setGuardando(false);
+    }
+  };
 
   const estado = estadoContrato(guardado);
   const validado = estado === ESTADO_CONTRATO.VALIDADO;
@@ -54,24 +67,20 @@ function EditorContrato({ resultado, solicitud, convocatoria, guardado, onGuarda
     const encontrados = validarContrato(datos, solicitada);
     setErrores(encontrados);
     if (Object.keys(encontrados).length) return;
-    onGuardar({
-      superficie: Number(datos.superficie),
-      fundamento: datos.fundamento.trim(),
-      generadoEl: hoyISO(),
-      validadoEl: null,
-    });
-    setAviso("Contrato generado con la plantilla. Revísalo y valídalo para enviarlo a formalización.");
+    enBase(
+      () => onGenerar({ superficie: Number(datos.superficie), fundamento: datos.fundamento.trim() }),
+      "Contrato generado con la plantilla. Revísalo y valídalo para enviarlo a formalización."
+    );
   };
 
   const validar = () => {
     if (!window.confirm("¿Validar el contrato? Quedará listo para su formalización y ya no se podrá editar.")) return;
-    onGuardar({ ...guardado, validadoEl: hoyISO() });
-    setAviso("");
+    enBase(() => onValidar(true), "");
   };
 
   const quitarValidacion = () => {
     if (!window.confirm("¿Quitar la validación para corregir el contrato?")) return;
-    onGuardar({ ...guardado, validadoEl: null });
+    enBase(() => onValidar(false), "");
   };
 
   // El número sale siempre del folio de proyecto vigente (si el Comité reabre el listado, puede cambiar)
@@ -130,7 +139,7 @@ function EditorContrato({ resultado, solicitud, convocatoria, guardado, onGuarda
         {validado ? (
           <p className="app-aviso" role="status">
             Contrato validado el {fechaLarga(guardado.validadoEl)}: está listo para su formalización.{" "}
-            <button type="button" className="app-enlace" onClick={quitarValidacion}>Quitar validación</button>
+            <button type="button" className="app-enlace" disabled={guardando} onClick={quitarValidacion}>Quitar validación</button>
           </p>
         ) : (
           <>
@@ -176,6 +185,7 @@ function EditorContrato({ resultado, solicitud, convocatoria, guardado, onGuarda
                 <button
                   type="button"
                   className={`app-boton ${!guardado || sinGuardar ? "app-boton--primario" : ""}`}
+                  disabled={guardando}
                   onClick={generar}
                 >
                   {guardado ? "Volver a generar" : "Generar contrato"}
@@ -184,7 +194,7 @@ function EditorContrato({ resultado, solicitud, convocatoria, guardado, onGuarda
                   <button
                     type="button"
                     className="app-boton app-boton--primario"
-                    disabled={sinGuardar}
+                    disabled={sinGuardar || guardando}
                     onClick={validar}
                   >
                     Validar para formalización
@@ -205,9 +215,9 @@ function EditorContrato({ resultado, solicitud, convocatoria, guardado, onGuarda
 // HU-2.7-01 · Estructuración y validación de contratos (Unidad Jurídica).
 // Lista las solicitudes aprobadas en el listado definitivo; al abrir una se genera y valida su contrato.
 export default function Contratos() {
-  const { solicitudes, convocatorias, cargando } = useAlmacen();
+  const { solicitudes, convocatorias, contratos, cargando, leerListado, generarContrato, cambiarValidacionContrato } =
+    useAlmacen();
   const [parametros, setParametros] = useSearchParams();
-  const [contratos, setContratos] = useState(leerContratos);
 
   const aprobadas = resultadosDe(convocatorias, solicitudes, leerListado).filter(
     (f) => f.resultado === RESULTADO_FINAL.APROBADA
@@ -232,10 +242,8 @@ export default function Contratos() {
           solicitud={solicitud}
           convocatoria={convocatorias.find((c) => c.id === elegida.convocatoriaId)}
           guardado={contratos[elegida.id]}
-          onGuardar={(contrato) => {
-            guardarContrato(elegida.id, contrato);
-            setContratos(leerContratos());
-          }}
+          onGenerar={(datos) => generarContrato(elegida.id, datos)}
+          onValidar={(validado) => cambiarValidacionContrato(elegida.id, validado)}
           onVolver={() => setParametros({})}
         />
       ) : (

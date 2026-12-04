@@ -218,11 +218,11 @@ class DatosPruebaTests(TestCase):
 class ApoyoManejoForestalTests(APITestCase):
     """RO MFS 2026, numeral 7.2: el monto sale de la tabla, no se captura."""
 
-    def calcular(self, estudios=(), certificaciones=(), superficie=None):
+    def calcular(self, estudios=(), certificaciones=(), superficie=None, predios=3):
         from .apoyos import calcular_apoyo_mfs
         return calcular_apoyo_mfs({
             'estudiosTecnicos': list(estudios), 'certificacionesFsc': list(certificaciones),
-            'superficiePredio': superficie,
+            'superficiePredio': superficie, 'prediosGrupo': predios,
         })
 
     def test_pmf_maderable_segun_superficie(self):
@@ -245,6 +245,19 @@ class ApoyoManejoForestalTests(APITestCase):
         self.assertEqual(self.calcular(['Documento Técnico Unificado (DTU)'])['total'], 175000)
         self.assertEqual(self.calcular(certificaciones=['Certificación para Manejo Forestal (de forma Grupal)'])['total'], 600000)
         self.assertEqual(self.calcular(certificaciones=['Mantenimiento a la Certificación para la Cadena de Custodia'])['total'], 95600)
+
+    def test_fsc_grupal_pide_minimo_de_predios(self):
+        grupal = 'Certificación para Manejo Forestal (de forma Grupal)'
+        mantenimiento = 'Mantenimiento a la Certificación de manejo forestal en forma grupal'
+        with self.assertRaisesMessage(ValueError, 'al menos 3 predios'):
+            self.calcular(certificaciones=[grupal], predios=2)
+        self.assertEqual(self.calcular(certificaciones=[mantenimiento], predios=2)['total'], 130000)
+        with self.assertRaisesMessage(ValueError, 'al menos 2 predios'):
+            self.calcular(certificaciones=[mantenimiento], predios=1)
+        with self.assertRaisesMessage(ValueError, 'número de predios'):
+            self.calcular(certificaciones=[grupal], predios='')
+        # Cadena de custodia es individual: no pide predios
+        self.assertEqual(self.calcular(certificaciones=['Certificación para la Cadena de Custodia FSC'], predios='')['total'], 140000)
 
     def test_reglas_que_rechazan(self):
         with self.assertRaisesMessage(ValueError, 'más de 7 hectáreas'):

@@ -75,6 +75,10 @@ def _superficie(datos):
         return None
 
 
+# Número de predios por grupo (tabla B): la certificación grupal pide 3 o más; su mantenimiento, 2 o más
+MINIMO_PREDIOS_GRUPO = {FSC_MANEJO: 3, FSC_MANT_MANEJO: 2}
+
+
 def calcular_apoyo_mfs(datos):
     estudios = _lista(datos, 'estudiosTecnicos')
     certificaciones = _lista(datos, 'certificacionesFsc')
@@ -100,6 +104,18 @@ def calcular_apoyo_mfs(datos):
         else:
             raise ValueError(f'"{opcion}" no es un estudio técnico de las Reglas de Operación.')
         conceptos.append((numero, modalidad, Decimal(monto), PRIMERA_ETF))
+
+    grupales = [MINIMO_PREDIOS_GRUPO[c] for c in certificaciones if c in MINIMO_PREDIOS_GRUPO]
+    if grupales:
+        minimo = max(grupales)
+        try:
+            predios = int(str(datos.get('prediosGrupo', '')).strip())
+        except ValueError:
+            raise ValueError('Escribe el número de predios que integran el grupo de la certificación FSC.')
+        if predios < minimo:
+            raise ValueError(
+                f'La certificación FSC grupal pide un grupo de al menos {minimo} predios (RO 7.2); escribiste {predios}.'
+            )
 
     for opcion in certificaciones:
         if opcion not in FSC:

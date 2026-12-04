@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from registro.serializers import ReglasDelModeloMixin
 
-from .models import CuentaBancaria, Dictamen
+from .models import Contrato, CuentaBancaria, Dictamen, Listado
 
 
 class AprobadaSerializer(serializers.Serializer):
@@ -11,15 +11,67 @@ class AprobadaSerializer(serializers.Serializer):
     monto = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
 
 
-class AprobarListadoSerializer(serializers.Serializer):
-    """Cuerpo de POST /api/listados/aprobar/ (HU-2.5-01): las solicitudes que el Comité aprobó."""
+class ListadoSerializer(serializers.ModelSerializer):
+    """Lo que regresa GET /api/listados/: el listado de cada convocatoria."""
+    class Meta:
+        model = Listado
+        fields = ['convocatoria', 'techo', 'montos', 'aprobado_el', 'comprometido', 'disponible', 'filas']
+
+
+class BorradorListadoSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/listados/guardar/: lo que se va capturando antes de aprobar."""
     convocatoria = serializers.IntegerField()
-    aprobadas = AprobadaSerializer(many=True, allow_empty=False)
+    techo = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=0, allow_null=True, required=False)
+    montos = serializers.DictField(child=serializers.CharField(allow_blank=True), required=False)
+
+
+class AprobarListadoSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/listados/aprobar/ (HU-2.5-01): la foto del listado definitivo y las solicitudes
+    que el Comité aprobó (pueden ser cero si el techo no alcanza para ninguna)."""
+    convocatoria = serializers.IntegerField()
+    techo = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=0)
+    comprometido = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=0)
+    disponible = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=0)
+    filas = serializers.ListField(child=serializers.DictField())
+    aprobadas = AprobadaSerializer(many=True)
+
+
+class ImportarListadoSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/listados/importar/: un listado que estaba guardado en el navegador."""
+    convocatoria = serializers.IntegerField()
+    techo = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=0, allow_null=True, required=False)
+    montos = serializers.DictField(child=serializers.CharField(allow_blank=True), required=False)
+    aprobado_el = serializers.DateField(allow_null=True, required=False)
+    comprometido = serializers.DecimalField(max_digits=14, decimal_places=2, allow_null=True, required=False)
+    disponible = serializers.DecimalField(max_digits=14, decimal_places=2, allow_null=True, required=False)
+    filas = serializers.ListField(child=serializers.DictField(), required=False)
 
 
 class ReabrirListadoSerializer(serializers.Serializer):
     """Cuerpo de POST /api/listados/reabrir/."""
     convocatoria = serializers.IntegerField()
+
+
+class ContratoSerializer(serializers.ModelSerializer):
+    """HU-2.7-01: lo que regresa GET /api/contratos/."""
+    class Meta:
+        model = Contrato
+        fields = ['solicitud', 'superficie', 'fundamento', 'generado_el', 'validado_el']
+
+
+class GenerarContratoSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/contratos/generar/ (y de /importar/, que además trae las fechas)."""
+    solicitud = serializers.IntegerField()
+    superficie = serializers.DecimalField(max_digits=10, decimal_places=2)
+    fundamento = serializers.CharField(allow_blank=True, trim_whitespace=True)
+    generado_el = serializers.DateField(required=False)
+    validado_el = serializers.DateField(required=False, allow_null=True)
+
+
+class ValidarContratoSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/contratos/validar/: validado=true lo valida, false le quita la validación."""
+    solicitud = serializers.IntegerField()
+    validado = serializers.BooleanField()
 
 
 class EnvioContratoSerializer(serializers.Serializer):

@@ -3,8 +3,6 @@ import { Link } from "react-router-dom";
 import { ESTADOS, nombrePrograma } from "../datos/catalogos";
 import { ROLES } from "../datos/usuarios";
 import { useAlmacen } from "../estado/Almacen";
-import { leerContratos } from "../estado/contratos";
-import { leerListado } from "../estado/listados";
 import { useSesion } from "../estado/Sesion";
 import { ETIQUETA_CONTRATO, estadoContrato } from "../utilidades/contratos";
 import { fechaLarga, pesos } from "../utilidades/reglas";
@@ -33,7 +31,7 @@ const FILTROS = [
 // Solo consulta: las aprobadas y en espera salen del listado definitivo que aprobó el Comité
 // (pantalla Listados) y las rechazadas, de los dictámenes desfavorables.
 export default function Resultados() {
-  const { solicitudes, convocatorias, cargando } = useAlmacen();
+  const { solicitudes, convocatorias, contratos, cargando, leerListado } = useAlmacen();
   const { usuario } = useSesion();
   const [resultado, setResultado] = useState("");
   const [programa, setPrograma] = useState("");
@@ -41,7 +39,6 @@ export default function Resultados() {
 
   const todas = resultadosDe(convocatorias, solicitudes, leerListado);
   const filas = filtrarResultados(todas, { resultado, programa, texto });
-  const contratos = leerContratos();
   const cuenta = (tipo) => todas.filter((f) => f.resultado === tipo).length;
   // Con dictamen favorable, pero su convocatoria todavía no tiene listado definitivo aprobado
   const conResultado = new Set(todas.map((f) => f.id));

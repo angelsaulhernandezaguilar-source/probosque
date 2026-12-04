@@ -72,7 +72,7 @@ Cada usuario ve solo las pantallas de su rol. El personal de PROBOSQUE entra con
 
 Para verlas con datos: entra como Comité, aprueba el listado de una convocatoria en **Listados** y después entra como Unidad Jurídica a **Resultados** y **Contratos**.
 
-Pendiente: los listados aprobados y los contratos se guardan en el navegador (`localStorage`) mientras el backend no tenga esos modelos, y las cláusulas del contrato son un texto genérico que falta ajustar a las Reglas de Operación.
+Los listados (`/api/listados/`) y los contratos de Jurídico (`/api/contratos/`) se guardan en la base de datos. Si un navegador todavía tenía listados o contratos en `localStorage` de versiones anteriores, el sistema los sube a la base la primera vez que se abre.
 
 ## Comandos frecuentes
 

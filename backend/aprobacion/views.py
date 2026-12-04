@@ -2,21 +2,23 @@ import logging
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from registro.models import Solicitud
+from registro.models import Convocatoria, Solicitud
 from registro.serializers import SolicitudSerializer
 from registro.views import aplicar_regla
 
-from .models import Dictamen
+from .models import Contrato, Dictamen, Listado
 from .notificaciones import avisar_alta_beneficiario, avisar_faltantes, enviar_contrato
 from .serializers import (
-    AprobarListadoSerializer, DictamenSerializer, EnvioContratoSerializer, FaltantesSerializer,
-    ReabrirListadoSerializer,
+    AprobarListadoSerializer, BorradorListadoSerializer, ContratoSerializer, DictamenSerializer,
+    EnvioContratoSerializer, FaltantesSerializer, GenerarContratoSerializer, ImportarListadoSerializer,
+    ListadoSerializer, ReabrirListadoSerializer, ValidarContratoSerializer,
 )
 
 logger = logging.getLogger(__name__)
@@ -91,51 +93,207 @@ class DictamenViewSet(viewsets.ModelViewSet):
 
 
 class ListadoViewSet(viewsets.ViewSet):
-    """HU-2.5-01: el Comité aprueba (o reabre) el listado definitivo de una convocatoria.
-    Las aprobadas pasan a BENEFICIARIO con su folio de proyecto y monto. Todo o nada (transaction.atomic):
-    si una solicitud falla, ninguna cambia."""
+    """HU-2.5-01 · Listado de cada convocatoria, guardado en la base de datos.
+      GET  /api/listados/           → los listados de todas las convocatorias
+      POST /api/listados/guardar/   → techo y montos capturados (borrador)
+      POST /api/listados/aprobar/   → foto del listado definitivo; las aprobadas pasan a BENEFICIARIO
+      POST /api/listados/reabrir/   → regresa el listado a borrador y las beneficiarias a JURIDICO_FAVORABLE
+      POST /api/listados/importar/  → sube una sola vez un listado que estaba en el navegador
+    Aprobar y reabrir son todo o nada (transaction.atomic): si una solicitud falla, nada cambia."""
 
-    def _respuesta(self, request, ids):
+    def _solicitudes(self, request, ids):
         solicitudes = Solicitud.objects.filter(pk__in=ids).prefetch_related('documentos').select_related('convocatoria__programa')
-        return Response(SolicitudSerializer(solicitudes, many=True, context={'request': request}).data)
+        return SolicitudSerializer(solicitudes, many=True, context={'request': request}).data
+
+    @staticmethod
+    def _convocatoria(pk):
+        try:
+            return Convocatoria.objects.get(pk=pk)
+        except Convocatoria.DoesNotExist:
+            raise ValidationError({'convocatoria': [f'No existe la convocatoria {pk}.']})
+
+    @staticmethod
+    def _guardar(listado):
+        try:
+            listado.full_clean()
+        except DjangoValidationError as error:
+            raise ValidationError(error.message_dict)
+        listado.save()
+
+    @extend_schema(responses=ListadoSerializer(many=True))
+    def list(self, request):
+        return Response(ListadoSerializer(Listado.objects.all(), many=True).data)
+
+    @extend_schema(request=BorradorListadoSerializer, responses=ListadoSerializer)
+    @action(detail=False, methods=['post'])
+    def guardar(self, request):
+        datos = BorradorListadoSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        listado, _ = Listado.objects.get_or_create(convocatoria=self._convocatoria(datos.validated_data['convocatoria']))
+        if listado.aprobado:
+            raise ValidationError({'non_field_errors': ['El listado ya está aprobado: reábrelo para cambiarlo.']})
+        if 'techo' in datos.validated_data:
+            listado.techo = datos.validated_data['techo']
+        if 'montos' in datos.validated_data:
+            listado.montos = datos.validated_data['montos']
+        self._guardar(listado)
+        return Response(ListadoSerializer(listado).data)
 
     @extend_schema(request=AprobarListadoSerializer, responses=None)
     @action(detail=False, methods=['post'])
     def aprobar(self, request):
-        """POST /api/listados/aprobar/ · {convocatoria, aprobadas: [{solicitud, folio_proyecto, monto}]}"""
+        """{convocatoria, techo, comprometido, disponible, filas, aprobadas: [{solicitud, folio_proyecto, monto}]}"""
         datos = AprobarListadoSerializer(data=request.data)
         datos.is_valid(raise_exception=True)
-        convocatoria = datos.validated_data['convocatoria']
-        aprobadas = datos.validated_data['aprobadas']
+        d = datos.validated_data
+        convocatoria = self._convocatoria(d['convocatoria'])
+        aprobadas = d['aprobadas']
+        if sum(a['monto'] for a in aprobadas) != d['comprometido']:
+            raise ValidationError({'comprometido': ['No coincide con la suma de los montos aprobados.']})
         ids = [a['solicitud'] for a in aprobadas]
-        encontradas = {s.pk: s for s in Solicitud.objects.filter(pk__in=ids, convocatoria_id=convocatoria)}
+        encontradas = {s.pk: s for s in Solicitud.objects.filter(pk__in=ids, convocatoria=convocatoria)}
         faltan = [i for i in ids if i not in encontradas]
         if faltan:
-            raise ValidationError({'aprobadas': [f'Las solicitudes {faltan} no son de la convocatoria {convocatoria}.']})
+            raise ValidationError({'aprobadas': [f'Las solicitudes {faltan} no son de la convocatoria {convocatoria.pk}.']})
         try:
             with transaction.atomic():
+                listado, _ = Listado.objects.select_for_update().get_or_create(convocatoria=convocatoria)
+                if listado.aprobado:
+                    raise ValidationError({'non_field_errors': ['El listado ya estaba aprobado.']})
+                listado.techo, listado.comprometido, listado.disponible = d['techo'], d['comprometido'], d['disponible']
+                listado.filas, listado.aprobado_el = d['filas'], timezone.localdate()
+                self._guardar(listado)
                 for a in aprobadas:
                     encontradas[a['solicitud']].aprobar_por_comite(a['folio_proyecto'], a['monto'])
         except DjangoValidationError as error:
             raise ValidationError({'non_field_errors': error.messages})
         # Los correos van después de guardar: si uno falla, la aprobación no se deshace
         sin_correo = [s.folio for s in encontradas.values() if not avisar_alta_beneficiario(s)]
-        respuesta = self._respuesta(request, ids)
-        return Response({'solicitudes': respuesta.data, 'sin_correo': sin_correo})
+        return Response({
+            'listado': ListadoSerializer(listado).data,
+            'solicitudes': self._solicitudes(request, ids),
+            'sin_correo': sin_correo,
+        })
 
-    @extend_schema(request=ReabrirListadoSerializer, responses=SolicitudSerializer(many=True))
+    @extend_schema(request=ReabrirListadoSerializer, responses=None)
     @action(detail=False, methods=['post'])
     def reabrir(self, request):
-        """POST /api/listados/reabrir/ · {convocatoria}: las beneficiarias de esa convocatoria regresan a JURIDICO_FAVORABLE."""
         datos = ReabrirListadoSerializer(data=request.data)
         datos.is_valid(raise_exception=True)
-        beneficiarias = list(Solicitud.objects.filter(
-            convocatoria_id=datos.validated_data['convocatoria'], estado=Solicitud.Estado.BENEFICIARIO,
-        ))
+        convocatoria = self._convocatoria(datos.validated_data['convocatoria'])
+        beneficiarias = list(Solicitud.objects.filter(convocatoria=convocatoria, estado=Solicitud.Estado.BENEFICIARIO))
         try:
             with transaction.atomic():
                 for solicitud in beneficiarias:
                     solicitud.quitar_del_listado()
+                listado, _ = Listado.objects.get_or_create(convocatoria=convocatoria)
+                listado.aprobado_el = listado.comprometido = listado.disponible = None
+                listado.filas = []
+                listado.save()
         except DjangoValidationError as error:
             raise ValidationError({'non_field_errors': error.messages})
-        return self._respuesta(request, [s.pk for s in beneficiarias])
+        return Response({
+            'listado': ListadoSerializer(listado).data,
+            'solicitudes': self._solicitudes(request, [s.pk for s in beneficiarias]),
+        })
+
+    @extend_schema(request=ImportarListadoSerializer, responses=ListadoSerializer)
+    @action(detail=False, methods=['post'])
+    def importar(self, request):
+        """Migración de una sola vez desde el navegador. Si la base ya tiene listado de esa convocatoria, no hace
+        nada. Un listado aprobado solo se importa como aprobado si cuadra con la base (cada aprobada ya es
+        BENEFICIARIO con el mismo folio de proyecto); si no, se importa como borrador para volver a aprobarlo."""
+        datos = ImportarListadoSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        d = datos.validated_data
+        convocatoria = self._convocatoria(d['convocatoria'])
+        if Listado.objects.filter(convocatoria=convocatoria).exists():
+            return Response(ListadoSerializer(convocatoria.listado).data)
+        listado = Listado(convocatoria=convocatoria, techo=d.get('techo'), montos=d.get('montos') or {})
+        filas = d.get('filas') or []
+        aprobadas = {f.get('id'): f.get('folioProyecto') for f in filas if f.get('resultado') == 'APROBADA'}
+        beneficiarias = dict(Solicitud.objects.filter(
+            convocatoria=convocatoria, estado=Solicitud.Estado.BENEFICIARIO,
+        ).values_list('pk', 'folio_proyecto'))
+        if d.get('aprobado_el') and aprobadas == beneficiarias:
+            listado.aprobado_el, listado.filas = d['aprobado_el'], filas
+            listado.comprometido, listado.disponible = d.get('comprometido'), d.get('disponible')
+        self._guardar(listado)
+        return Response(ListadoSerializer(listado).data)
+
+
+class ContratoViewSet(viewsets.ViewSet):
+    """HU-2.7-01 · Contratos de adhesión de la Unidad Jurídica, guardados en la base de datos.
+      GET  /api/contratos/           → todos los contratos
+      POST /api/contratos/generar/   → {solicitud, superficie, fundamento}: lo crea o lo vuelve a generar
+      POST /api/contratos/validar/   → {solicitud, validado}: lo valida o le quita la validación
+      POST /api/contratos/importar/  → sube una sola vez un contrato que estaba en el navegador"""
+
+    @staticmethod
+    def _solicitud(pk):
+        try:
+            return Solicitud.objects.get(pk=pk)
+        except Solicitud.DoesNotExist:
+            raise ValidationError({'solicitud': [f'No existe la solicitud {pk}.']})
+
+    @staticmethod
+    def _guardar(contrato):
+        try:
+            contrato.full_clean()
+        except DjangoValidationError as error:
+            raise ValidationError(error.message_dict)
+        contrato.save()
+        return Response(ContratoSerializer(contrato).data)
+
+    @extend_schema(responses=ContratoSerializer(many=True))
+    def list(self, request):
+        return Response(ContratoSerializer(Contrato.objects.all(), many=True).data)
+
+    @extend_schema(request=GenerarContratoSerializer, responses=ContratoSerializer)
+    @action(detail=False, methods=['post'])
+    def generar(self, request):
+        datos = GenerarContratoSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        d = datos.validated_data
+        solicitud = self._solicitud(d['solicitud'])
+        contrato = Contrato.objects.filter(solicitud=solicitud).first() or Contrato(solicitud=solicitud)
+        if contrato.validado_el:
+            raise ValidationError({'non_field_errors': ['El contrato ya está validado: quítale la validación para corregirlo.']})
+        contrato.superficie, contrato.fundamento = d['superficie'], d['fundamento']
+        contrato.generado_el = timezone.localdate()
+        return self._guardar(contrato)
+
+    @extend_schema(request=ValidarContratoSerializer, responses=ContratoSerializer)
+    @action(detail=False, methods=['post'])
+    def validar(self, request):
+        datos = ValidarContratoSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        contrato = Contrato.objects.filter(solicitud_id=datos.validated_data['solicitud']).first()
+        if contrato is None:
+            raise ValidationError({'non_field_errors': ['Primero genera el contrato con la plantilla.']})
+        contrato.validado_el = timezone.localdate() if datos.validated_data['validado'] else None
+        return self._guardar(contrato)
+
+    @extend_schema(request=GenerarContratoSerializer, responses=ContratoSerializer)
+    @action(detail=False, methods=['post'])
+    def importar(self, request):
+        """Migración de una sola vez desde el navegador: no pisa un contrato que ya esté en la base y, si el del
+        navegador ya no cumple las reglas (p. ej. la solicitud dejó de ser beneficiaria), lo descarta con 200
+        y contrato null para que el frontend siga con los demás."""
+        datos = GenerarContratoSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        d = datos.validated_data
+        solicitud = self._solicitud(d['solicitud'])
+        existente = Contrato.objects.filter(solicitud=solicitud).first()
+        if existente:
+            return Response(ContratoSerializer(existente).data)
+        contrato = Contrato(
+            solicitud=solicitud, superficie=d['superficie'], fundamento=d['fundamento'],
+            generado_el=d.get('generado_el') or timezone.localdate(), validado_el=d.get('validado_el'),
+        )
+        try:
+            contrato.full_clean()
+        except DjangoValidationError:
+            return Response(None)
+        contrato.save()
+        return Response(ContratoSerializer(contrato).data)
