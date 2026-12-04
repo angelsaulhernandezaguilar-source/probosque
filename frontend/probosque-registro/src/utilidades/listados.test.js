@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asignarPresupuesto, folioProyecto, ordenCronologico, RESULTADO } from "./listados";
+import { asignarPresupuesto, folioProyecto, ordenCronologico, ordenPrioridad, RESULTADO } from "./listados";
 
 describe("asignarPresupuesto", () => {
   it("aprueba en orden y va restando del techo presupuestal", () => {
@@ -50,5 +50,25 @@ describe("ordenCronologico y folioProyecto", () => {
 
   it("arma el folio de proyecto con consecutivo de tres dígitos", () => {
     expect(folioProyecto("PS", 2026, 7)).toBe("PS-2026-P007");
+  });
+});
+
+describe("ordenPrioridad", () => {
+  it("primero el puntaje técnico más alto; si empatan, la que se registró antes (RO MFS 8.1.1.3)", () => {
+    const orden = ordenPrioridad([
+      { id: 1, registradaEl: "2026-02-10", puntajeTecnico: 80 },
+      { id: 2, registradaEl: "2026-02-05", puntajeTecnico: 95 },
+      { id: 3, registradaEl: "2026-02-01", puntajeTecnico: 80 },
+      { id: 4, registradaEl: "2026-01-20", puntajeTecnico: null },
+    ]).map((s) => s.id);
+    expect(orden).toEqual([2, 3, 1, 4]);
+  });
+
+  it("sin puntajes queda el orden cronológico", () => {
+    const solicitudes = [
+      { id: 2, registradaEl: "2026-02-05" },
+      { id: 1, registradaEl: "2026-02-01" },
+    ];
+    expect(ordenPrioridad(solicitudes).map((s) => s.id)).toEqual([1, 2]);
   });
 });

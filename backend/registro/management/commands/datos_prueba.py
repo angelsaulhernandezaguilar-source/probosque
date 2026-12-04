@@ -105,6 +105,16 @@ SOLICITUDES = [
         'datos': {**datos_comunes('Paraje La Loma', 'Santiago Tlacotepec', '01218000033344455'),
                   'guardabosquePropuesto': 'Pedro Sánchez Díaz', 'cobeneficiaria': 'Ana Sánchez Gómez'},
     },
+    {
+        # HU-2.3-01: lista para el dictamen técnico (Área Técnica) y el jurídico
+        'programa': 'manejo-forestal', 'estado': 'EN_DICTAMEN',
+        'nombres': 'Ejido San Pedro', 'primer_apellido': 'Nexapa', 'delegacion': 'Amecameca',
+        'municipio': 'Amecameca',
+        'datos': {**datos_comunes('Las Trancas', 'San Pedro Nexapa', '01218000012312312'),
+                  'estudiosTecnicos': ['Maderable'], 'superficiePredio': 48,
+                  'recursosNoMaderables': 'Pino y oyamel',
+                  'gruposPrioritarios': ['Con enfermedades crónico degenerativas']},
+    },
 ]
 
 
@@ -117,19 +127,25 @@ class Command(BaseCommand):
                 f'No encuentro la carpeta {DOCS}. Revisa que docker-compose.yml monte ./docs en /docs '
                 'y vuelve a levantar el backend con: docker compose up -d'
             )
-        if Solicitud.objects.filter(correo__endswith=DOMINIO).exists():
+        # Cada solicitud de prueba tiene su correo (solicitante1@..., solicitante2@...): las que ya
+        # existen se saltan. Así, si se agrega una nueva a la lista, basta con volver a correr el comando.
+        nuevas = [
+            (i, datos) for i, datos in enumerate(SOLICITUDES, start=1)
+            if not Solicitud.objects.filter(correo=f'solicitante{i}{DOMINIO}').exists()
+        ]
+        if not nuevas:
             self.stdout.write(self.style.WARNING('Los datos de prueba ya estaban cargados. No se agregó nada.'))
             return
 
         # atomic: si algo falla a la mitad, no queda la base con datos a medias
         with transaction.atomic():
             convocatorias = {clave: self.convocatoria_abierta(clave) for clave in REGLAS}
-            for i, datos in enumerate(SOLICITUDES, start=1):
+            for i, datos in nuevas:
                 solicitud = self.crear_solicitud(convocatorias[datos['programa']], datos, i)
                 self.stdout.write(f'  {solicitud.folio:<16} {solicitud.get_estado_display()}')
 
         self.stdout.write(self.style.SUCCESS(
-            f'Listo: {len(convocatorias)} convocatorias abiertas y {len(SOLICITUDES)} solicitudes de prueba.'
+            f'Listo: {len(convocatorias)} convocatorias abiertas y {len(nuevas)} solicitudes de prueba nuevas.'
         ))
 
     def convocatoria_abierta(self, clave):

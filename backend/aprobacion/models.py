@@ -1,13 +1,17 @@
 # Módulo 2 · Aprobación (servicios 2.1 a 2.9)
-# Por ahora: HU-2.4-01 (dictamen jurídico). La HU-2.1-01 (cotejo) usa los métodos de Solicitud.
+# HU-2.3-01 (dictamen técnico), HU-2.4-01 (dictamen jurídico) y la cuenta bancaria (2.9).
+# La HU-2.1-01 (cotejo) usa los métodos de Solicitud.
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.utils import timezone
 
+from registro.apoyos import PROGRAMA_MFS
 from registro.models import Convocatoria, Solicitud
 from registro.validadores import clabe_valida
+
+from . import criterios_mfs
 
 
 class CuentaBancaria(models.Model):
@@ -32,8 +36,43 @@ class CuentaBancaria(models.Model):
             })
 
 
+def hectareas(geometria):
+    """Superficie de un polígono en hectáreas. Las coordenadas GPS (SRID 4326) están en grados,
+    así que primero se pasa a la proyección oficial de México en metros (EPSG 6372, INEGI)."""
+    metros = geometria.transform(6372, clone=True).area
+    return Decimal(str(round(metros / 10_000, 2)))
+
+
+def sobreposiciones_de(solicitud):
+    """Folios de otras solicitudes (de cualquier programa) cuyo polígono se encima con este.
+    PostGIS hace el filtro grueso (__intersects); luego se descartan los que solo comparten
+    la orilla, que es normal entre predios vecinos (menos de 0.01 ha encimada)."""
+    if not solicitud.poligono:
+        return []
+    candidatas = (
+        Solicitud.objects.filter(poligono__intersects=solicitud.poligono)
+        .exclude(pk=solicitud.pk)
+        .exclude(estado=Solicitud.Estado.NO_FACTIBLE)
+        .order_by('id')
+    )
+    return [
+        otra.folio for otra in candidatas
+        if hectareas(otra.poligono.intersection(solicitud.poligono)) >= Decimal('0.01')
+    ]
+
+
+def dictamenes_requeridos(solicitud):
+    """Qué dictámenes necesita una solicitud para ser factible. RO MFS 8.1.1.3: técnico y jurídico.
+    Los demás programas, por ahora, solo el jurídico (su dictamen técnico aún no está en el sistema)."""
+    if solicitud.convocatoria.programa.clave == PROGRAMA_MFS:
+        return [Dictamen.Tipo.TECNICO, Dictamen.Tipo.JURIDICO]
+    return [Dictamen.Tipo.JURIDICO]
+
+
 class Dictamen(models.Model):
-    """N11 y N14: dictamen técnico (HU-2.3-01, pendiente) y jurídico (HU-2.4-01)."""
+    """N11 y N14: dictamen técnico (HU-2.3-01, por ahora solo MFS) y jurídico (HU-2.4-01).
+    Una solicitud es factible cuando tiene favorables TODOS sus dictámenes requeridos;
+    con uno solo desfavorable pasa a no factible."""
 
     class Tipo(models.TextChoices):
         TECNICO = 'TECNICO', 'Técnico'
@@ -50,6 +89,15 @@ class Dictamen(models.Model):
     observaciones = models.TextField(blank=True)  # fundamento: escrituras, actas, requisitos legales
     fecha = models.DateField(default=timezone.localdate, editable=False)
 
+    # ---- Solo el dictamen técnico (HU-2.3-01, RO MFS 8.1.1.3 inciso a) ----
+    # Las calcula el sistema con PostGIS; no se capturan
+    superficie_total = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, editable=False)
+    sobreposiciones = models.JSONField(default=list, blank=True, editable=False)  # folios encimados
+    puntaje = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True, editable=False)
+    # Las captura el área técnica
+    superficie_arbolada = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    evaluacion = models.JSONField(default=dict, blank=True)  # {"ETF": {"1": true, "2": false, ...}}
+
     class Meta:
         ordering = ['-fecha', '-id']
         verbose_name = 'dictamen'
@@ -59,33 +107,102 @@ class Dictamen(models.Model):
         return f'{self.get_tipo_display()} {self.get_resultado_display().lower()} · {self.solicitud}'
 
     def clean(self):
-        if self.tipo == self.Tipo.TECNICO:
-            raise ValidationError({'tipo': 'El dictamen técnico llega con la HU-2.3-01; por ahora solo se emite el jurídico.'})
-        if self.solicitud_id and self.solicitud.estado != Solicitud.Estado.EN_DICTAMEN:
+        if not self.solicitud_id:
+            return  # el error "este campo es obligatorio" ya lo da el serializer
+        if self.tipo not in dictamenes_requeridos(self.solicitud):
+            raise ValidationError({'tipo': 'El dictamen técnico de este programa todavía no está en el sistema; '
+                                           'por ahora solo Manejo Forestal Sustentable lo tiene.'})
+        if self.solicitud.estado != Solicitud.Estado.EN_DICTAMEN:
             raise ValidationError(
                 f'Solo se dictaminan expedientes completos. La solicitud {self.solicitud.folio} '
                 f'está "{self.solicitud.get_estado_display()}".'
             )
+        if self._state.adding and self.solicitud.dictamenes.filter(tipo=self.tipo).exists():
+            raise ValidationError(f'La solicitud {self.solicitud.folio} ya tiene dictamen {self.get_tipo_display().lower()}.')
         if self.resultado == self.Resultado.DESFAVORABLE and not self.observaciones.strip():
             raise ValidationError({'observaciones': 'Un dictamen desfavorable debe explicar el motivo.'})
+        if self.tipo == self.Tipo.TECNICO:
+            self.evaluar_tecnico()
+
+    # ---------- HU-2.3-01 · Dictamen técnico ----------
+
+    def evaluar_tecnico(self):
+        """Calcula lo que le toca al sistema (superficie total, sobreposiciones, puntaje)
+        y revisa lo que capturó el área técnica. Se llama en clean() y otra vez en save()."""
+        datos = self.solicitud.datos_programa or {}
+        poligono = self.solicitud.poligono
+
+        # 1) Superficie total del polígono y sobreposiciones con otros predios (PostGIS)
+        self.superficie_total = hectareas(poligono) if poligono else None
+        self.sobreposiciones = sobreposiciones_de(self.solicitud)
+
+        # 2) Superficie arbolada: la mide el área técnica; obligatoria si pidió estudios técnicos
+        if criterios_mfs.pide_estudio_tecnico(datos) and self.superficie_arbolada is None:
+            raise ValidationError({'superficie_arbolada': 'Escribe la superficie arbolada del predio (ha).'})
+        if self.superficie_arbolada is not None:
+            if self.superficie_arbolada < 0:
+                raise ValidationError({'superficie_arbolada': 'La superficie arbolada no puede ser negativa.'})
+            if self.superficie_total is not None and self.superficie_arbolada > self.superficie_total:
+                raise ValidationError({'superficie_arbolada': (
+                    f'La superficie arbolada no puede ser mayor que la del polígono ({self.superficie_total} ha).'
+                )})
+
+        # 3) Tabla de criterios: "no tiene sobreposición" la contesta PostGIS, las demás el área técnica
+        tablas = criterios_mfs.tablas_de(datos)
+        evaluacion = {clave: dict((self.evaluacion or {}).get(clave) or {}) for clave in tablas}
+        tabla, numero = criterios_mfs.CRITERIO_SOBREPOSICION
+        if tabla in evaluacion and poligono:
+            evaluacion[tabla][str(numero)] = not self.sobreposiciones
+        pendientes = criterios_mfs.faltantes(tablas, evaluacion)
+        if pendientes:
+            raise ValidationError({'evaluacion': ['Contesta Sí o No en todos los criterios. Faltan:', *pendientes]})
+        self.evaluacion = evaluacion
+        _, self.puntaje = criterios_mfs.puntaje(tablas, evaluacion)
+
+        # 4) Superficie mínima de las RO: por debajo no puede ser favorable
+        minima = criterios_mfs.superficie_minima(datos)
+        if (self.resultado == self.Resultado.FAVORABLE and minima is not None
+                and self.superficie_arbolada is not None and self.superficie_arbolada <= minima):
+            raise ValidationError({'superficie_arbolada': (
+                f'El Programa de Manejo Forestal solo se apoya en más de {minima} ha arboladas (RO 7.2): '
+                'el dictamen debe ser desfavorable.'
+            )})
+
+    # ---------- Efecto en la solicitud ----------
+
+    def nota_historial(self):
+        area = 'El área técnica' if self.tipo == self.Tipo.TECNICO else 'La Unidad Jurídica'
+        texto = f'{area} emitió dictamen {self.get_tipo_display().lower()} {"favorable" if self.resultado == self.Resultado.FAVORABLE else "desfavorable"}.'
+        if self.tipo == self.Tipo.TECNICO and self.puntaje is not None:
+            texto += f' Puntaje: {self.puntaje} de 100.'
+        if self.observaciones.strip():
+            texto += f' Observaciones: {self.observaciones.strip()}'
+        return texto
 
     def save(self, *args, **kwargs):
         nuevo = self._state.adding
+        if nuevo and self.tipo == self.Tipo.TECNICO:
+            self.evaluar_tecnico()  # el serializer validó otra copia: aquí se recalcula sobre la que se guarda
         # atomic: o se guardan el dictamen Y el cambio de estado, o ninguno de los dos
         with transaction.atomic():
             super().save(*args, **kwargs)
-            if nuevo:
-                observaciones = f' Observaciones: {self.observaciones.strip()}' if self.observaciones.strip() else ''
-                if self.resultado == self.Resultado.FAVORABLE:
-                    self.solicitud.cambiar_estado(
-                        Solicitud.Estado.JURIDICO_FAVORABLE,
-                        f'La Unidad Jurídica emitió dictamen favorable.{observaciones}',
-                    )
-                else:
-                    self.solicitud.cambiar_estado(
-                        Solicitud.Estado.NO_FACTIBLE,
-                        f'La Unidad Jurídica emitió dictamen desfavorable.{observaciones} Pasa al listado de no factibles.',
-                    )
+            if not nuevo:
+                return
+            nota = self.nota_historial()
+            if self.resultado == self.Resultado.DESFAVORABLE:
+                self.solicitud.cambiar_estado(Solicitud.Estado.NO_FACTIBLE, f'{nota} Pasa al listado de no factibles.')
+                return
+            favorables = set(self.solicitud.dictamenes.filter(resultado=self.Resultado.FAVORABLE).values_list('tipo', flat=True))
+            faltan = [t for t in dictamenes_requeridos(self.solicitud) if t not in favorables]
+            if faltan:
+                # Todavía falta el otro dictamen: el estado no cambia, solo se anota
+                pendiente = ' y '.join(self.Tipo(t).label.lower() for t in faltan)
+                self.solicitud.anotar(f'{nota} Falta el dictamen {pendiente}.')
+            else:
+                self.solicitud.cambiar_estado(
+                    Solicitud.Estado.JURIDICO_FAVORABLE,
+                    f'{nota} Ya cuenta con todos sus dictámenes favorables: pasa al listado de factibles.',
+                )
 
 
 class Listado(models.Model):

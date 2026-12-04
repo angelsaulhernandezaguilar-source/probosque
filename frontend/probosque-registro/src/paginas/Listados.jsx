@@ -5,7 +5,7 @@ import {
   asignarPresupuesto,
   ETIQUETA_RESULTADO,
   folioProyecto,
-  ordenCronologico,
+  ordenPrioridad,
   RESULTADO,
 } from "../utilidades/listados";
 import { apoyoDe, fechaLarga, pesos } from "../utilidades/reglas";
@@ -91,7 +91,7 @@ export default function Listados() {
   // Listado preliminar: en Plantaciones el monto sale del concepto y la superficie, y en Manejo
   // Forestal Sustentable lo calcula Django con la tabla de las RO (num. 7.2). En esos dos no se puede
   // cambiar; en los demás programas todavía lo captura la Instancia Ejecutora.
-  const preliminar = ordenCronologico(delPrograma.filter((s) => s.estado === ESTADOS.JURIDICO_FAVORABLE)).map((s) => {
+  const preliminar = ordenPrioridad(delPrograma.filter((s) => s.estado === ESTADOS.JURIDICO_FAVORABLE)).map((s) => {
     const apoyo = apoyoDe(s);
     return {
       id: s.id,

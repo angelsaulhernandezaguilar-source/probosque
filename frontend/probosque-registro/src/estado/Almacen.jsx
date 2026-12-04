@@ -64,6 +64,9 @@ function solicitudDesdeApi(s) {
     poligono: s.poligono, // GeoJSON MultiPolygon con los límites del predio (lo dibuja MapaPredio) o null
     limiteAvisoFaltantes: s.limite_aviso_faltantes, // N5: plazos calculados por Django
     fechaLimiteDictamen: s.fecha_limite_dictamen,
+    // Dictámenes emitidos: [{ tipo: "TECNICO" | "JURIDICO", resultado, puntaje, fecha }]
+    dictamenes: s.dictamenes ?? [],
+    puntajeTecnico: s.dictamenes?.find((d) => d.tipo === "TECNICO")?.puntaje ?? null, // ordena el listado (MFS)
     // Monto calculado por Django con las RO (por ahora solo MFS): { conceptos, total, primera, segunda } o null
     apoyoCalculado: s.apoyo,
     // HU-2.5-01: datos de la aprobación del Comité (estado BENEFICIARIO); null mientras no sea beneficiaria
@@ -345,6 +348,27 @@ export function ProveedorAlmacen({ children }) {
         datos: { solicitud: id, tipo: "JURIDICO", resultado: favorable ? "FAVORABLE" : "DESFAVORABLE", observaciones },
       });
       actualizar(await pedir(`/solicitudes/${id}/`)); // el dictamen cambió el estado: se pide de nuevo
+    },
+
+    // Área Técnica · HU-2.3-01: tablas de criterios, superficie del polígono y sobreposiciones (no guarda nada)
+    evaluacionTecnica(id) {
+      return pedir(`/dictamenes/evaluacion-tecnica/?solicitud=${id}`);
+    },
+    // Emite el dictamen técnico. evaluacion: { ETF: { "1": true, "2": false, ... } }
+    async dictaminarTecnico(id, { favorable, superficieArbolada, evaluacion, observaciones = "" }) {
+      const dictamen = await pedir("/dictamenes/", {
+        metodo: "POST",
+        datos: {
+          solicitud: id,
+          tipo: "TECNICO",
+          resultado: favorable ? "FAVORABLE" : "DESFAVORABLE",
+          superficie_arbolada: superficieArbolada === "" ? null : superficieArbolada,
+          evaluacion,
+          observaciones,
+        },
+      });
+      actualizar(await pedir(`/solicitudes/${id}/`)); // pudo cambiar el estado (factible o no factible)
+      return dictamen; // trae el puntaje calculado por Django
     },
 
     // Dictamen jurídico ya emitido de una solicitud (para generar su PDF). null si no tiene.
