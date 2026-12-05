@@ -177,7 +177,7 @@ X = el servicio la cubre · P = la cubre a medias.
 | N19 | Determinar la graduación y registrar el acuerdo de cierre | CASPEG | Media | 5.1 X, 5.2 P |
 | N20 | Conocer la disponibilidad presupuestal | CASPEG | Alta | 2.5 P, 4.1 P |
 | N21 | Gestionar la lista de espera y las sustituciones | CASPEG | Media | 2.5 P |
-| N22 | Verificar la CLABE interbancaria | Administración y Finanzas | Alta | 2.9 P (captura, pero no valida) |
+| N22 | Verificar la CLABE interbancaria | Administración y Finanzas | Alta | 2.9 X (valida el dígito de control) |
 
 Resumen: 12 Alta y 10 Media. 13 cubiertas, 8 a medias y 1 sin servicio (N10).
 Las "a medias" se completan en el código con las validaciones de la sección 4, sin agregar servicios.
@@ -249,6 +249,9 @@ probosque/
 | HU-2.1-01 Recepción de expedientes | ✅ | `/api/expedientes/<id>/aceptar/` y `/rechazar/` + pantalla Recepción |
 | HU-2.3-01 Dictamen técnico (solo MFS) | ✅ | `Dictamen` tipo `TECNICO` + `aprobacion/criterios_mfs.py` (tablas de puntos RO MFS 8.1.1.3) + `/api/dictamenes/evaluacion-tecnica/` + pantalla "Dictamen técnico" (rol Área Técnica) |
 | HU-2.4-01 Dictamen jurídico | ✅ | `Dictamen` + `/api/dictamenes/` + pantalla Dictámenes |
+| HU-2.8-01 Formalización del contrato | ✅ | `Formalizacion` (fecha de firma, contrato firmado en PDF, fecha límite de obligaciones) + `/api/formalizaciones/` + pantalla "Formalización" (Comité/Instancia Ejecutora). Pide contrato enviado y datos bancarios; anota `CONTRATO_FORMALIZADO` en el historial |
+| HU-2.9-01 Datos bancarios | ✅ | `CuentaBancaria` + `estado_cuenta` + `/api/cuentas-bancarias/mia/` (con token del beneficiario) + `componentes/DatosBancarios.jsx` en Mis solicitudes. Después de formalizar ya no se cambia |
+| Consulta y subsanación sin cuenta | ✅ | `POST /api/solicitudes/consultar/` (folio + correo) + pantalla `ConsultaFolio.jsx` en `/estatus`; reutiliza el detalle de `Estatus.jsx` |
 | Cuenta de beneficiario | ✅ | `POST /api/cuentas/beneficiarios/registrar/` (folio + correo de la solicitud + clave) e `/ingresar/`; liga `Solicitud.usuario`. Pantalla `RegistrarBeneficiario.jsx` |
 
 ### Backend · app `registro` (módulo 1)
@@ -257,13 +260,14 @@ probosque/
 - Máquina de estados `Solicitud.TRANSICIONES`; el único camino para cambiar el estado es `cambiar_estado()`. Métodos: `aceptar_expediente()`, `pedir_subsanacion(faltantes)`, `reenviar_documentacion()`.
 - Plazos (constantes en `models.py`, iguales para los 6 programas): `DIAS_SUBSANACION = 5` hábiles (RO RHF; la de PEG no lo define → por definir), `DIAS_AVISO_FALTANTES = 10` naturales (RO PEG 10.1 fracc. VII), `DIAS_DICTAMEN = 45` hábiles (Convocatoria PEG, Base QUINTA). `plazos.py` no descuenta festivos.
 - Las reglas viven en los modelos (`clean()`); `ReglasDelModeloMixin` hace que los serializers las ejecuten, así aplican igual en la API y en el admin. `aplicar_regla()` convierte un `ValidationError` de Django en un 400.
-- Rutas: `/api/programas/`, `/api/convocatorias/` (`?programa=`), `/api/solicitudes/` (`?folio=`, `?estado=`, `?delegacion=`, `?programa=`), `/api/solicitudes/<id>/reenviar/`, `/api/documentos/` (multipart).
+- Rutas: `/api/programas/`, `/api/convocatorias/` (`?programa=`), `/api/solicitudes/` (`?folio=`, `?estado=`, `?delegacion=`, `?programa=`), `/api/solicitudes/consultar/` (POST `{folio, correo}`, sin cuenta), `/api/solicitudes/<id>/reenviar/` (multipart, pide el `correo` de la solicitud), `/api/documentos/` (multipart).
 
 ### Backend · app `aprobacion` (módulo 2)
 - `Dictamen`: tipo (`TECNICO` solo para MFS, `JURIDICO`), resultado, observaciones (obligatorias si es desfavorable) y fecha. `dictamenes_requeridos()`: MFS necesita técnico y jurídico (en cualquier orden), los demás solo jurídico. Uno desfavorable → `NO_FACTIBLE`; todos favorables → `JURIDICO_FAVORABLE` (en React se muestra "Factible"); si falta uno, solo se anota en el historial. Todo dentro de `transaction.atomic()`.
 - Dictamen técnico (HU-2.3-01): el sistema calcula `superficie_total` (polígono en EPSG 6372), `sobreposiciones` (PostGIS `__intersects` con más de 0.01 ha encimada) y `puntaje` (promedio de las tablas que aplican); el área técnica captura `superficie_arbolada` (mínimo más de 7 ha si pide PMF, RO 7.2) y `evaluacion` (Sí/No por criterio). Por definir: puntos de los criterios 10 y 17 de cadena de custodia (ilegibles en el PDF) y cómo combinar dos tablas.
-- `CuentaBancaria` (uno a uno con `Solicitud`, valida la CLABE en `clean()`): modelo y migración `0002`, todavía sin API ni admin.
-- Rutas: `/api/expedientes/<id>/aceptar/`, `/api/expedientes/<id>/rechazar/` (`{"faltantes": "..."}`), `/api/dictamenes/` y `/api/dictamenes/evaluacion-tecnica/?solicitud=<id>`. Usa `SimpleRouter` para no duplicar la raíz `/api/`.
+- `CuentaBancaria` (HU-2.9-01, uno a uno con `Solicitud`): CLABE con dígito de control, titular, banco y `estado_cuenta` (PDF/JPG/PNG). Solo si la solicitud es BENEFICIARIO y no está formalizada. Es la única ruta que pide token (`IsAuthenticated`): React lo manda con `pedir(..., { conToken: true })`.
+- `Formalizacion` (HU-2.8-01, uno a uno con `Solicitud`, aparte de `Contrato` porque el Comité puede enviar sin que Jurídica lo guarde): requiere el evento `CONTRATO_ENVIADO`, datos bancarios, firma entre el envío y hoy y fecha límite posterior a la firma.
+- Rutas: `/api/expedientes/<id>/aceptar/`, `/api/expedientes/<id>/rechazar/` (`{"faltantes": "..."}`), `/api/dictamenes/`, `/api/dictamenes/evaluacion-tecnica/?solicitud=<id>`, `/api/cuentas-bancarias/mia/` (GET/POST con token), `/api/formalizaciones/`, `/api/formalizaciones/soportes/?solicitud=<id>` y `/api/formalizaciones/registrar/` (multipart). Usa `SimpleRouter` para no duplicar la raíz `/api/`.
 
 ### Frontend · `frontend/probosque-registro`
 - Lo bajé de un repositorio de GitHub que ya no se usará; su `.git` viejo quedó respaldado en `~/Desktop/probosque-respaldo/` (fuera del proyecto).
@@ -285,9 +289,11 @@ probosque/
 ### Pendientes conocidos
 - Pantalla de ventanilla en React (HU-1.2-02) y formulario de Guardabosques.
 - Recepción no muestra las solicitudes en subsanación. (Ya resuelto: en Mi estatus el solicitante reemplaza archivos al subsanar; `POST /api/solicitudes/<id>/reenviar/` acepta multipart y sustituye los documentos del mismo tipo.)
+- Subsanar sin cuenta (ya resuelto): `/estatus` sin sesión es "Consultar mi solicitud" (`ConsultaFolio.jsx`): folio del acuse + correo del registro. Con sesión de beneficiario sigue siendo "Mis solicitudes". El correo de faltantes manda a `FRONTEND_URL/#/estatus`. El candado folio + correo es simbólico mientras `GET /api/solicitudes/` siga abierto (N10).
 - Nada desecha la solicitud cuando vence el plazo de subsanación; solo se bloquea el reenvío.
 - Invitar al equipo como colaboradores del repositorio (Settings → Collaborators).
-- Siguientes HU del módulo 2: 2.2 (cruce con `ZonaEspecial`; el dictamen técnico de MFS ya revisa sobreposiciones, falta ANP y zonas), dictamen técnico de los otros 5 programas.
+- Siguientes HU del módulo 2: 2.2 (visita técnica y cruce con `ZonaEspecial`; el dictamen técnico de MFS ya revisa sobreposiciones, falta ANP y zonas), 2.6 (publicar la lista oficial y avisar el resultado en el portal), dictamen técnico de los otros 5 programas.
+- Los soportes bancarios (`/api/formalizaciones/soportes/`) son abiertos como el resto de la API: la CLABE queda expuesta mientras no se cubra la N10.
 
 ### Trampas conocidas en esta computadora
 - En Git Bash, `curl` manda los acentos mal codificados: enviar JSON desde un archivo UTF-8 con `--data-binary @archivo.json`.

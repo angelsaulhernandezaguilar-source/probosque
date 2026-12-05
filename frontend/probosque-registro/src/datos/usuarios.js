@@ -35,6 +35,7 @@ export const INICIO_DE_ROL = {
 // Secciones de la barra. "roles" vacío = la ve todo el mundo, con o sin sesión.
 export const SECCIONES = [
   { a: "/", texto: "Convocatorias", roles: [] },
+  { a: "/estatus", texto: "Consultar mi solicitud", roles: [], soloSinSesion: true }, // folio + correo
   { a: "/estatus", texto: "Mis solicitudes", roles: [ROLES.SOLICITANTE] },
   { a: "/publicar", texto: "Publicar", roles: [ROLES.DIRECCION] },
   { a: "/recepcion", texto: "Recepción", roles: [ROLES.DELEGACION] },
@@ -44,11 +45,14 @@ export const SECCIONES = [
   { a: "/resultados", texto: "Resultados", roles: [ROLES.COMITE, ROLES.JURIDICO] }, // HU-2.5-01 consulta
   { a: "/contratos", texto: "Contratos", roles: [ROLES.JURIDICO] }, // HU-2.7-01
   { a: "/adhesion", texto: "Contratos de adhesión", roles: [ROLES.COMITE] }, // HU-2.7-01 envío al beneficiario
+  { a: "/formalizacion", texto: "Formalización", roles: [ROLES.COMITE] }, // HU-2.8-01 firma y fechas
   { a: "/beneficiarios", texto: "Beneficiarios", roles: [ROLES.COMITE, ROLES.DIRECCION] }, // HU-2.5-01 padrón
 ];
 
 export const seccionesDe = (usuario) =>
-  SECCIONES.filter((s) => s.roles.length === 0 || (usuario && s.roles.includes(usuario.rol)));
+  SECCIONES.filter((s) =>
+    s.soloSinSesion ? !usuario : s.roles.length === 0 || (usuario && s.roles.includes(usuario.rol))
+  );
 
 // ---------- Cuentas de demostración ----------
 // El backend todavía no tiene autenticación (decisión del equipo: DRF sin login).

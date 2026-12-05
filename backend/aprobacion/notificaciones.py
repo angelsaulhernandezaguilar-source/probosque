@@ -20,7 +20,8 @@ def avisar_faltantes(solicitud, faltantes):
         f'y encontró los siguientes documentos faltantes o incorrectos:\n\n'
         f'{faltantes}\n\n'
         f'Tiene hasta el {solicitud.limite_subsanacion:%d/%m/%Y} para entregarlos corregidos. '
-        f'Puede hacerlo desde la sección "Mi estatus" del portal con su folio.\n\n'
+        f'Para hacerlo entre a {settings.FRONTEND_URL}/#/estatus y escriba su folio ({solicitud.folio}) y este '
+        f'mismo correo ({solicitud.correo}); no necesita crear una cuenta.\n\n'
         f'Si no se subsana en el plazo, la solicitud no podrá continuar.\n\n'
         f'Este correo se generó automáticamente; no lo responda.'
     )
@@ -61,6 +62,8 @@ def avisar_alta_beneficiario(solicitud):
         f'Folio de proyecto: {solicitud.folio_proyecto}\n'
         f'Monto del apoyo aprobado: ${solicitud.monto_aprobado:,.2f}\n\n'
         f'{cuenta}\n\n'
+        f'Al iniciar sesión, en "Mis solicitudes" capture sus datos bancarios (CLABE de 18 dígitos, titular y '
+        f'banco) y adjunte la carátula de su estado de cuenta: el apoyo se deposita en esa cuenta.\n\n'
         f'Próximamente recibirá su contrato de adhesión.\n\n'
         f'Este correo se generó automáticamente; no lo responda.'
     )

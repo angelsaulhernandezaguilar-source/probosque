@@ -1,12 +1,13 @@
 import logging
 
-from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from registro.models import Convocatoria, Solicitud
@@ -14,10 +15,11 @@ from registro.serializers import SolicitudSerializer
 from registro.views import aplicar_regla
 
 from . import criterios_mfs
-from .models import Contrato, Dictamen, Listado, dictamenes_requeridos, hectareas, sobreposiciones_de
+from .models import Contrato, CuentaBancaria, Dictamen, Formalizacion, Listado, dictamenes_requeridos, hectareas, sobreposiciones_de
 from .notificaciones import avisar_alta_beneficiario, avisar_faltantes, enviar_contrato
 from .serializers import (
-    AprobarListadoSerializer, BorradorListadoSerializer, ContratoSerializer, DictamenSerializer,
+    AprobarListadoSerializer, BorradorListadoSerializer, ContratoSerializer, CuentaBancariaSerializer,
+    DatosBancariosSerializer, DictamenSerializer, FormalizacionSerializer, RegistrarFormalizacionSerializer,
     EnvioContratoSerializer, FaltantesSerializer, GenerarContratoSerializer, ImportarListadoSerializer,
     ListadoSerializer, ReabrirListadoSerializer, ValidarContratoSerializer,
 )
@@ -343,3 +345,104 @@ class ContratoViewSet(viewsets.ViewSet):
             return Response(None)
         contrato.save()
         return Response(ContratoSerializer(contrato).data)
+
+
+class CuentaBancariaViewSet(viewsets.ViewSet):
+    """HU-2.9-01 · La persona beneficiaria captura y consulta sus datos bancarios desde su cuenta.
+      GET  /api/cuentas-bancarias/mia/ → sus datos (204 sin contenido si todavía no los captura)
+      POST /api/cuentas-bancarias/mia/ → multipart {clabe, titular, banco, estado_cuenta}: los guarda o corrige
+    A diferencia del resto de la API, pide el token de la cuenta de beneficiario
+    (encabezado "Authorization: Token ..."): así cada quien solo ve y cambia SU cuenta."""
+
+    permission_classes = [IsAuthenticated]  # como un middleware de Express que exige sesión
+
+    @staticmethod
+    def _solicitud_de(usuario):
+        try:
+            return usuario.beneficiario  # OneToOne Solicitud.usuario (related_name='beneficiario')
+        except ObjectDoesNotExist:
+            raise PermissionDenied('Esta cuenta no está ligada a una solicitud aprobada.')
+
+    @extend_schema(methods=['GET'], request=None, responses={200: CuentaBancariaSerializer, 204: None})
+    @extend_schema(methods=['POST'], request=DatosBancariosSerializer, responses=CuentaBancariaSerializer)
+    @action(detail=False, methods=['get', 'post'])
+    def mia(self, request):
+        solicitud = self._solicitud_de(request.user)
+        cuenta = CuentaBancaria.objects.filter(solicitud=solicitud).first()
+        if request.method == 'GET':
+            if cuenta is None:
+                return Response(status=status.HTTP_204_NO_CONTENT)
+            return Response(CuentaBancariaSerializer(cuenta, context={'request': request}).data)
+
+        datos = DatosBancariosSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        d = datos.validated_data
+        cuenta = cuenta or CuentaBancaria(solicitud=solicitud)
+        cuenta.clabe = ''.join(d['clabe'].split())  # "0121 8000 ..." → "012180000..."
+        cuenta.titular = d['titular'].strip()
+        cuenta.banco = d.get('banco', '').strip()
+        if d.get('estado_cuenta'):
+            cuenta.estado_cuenta = d['estado_cuenta']  # si no manda archivo nuevo, se conserva el anterior
+        cuenta.fecha_registro = timezone.localdate()
+        try:
+            cuenta.full_clean()  # campos obligatorios + CuentaBancaria.clean() (BENEFICIARIO, CLABE, formato)
+        except DjangoValidationError as error:
+            raise ValidationError(getattr(error, 'message_dict', {'non_field_errors': error.messages}))
+        cuenta.save()
+        return Response(CuentaBancariaSerializer(cuenta, context={'request': request}).data)
+
+
+class FormalizacionViewSet(viewsets.ViewSet):
+    """HU-2.8-01 · La Instancia Ejecutora registra la formalización del contrato de adhesión.
+      GET  /api/formalizaciones/                          → todas las formalizaciones registradas
+      GET  /api/formalizaciones/soportes/?solicitud=<id>  → datos bancarios que capturó el beneficiario (o null)
+      POST /api/formalizaciones/registrar/                → multipart {solicitud, firmado_el,
+                                                             fecha_limite_obligaciones, contrato_firmado}"""
+
+    @extend_schema(responses=FormalizacionSerializer(many=True))
+    def list(self, request):
+        formalizaciones = Formalizacion.objects.all()
+        return Response(FormalizacionSerializer(formalizaciones, many=True, context={'request': request}).data)
+
+    @extend_schema(
+        parameters=[OpenApiParameter('solicitud', int, required=True)],
+        responses={200: CuentaBancariaSerializer},
+    )
+    @action(detail=False, methods=['get'])
+    def soportes(self, request):
+        cuenta = CuentaBancaria.objects.filter(solicitud_id=request.query_params.get('solicitud')).first()
+        datos = CuentaBancariaSerializer(cuenta, context={'request': request}).data if cuenta else None
+        return Response({'cuenta_bancaria': datos})
+
+    @extend_schema(request=RegistrarFormalizacionSerializer, responses=FormalizacionSerializer)
+    @action(detail=False, methods=['post'])
+    def registrar(self, request):
+        datos = RegistrarFormalizacionSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        d = datos.validated_data
+        solicitud = Solicitud.objects.filter(pk=d['solicitud']).first()
+        if solicitud is None:
+            raise ValidationError({'solicitud': [f'No existe la solicitud {d["solicitud"]}.']})
+
+        formalizacion = Formalizacion.objects.filter(solicitud=solicitud).first()
+        correccion = formalizacion is not None
+        formalizacion = formalizacion or Formalizacion(solicitud=solicitud)
+        formalizacion.firmado_el = d['firmado_el']
+        formalizacion.fecha_limite_obligaciones = d['fecha_limite_obligaciones']
+        if d.get('contrato_firmado'):
+            formalizacion.contrato_firmado = d['contrato_firmado']
+        formalizacion.registrada_el = timezone.localdate()
+        try:
+            formalizacion.full_clean()  # campos obligatorios + Formalizacion.clean()
+        except DjangoValidationError as error:
+            raise ValidationError(getattr(error, 'message_dict', {'non_field_errors': error.messages}))
+
+        with transaction.atomic():  # la formalización y su nota en el historial se guardan juntas
+            formalizacion.save()
+            solicitud.anotar(
+                f'{"Se corrigió la formalización" if correccion else "Contrato de adhesión formalizado"}: '
+                f'firmado el {formalizacion.firmado_el:%d/%m/%Y}. Fecha límite para cumplir las obligaciones: '
+                f'{formalizacion.fecha_limite_obligaciones:%d/%m/%Y}.',
+                evento='CONTRATO_FORMALIZADO',
+            )
+        return Response(FormalizacionSerializer(formalizacion, context={'request': request}).data)

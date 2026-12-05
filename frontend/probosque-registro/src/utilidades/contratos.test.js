@@ -84,3 +84,29 @@ describe("contratoParaEnviar", () => {
     });
   });
 });
+
+import { validarFormalizacion } from "./contratos";
+
+describe("validarFormalizacion (HU-2.8-01)", () => {
+  const contexto = { envio: "2026-12-01", hoy: "2026-12-04" };
+  const archivo = { name: "contrato_firmado.pdf" };
+
+  it("acepta firma entre el envío y hoy, con fecha límite posterior y PDF", () => {
+    expect(validarFormalizacion({ firmadoEl: "2026-12-02", fechaLimite: "2027-06-30", contratoFirmado: archivo }, contexto)).toEqual({});
+  });
+
+  it("rechaza firma futura o anterior al envío", () => {
+    expect(validarFormalizacion({ firmadoEl: "2026-12-05", fechaLimite: "2027-01-01", contratoFirmado: archivo }, contexto)).toHaveProperty("firmadoEl");
+    expect(validarFormalizacion({ firmadoEl: "2026-11-30", fechaLimite: "2027-01-01", contratoFirmado: archivo }, contexto)).toHaveProperty("firmadoEl");
+  });
+
+  it("la fecha límite debe ser posterior a la firma", () => {
+    expect(validarFormalizacion({ firmadoEl: "2026-12-02", fechaLimite: "2026-12-02", contratoFirmado: archivo }, contexto)).toHaveProperty("fechaLimite");
+  });
+
+  it("el PDF solo es opcional al corregir", () => {
+    const datos = { firmadoEl: "2026-12-02", fechaLimite: "2027-06-30", contratoFirmado: null };
+    expect(validarFormalizacion(datos, contexto)).toHaveProperty("contratoFirmado");
+    expect(validarFormalizacion(datos, { ...contexto, yaTieneArchivo: true })).toEqual({});
+  });
+});

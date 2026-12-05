@@ -1,0 +1,28 @@
+/* Consulta sin cuenta: folio + correo en una fila; en celular, uno debajo del otro */
+.consulta-formulario {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: end;
+}
+
+.consulta-cuenta {
+  margin: 24px 0 0;
+  color: var(--tinta-suave);
+}
+
+.consulta-barra {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 16px;
+  color: var(--tinta-suave);
+  font-size: 0.92rem;
+}
+
+@media (max-width: 640px) {
+  .consulta-formulario {
+    grid-template-columns: 1fr;
+  }
+}

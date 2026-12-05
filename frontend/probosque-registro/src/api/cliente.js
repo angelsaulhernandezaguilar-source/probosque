@@ -21,8 +21,12 @@ export function mensajeDeError(datos) {
 // pedir("/convocatorias/")                                  → GET
 // pedir("/solicitudes/", { metodo: "POST", datos: {...} })  → POST con JSON
 // pedir("/documentos/", { metodo: "POST", datos: formData }) → POST con archivos (multipart)
-export async function pedir(ruta, { metodo = "GET", datos } = {}) {
+// pedir("/cuentas-bancarias/mia/", { conToken: true })      → con el token del beneficiario
+//   El token se manda solo donde hace falta: el resto de la API es abierta (decisión del equipo).
+export async function pedir(ruta, { metodo = "GET", datos, conToken = false } = {}) {
   const opciones = { method: metodo, headers: {} };
+  const token = conToken && localStorage.getItem("probosque.token");
+  if (token) opciones.headers.Authorization = `Token ${token}`; // como req.headers.authorization en Express
   if (datos instanceof FormData) {
     opciones.body = datos; // el navegador arma el multipart/form-data y su encabezado
   } else if (datos !== undefined) {

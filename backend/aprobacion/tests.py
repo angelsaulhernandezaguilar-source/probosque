@@ -15,7 +15,7 @@ from rest_framework.test import APITestCase
 from registro.models import Convocatoria, Documento, Programa, Solicitud
 from registro.plazos import sumar_dias_habiles
 
-from .models import Listado
+from .models import CuentaBancaria, Formalizacion, Listado
 
 
 MEDIA_PRUEBAS = tempfile.mkdtemp()  # los archivos de prueba no ensucian backend/media
@@ -309,14 +309,54 @@ class FlujoAprobacionTests(APITestCase):
         r = self.rechazar()
         self.assertEqual(r.data['limite_subsanacion'], self.convocatoria.fecha_clausura.isoformat())
 
+    def reenviar(self, archivos=None, correo='P@Correo.mx'):
+        """El solicitante reenvía con el correo de su solicitud (sin importar mayúsculas)."""
+        return self.client.post(
+            f'/api/solicitudes/{self.solicitud.id}/reenviar/', {'correo': correo, **(archivos or {})}, format='multipart',
+        )
+
+    def test_reenviar_pide_el_correo_de_la_solicitud(self):
+        self.rechazar()
+        self.assertEqual(self.reenviar(correo='otra@persona.mx').status_code, 400)
+        self.assertEqual(self.reenviar(correo='').status_code, 400)
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.estado, 'SUBSANACION')
+
+    # ---------- Mi estatus sin cuenta: folio + correo ----------
+
+    def consultar(self, folio, correo):
+        return self.client.post('/api/solicitudes/consultar/', {'folio': folio, 'correo': correo}, format='json')
+
+    def test_consultar_con_folio_y_correo(self):
+        self.rechazar()
+        r = self.consultar(f' {self.solicitud.folio.lower()} ', 'P@CORREO.MX ')  # tolera espacios y mayúsculas
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['folio'], self.solicitud.folio)
+        self.assertEqual(r.data['estado'], 'SUBSANACION')
+        self.assertIsNotNone(r.data['limite_subsanacion'])
+
+    def test_consultar_con_datos_que_no_coinciden(self):
+        r_correo = self.consultar(self.solicitud.folio, 'otra@persona.mx')
+        r_folio = self.consultar('RHF-1999-9999', 'p@correo.mx')
+        self.assertEqual(r_correo.status_code, 404)
+        self.assertEqual(r_folio.status_code, 404)
+        self.assertEqual(r_correo.data, r_folio.data)  # mismo mensaje: no revela si el folio existe
+        self.assertEqual(self.consultar('', '').status_code, 400)
+
+    def test_aviso_de_faltantes_explica_como_subsanar_sin_cuenta(self):
+        self.rechazar_con_aviso('- INE.pdf: está vencida')
+        cuerpo = mail.outbox[0].body
+        self.assertIn('/#/estatus', cuerpo)
+        self.assertIn('no necesita crear una cuenta', cuerpo)
+
     def test_reenviar_regresa_a_cotejo_pero_no_si_vencio(self):
         self.rechazar()
-        r = self.client.post(f'/api/solicitudes/{self.solicitud.id}/reenviar/')
+        r = self.reenviar()
         self.assertEqual(r.data['estado'], 'RECIBIDA')
         # Se vuelve a rechazar y se simula que el plazo ya pasó
         self.rechazar()
         Solicitud.objects.filter(pk=self.solicitud.pk).update(limite_subsanacion=timezone.localdate() - timedelta(days=1))
-        r = self.client.post(f'/api/solicitudes/{self.solicitud.id}/reenviar/')
+        r = self.reenviar()
         self.assertEqual(r.status_code, 400)
 
     def documentos(self):
@@ -326,9 +366,9 @@ class FlujoAprobacionTests(APITestCase):
         Documento.objects.create(solicitud=self.solicitud, tipo='curp', archivo=SimpleUploadedFile('curp_vieja.pdf', b'%PDF'))
         Documento.objects.create(solicitud=self.solicitud, tipo='ine', archivo=SimpleUploadedFile('ine.pdf', b'%PDF'))
         self.rechazar()
-        r = self.client.post(f'/api/solicitudes/{self.solicitud.id}/reenviar/', {
+        r = self.reenviar({
             'curp': SimpleUploadedFile('curp_nueva.pdf', b'%PDF'),
-        }, format='multipart')
+        })
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(r.data['estado'], 'RECIBIDA')
         # Django agrega un sufijo al nombre si ya existe un archivo igual: se comparan solo los inicios
@@ -341,10 +381,10 @@ class FlujoAprobacionTests(APITestCase):
         Documento.objects.create(solicitud=self.solicitud, tipo='curp', archivo=SimpleUploadedFile('curp.pdf', b'%PDF'))
         self.rechazar()
         antes = self.documentos()
-        r = self.client.post(f'/api/solicitudes/{self.solicitud.id}/reenviar/', {
+        r = self.reenviar({
             'curp': SimpleUploadedFile('curp_nueva.pdf', b'%PDF'),
             'validacionSig': SimpleUploadedFile('predio.kml', b'esto no es un kml'),
-        }, format='multipart')
+        })
         self.assertEqual(r.status_code, 400)
         self.solicitud.refresh_from_db()
         self.assertEqual(self.solicitud.estado, 'SUBSANACION')
@@ -416,6 +456,136 @@ class FlujoAprobacionTests(APITestCase):
         self.assertEqual(r.data['usuario']['folio'], self.solicitud.folio)
         r = self.client.post('/api/cuentas/beneficiarios/ingresar/', {'correo': 'p@correo.mx', 'clave': 'otra-clave'}, format='json')
         self.assertEqual(r.status_code, 400)
+
+    # ---------- HU-2.9-01 · Datos bancarios del beneficiario ----------
+
+    CLABE = '002010077777777771'  # CLABE de ejemplo con dígito de control válido
+
+    def entrar_como_beneficiario(self):
+        """Lleva la solicitud a BENEFICIARIO, crea la cuenta y manda el token en cada petición."""
+        self.llevar_a_beneficiario()
+        token = self.crear_cuenta().data['token']
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token}')  # como el encabezado que manda React
+
+    def guardar_banco(self, clabe=None, archivo=True, **extra):
+        datos = {'clabe': clabe or self.CLABE, 'titular': 'Ejido Prueba', 'banco': 'Banamex', **extra}
+        if archivo:
+            datos['estado_cuenta'] = SimpleUploadedFile('estado_cuenta.pdf', b'%PDF')
+        return self.client.post('/api/cuentas-bancarias/mia/', datos, format='multipart')
+
+    def test_beneficiario_captura_y_consulta_sus_datos_bancarios(self):
+        self.entrar_como_beneficiario()
+        self.assertEqual(self.client.get('/api/cuentas-bancarias/mia/').status_code, 204)  # aún no captura
+        r = self.guardar_banco(clabe='0020 1007 7777 7777 71')  # con espacios, como viene en el estado de cuenta
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['clabe'], self.CLABE)
+        self.assertEqual(r.data['folio'], self.solicitud.folio)
+        self.assertIn('estado_cuenta', r.data['estado_cuenta'])
+        r = self.client.get('/api/cuentas-bancarias/mia/')
+        self.assertEqual(r.data['titular'], 'Ejido Prueba')
+
+    def test_corrige_sus_datos_sin_volver_a_subir_el_estado_de_cuenta(self):
+        self.entrar_como_beneficiario()
+        archivo = self.guardar_banco().data['estado_cuenta']
+        r = self.guardar_banco(clabe='032180000118359719', archivo=False, banco='BBVA')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['banco'], 'BBVA')
+        self.assertEqual(r.data['estado_cuenta'], archivo)
+        self.assertEqual(CuentaBancaria.objects.count(), 1)  # se sobrescribe, no se duplica
+
+    def test_datos_bancarios_validan_clabe_estado_de_cuenta_y_formato(self):
+        self.entrar_como_beneficiario()
+        self.assertIn('clabe', self.guardar_banco(clabe='002010077777777772').data)  # dígito de control mal
+        self.assertIn('estado_cuenta', self.guardar_banco(archivo=False).data)  # la primera vez es obligatorio
+        r = self.client.post('/api/cuentas-bancarias/mia/', {
+            'clabe': self.CLABE, 'titular': 'Ejido Prueba',
+            'estado_cuenta': SimpleUploadedFile('estado.docx', b'x'),
+        }, format='multipart')
+        self.assertIn('estado_cuenta', r.data)
+        self.assertEqual(CuentaBancaria.objects.count(), 0)
+
+    def test_datos_bancarios_piden_cuenta_de_beneficiario(self):
+        self.assertEqual(self.client.get('/api/cuentas-bancarias/mia/').status_code, 401)  # sin token
+        self.entrar_como_beneficiario()
+        # El Comité reabre el listado: ya no es beneficiaria y no puede capturar
+        Solicitud.objects.filter(pk=self.solicitud.pk).update(estado='JURIDICO_FAVORABLE')
+        r = self.guardar_banco()
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(CuentaBancaria.objects.count(), 0)
+
+    def test_correo_de_alta_pide_los_datos_bancarios(self):
+        self.llevar_a_beneficiario()
+        self.assertIn('datos bancarios', mail.outbox[0].body)
+
+    # ---------- HU-2.8-01 · Formalización del contrato ----------
+
+    def formalizar(self, firmado=None, limite=None, archivo=True):
+        hoy = timezone.localdate()
+        datos = {
+            'solicitud': self.solicitud.id,
+            'firmado_el': (firmado or hoy).isoformat(),
+            'fecha_limite_obligaciones': (limite or hoy + timedelta(days=300)).isoformat(),
+        }
+        if archivo:
+            datos['contrato_firmado'] = SimpleUploadedFile('contrato_firmado.pdf', b'%PDF firmado')
+        return self.client.post('/api/formalizaciones/registrar/', datos, format='multipart')
+
+    def listo_para_formalizar(self):
+        """Beneficiario con cuenta, datos bancarios capturados y contrato enviado."""
+        self.entrar_como_beneficiario()
+        self.assertEqual(self.guardar_banco().status_code, 200)
+        self.client.credentials()  # la Instancia Ejecutora no usa el token del beneficiario
+        self.assertEqual(self.enviar_contrato().status_code, 200)
+
+    def test_formaliza_el_contrato_con_sus_soportes(self):
+        self.listo_para_formalizar()
+        r = self.client.get(f'/api/formalizaciones/soportes/?solicitud={self.solicitud.id}')
+        self.assertEqual(r.data['cuenta_bancaria']['clabe'], self.CLABE)  # la Instancia Ejecutora ve la CLABE
+        r = self.formalizar()
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertIn('contrato_firmado', r.data['contrato_firmado'])
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.historial[-1]['evento'], 'CONTRATO_FORMALIZADO')
+        self.assertIn('Fecha límite para cumplir las obligaciones', self.solicitud.historial[-1]['nota'])
+        self.assertEqual(len(self.client.get('/api/formalizaciones/').data), 1)
+
+    def test_no_se_formaliza_sin_contrato_enviado_ni_datos_bancarios(self):
+        self.llevar_a_beneficiario()
+        self.assertIn('Primero envía el contrato', str(self.formalizar().data))
+        self.enviar_contrato()
+        self.assertIn('datos bancarios', str(self.formalizar().data))
+        self.assertEqual(Formalizacion.objects.count(), 0)
+
+    def test_formalizacion_valida_fechas_y_pdf(self):
+        self.listo_para_formalizar()
+        hoy = timezone.localdate()
+        self.assertIn('firmado_el', self.formalizar(firmado=hoy + timedelta(days=1)).data)  # futura
+        self.assertIn('firmado_el', self.formalizar(firmado=hoy - timedelta(days=1)).data)  # antes del envío
+        self.assertIn('fecha_limite_obligaciones', self.formalizar(limite=hoy).data)  # no es posterior a la firma
+        self.assertIn('contrato_firmado', self.formalizar(archivo=False).data)  # la primera vez es obligatorio
+        r = self.client.post('/api/formalizaciones/registrar/', {
+            'solicitud': self.solicitud.id, 'firmado_el': hoy.isoformat(),
+            'fecha_limite_obligaciones': (hoy + timedelta(days=30)).isoformat(),
+            'contrato_firmado': SimpleUploadedFile('contrato.docx', b'x'),
+        }, format='multipart')
+        self.assertIn('contrato_firmado', r.data)
+        self.assertEqual(Formalizacion.objects.count(), 0)
+
+    def test_corregir_formalizacion_y_cuenta_queda_fija(self):
+        self.listo_para_formalizar()
+        self.formalizar()
+        hoy = timezone.localdate()
+        r = self.formalizar(limite=hoy + timedelta(days=100), archivo=False)  # corrige la fecha, conserva el PDF
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['fecha_limite_obligaciones'], (hoy + timedelta(days=100)).isoformat())
+        self.assertEqual(Formalizacion.objects.count(), 1)
+        # El beneficiario ya no puede cambiar la cuenta con la que se formalizó
+        self.solicitud.refresh_from_db()
+        token = self.solicitud.usuario.auth_token.key
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token}')
+        r = self.guardar_banco(clabe='032180000118359719')
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(CuentaBancaria.objects.get().clabe, self.CLABE)
 
     def test_beneficiario_no_crea_dos_cuentas_ni_con_otro_correo(self):
         self.llevar_a_beneficiario()

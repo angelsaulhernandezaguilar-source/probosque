@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ESTADOS, ESTADO_CORTO, ETIQUETA_ESTADO, TONO_ESTADO, nombrePrograma } from "../datos/catalogos";
 import { campoVisible, camposDeConvocatoria, etiquetaCompleta, formatearRespuesta } from "../datos/camposFormulario";
 import ZonaArchivo from "../componentes/ZonaArchivo";
+import DatosBancarios from "../componentes/DatosBancarios";
 import { useAlmacen } from "../estado/Almacen";
 import { useSesion } from "../estado/Sesion";
 import EnlaceUbicacion from "../componentes/EnlaceUbicacion";
@@ -104,6 +105,114 @@ function Subsanacion({ solicitud, campos, onReenviar }) {
   );
 }
 
+// Detalle de una solicitud: acuse, ruta del trámite, subsanación, mapa, datos e historial.
+// Lo usan "Mis solicitudes" (beneficiario con cuenta) y la consulta con folio + correo (sin cuenta).
+//   onReenviar(id, archivos) → la pantalla que lo usa decide con qué correo se reenvía
+export function DetalleSolicitud({ solicitud, onReenviar }) {
+  const { convocatorias } = useAlmacen();
+  const convocatoria = convocatorias.find((c) => c.id === solicitud.convocatoriaId);
+  const respuestas = solicitud.respuestas ?? solicitud;
+  const campos = camposDeConvocatoria(convocatoria);
+  const nombreSolicitante = [respuestas.nombres, respuestas.apellidos, respuestas.segundoApellido]
+    .filter(Boolean)
+    .join(" ");
+  const campoInicial = campos.find(
+    (campo) => campo.tipo !== "file" && campo.tipo !== "checkbox" && respuestas[campo.id]
+  );
+  const apoyo = apoyoDe(solicitud);
+
+  return (
+    <article className="app-panel">
+      <p className="estatus-folio">{solicitud.folio}</p>
+      <header className="estatus-encabezado">
+        <h2>
+          {nombreSolicitante ||
+            (campoInicial
+              ? `${campoInicial.etiqueta}: ${formatearRespuesta(campoInicial, respuestas[campoInicial.id])}`
+              : solicitud.folio)}
+        </h2>
+        <span className={`app-etiqueta ${TONO_ESTADO[solicitud.estado] ?? ""}`}>
+          {ETIQUETA_ESTADO[solicitud.estado]}
+        </span>
+      </header>
+
+      {/* Acuse con folio: comprobante de recepción y fecha en que se liberan los dictámenes */}
+      <div className="estatus-acuse">
+        <p>
+          {[ESTADOS.RECIBIDA, ESTADOS.SUBSANACION, ESTADOS.EN_DICTAMEN].includes(solicitud.estado)
+            ? <>Los dictámenes se liberan a más tardar el <strong>{fechaLarga(solicitud.fechaLimiteDictamen)}</strong> (45 días hábiles).</>
+            : "Tu solicitud ya fue dictaminada."}
+        </p>
+        <Link className="app-boton" to={`/acuse/${solicitud.folio}`}>Ver acuse (PDF)</Link>
+      </div>
+
+      <ol className="ruta">
+        {PASOS.map(([nombre, detalle], i) => {
+          const tipo = RUTA[solicitud.estado][i];
+          return (
+            <li
+              key={nombre}
+              className={tipo ? `ruta--${tipo}` : undefined}
+              aria-current={tipo === "actual" || tipo === "alerta" ? "step" : undefined}
+            >
+              <strong>{nombre}</strong>
+              {detalle}
+            </li>
+          );
+        })}
+      </ol>
+
+      {solicitud.estado === ESTADOS.SUBSANACION && (
+        <Subsanacion
+          solicitud={solicitud}
+          campos={campos.filter((campo) => campo.tipo === "file" && campoVisible(campo, respuestas))}
+          onReenviar={onReenviar}
+        />
+      )}
+
+      <h3 className="app-subtitulo">Polígono del predio</h3>
+      <MapaPredio poligono={solicitud.poligono} />
+
+      <h3 className="app-subtitulo">Datos de la solicitud</h3>
+      <dl className="app-datos">
+        <dt>Programa</dt>
+        <dd>{convocatoria ? nombrePrograma(convocatoria.programa) : "No disponible"}</dd>
+        <dt>Ubicación del predio (centro)</dt>
+        <dd><EnlaceUbicacion ubicacion={solicitud.ubicacion} /></dd>
+        {campos.map((campo) => {
+          const valor = formatearRespuesta(campo, respuestas[campo.id]);
+          return valor ? (
+            <div key={campo.id} style={{ display: "contents" }}>
+              <dt>{etiquetaCompleta(campo)}</dt>
+              <dd>{valor}</dd>
+            </div>
+          ) : null;
+        })}
+        {apoyo && (
+          <>
+            <dt>Apoyo estimado</dt>
+            <dd>
+              {apoyo.total > 0
+                ? `${pesos(apoyo.total)}: ${pesos(apoyo.primera)} en la primera ministración y ${pesos(apoyo.segunda)} en la segunda`
+                : "Sin recurso económico: se entrega planta"}
+            </dd>
+          </>
+        )}
+      </dl>
+
+      <h3 className="app-subtitulo">Historial</h3>
+      <ol className="app-historial">
+        {solicitud.historial.map((h, i) => (
+          <li key={i}>
+            <time dateTime={h.fecha}>{fechaLarga(h.fecha)}</time>
+            <span>{h.nota}</span>
+          </li>
+        ))}
+      </ol>
+    </article>
+  );
+}
+
 // Mis solicitudes (necesidad #17): la persona solicitante ve solo las solicitudes
 // registradas con el correo de su cuenta y abre la que quiera consultar.
 export default function Estatus() {
@@ -115,18 +224,6 @@ export default function Estatus() {
   const folio = (parametros.get("folio") ?? "").toUpperCase();
   // Con una sola solicitud se abre directo; con varias, la que diga la dirección (?folio=)
   const solicitud = mias.find((s) => s.folio === folio) ?? (mias.length === 1 ? mias[0] : undefined);
-  const convocatoria = solicitud && convocatorias.find((c) => c.id === solicitud.convocatoriaId);
-  const respuestas = solicitud && (solicitud.respuestas ?? solicitud);
-  const campos = camposDeConvocatoria(convocatoria);
-  const nombreSolicitante = respuestas && [
-    respuestas.nombres,
-    respuestas.apellidos,
-    respuestas.segundoApellido,
-  ].filter(Boolean).join(" ");
-  const campoInicial = respuestas && campos.find(
-    (campo) => campo.tipo !== "file" && campo.tipo !== "checkbox" && respuestas[campo.id]
-  );
-  const apoyo = solicitud && apoyoDe(solicitud);
   const programaDe = (s) => {
     const c = convocatorias.find((item) => item.id === s.convocatoriaId);
     return c ? nombrePrograma(c.programa) : "";
@@ -176,95 +273,17 @@ export default function Estatus() {
         </ul>
       )}
 
+      {/* HU-2.9-01: ya aprobada, el siguiente paso es capturar la cuenta donde se deposita el apoyo.
+          Solo para la solicitud ligada a esta cuenta de beneficiario (sesiones viejas no traen folio). */}
+      {solicitud?.estado === ESTADOS.BENEFICIARIO && (!usuario.folio || usuario.folio === solicitud.folio) && (
+        <DatosBancarios />
+      )}
+
       {solicitud && (
-        <article className="app-panel">
-          <p className="estatus-folio">{solicitud.folio}</p>
-          <header className="estatus-encabezado">
-            <h2>
-              {nombreSolicitante ||
-                (campoInicial
-                  ? `${campoInicial.etiqueta}: ${formatearRespuesta(campoInicial, respuestas[campoInicial.id])}`
-                  : solicitud.folio)}
-            </h2>
-            <span className={`app-etiqueta ${TONO_ESTADO[solicitud.estado] ?? ""}`}>
-              {ETIQUETA_ESTADO[solicitud.estado]}
-            </span>
-          </header>
-
-          {/* Acuse con folio: comprobante de recepción y fecha en que se liberan los dictámenes */}
-          <div className="estatus-acuse">
-            <p>
-              {[ESTADOS.RECIBIDA, ESTADOS.SUBSANACION, ESTADOS.EN_DICTAMEN].includes(solicitud.estado)
-                ? <>Los dictámenes se liberan a más tardar el <strong>{fechaLarga(solicitud.fechaLimiteDictamen)}</strong> (45 días hábiles).</>
-                : "Tu solicitud ya fue dictaminada."}
-            </p>
-            <Link className="app-boton" to={`/acuse/${solicitud.folio}`}>Ver acuse (PDF)</Link>
-          </div>
-
-          <ol className="ruta">
-            {PASOS.map(([nombre, detalle], i) => {
-              const tipo = RUTA[solicitud.estado][i];
-              return (
-                <li
-                  key={nombre}
-                  className={tipo ? `ruta--${tipo}` : undefined}
-                  aria-current={tipo === "actual" || tipo === "alerta" ? "step" : undefined}
-                >
-                  <strong>{nombre}</strong>
-                  {detalle}
-                </li>
-              );
-            })}
-          </ol>
-
-          {solicitud.estado === ESTADOS.SUBSANACION && (
-            <Subsanacion
-              solicitud={solicitud}
-              campos={campos.filter((campo) => campo.tipo === "file" && campoVisible(campo, respuestas))}
-              onReenviar={reenviarDocumentacion}
-            />
-          )}
-
-          <h3 className="app-subtitulo">Polígono del predio</h3>
-          <MapaPredio poligono={solicitud.poligono} />
-
-          <h3 className="app-subtitulo">Datos de la solicitud</h3>
-          <dl className="app-datos">
-            <dt>Programa</dt>
-            <dd>{convocatoria ? nombrePrograma(convocatoria.programa) : "No disponible"}</dd>
-            <dt>Ubicación del predio (centro)</dt>
-            <dd><EnlaceUbicacion ubicacion={solicitud.ubicacion} /></dd>
-            {campos.map((campo) => {
-              const valor = formatearRespuesta(campo, respuestas[campo.id]);
-              return valor ? (
-                <div key={campo.id} style={{ display: "contents" }}>
-                  <dt>{etiquetaCompleta(campo)}</dt>
-                  <dd>{valor}</dd>
-                </div>
-              ) : null;
-            })}
-            {apoyo && (
-              <>
-                <dt>Apoyo estimado</dt>
-                <dd>
-                  {apoyo.total > 0
-                    ? `${pesos(apoyo.total)}: ${pesos(apoyo.primera)} en la primera ministración y ${pesos(apoyo.segunda)} en la segunda`
-                    : "Sin recurso económico: se entrega planta"}
-                </dd>
-              </>
-            )}
-          </dl>
-
-          <h3 className="app-subtitulo">Historial</h3>
-          <ol className="app-historial">
-            {solicitud.historial.map((h, i) => (
-              <li key={i}>
-                <time dateTime={h.fecha}>{fechaLarga(h.fecha)}</time>
-                <span>{h.nota}</span>
-              </li>
-            ))}
-          </ol>
-        </article>
+        <DetalleSolicitud
+          solicitud={solicitud}
+          onReenviar={(id, archivos) => reenviarDocumentacion(id, archivos, usuario.correo)}
+        />
       )}
     </div>
   );

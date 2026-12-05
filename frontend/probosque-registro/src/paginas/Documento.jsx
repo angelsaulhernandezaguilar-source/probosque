@@ -20,9 +20,10 @@ export default function Documento({ tipo }) {
   const [descargando, setDescargando] = useState(false);
 
   const solicitud = solicitudes.find((s) => s.folio === folio?.toUpperCase());
-  // Una persona solicitante solo puede ver los documentos de sus propias solicitudes
+  // Una persona solicitante solo puede ver los documentos de sus propias solicitudes.
+  // Sin sesión (recién registrada o desde la consulta con folio) se muestra el acuse del folio.
   const ajena =
-    solicitud && usuario.rol === ROLES.SOLICITANTE && solicitud.correo?.toLowerCase() !== usuario.correo.toLowerCase();
+    solicitud && usuario?.rol === ROLES.SOLICITANTE && solicitud.correo?.toLowerCase() !== usuario.correo.toLowerCase();
   const solicitudId = solicitud && !ajena ? solicitud.id : null;
 
   useEffect(() => {
@@ -38,7 +39,7 @@ export default function Documento({ tipo }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tipo, solicitudId]);
 
-  const regreso = usuario.rol === ROLES.SOLICITANTE ? `/estatus?folio=${folio}` : tipo === "dictamen" ? "/dictamenes" : "/recepcion";
+  const regreso = !usuario || usuario.rol === ROLES.SOLICITANTE ? `/estatus?folio=${folio}` : tipo === "dictamen" ? "/dictamenes" : "/recepcion";
 
   if (cargando) return <p className="app-aviso app-aviso--suelto" role="status">Cargando documento...</p>;
   if (!solicitud || ajena) {

@@ -92,15 +92,15 @@ describe("municipios y delegaciones", () => {
 describe("pantallas por rol", () => {
   const rutas = (usuario) => seccionesDe(usuario).map((s) => s.a);
 
-  it("sin sesión solo se ven las convocatorias", () => {
-    expect(rutas(null)).toEqual(["/"]);
+  it("sin sesión se ven las convocatorias y la consulta con folio", () => {
+    expect(rutas(null)).toEqual(["/", "/estatus"]); // consulta con folio + correo
   });
 
   it("cada rol ve únicamente sus pantallas de trabajo", () => {
     expect(rutas({ rol: ROLES.SOLICITANTE })).toEqual(["/", "/estatus"]);
     expect(rutas({ rol: ROLES.DELEGACION })).toEqual(["/", "/recepcion"]);
     expect(rutas({ rol: ROLES.JURIDICO })).toEqual(["/", "/dictamenes", "/resultados", "/contratos"]);
-    expect(rutas({ rol: ROLES.COMITE })).toEqual(["/", "/listados", "/resultados", "/adhesion", "/beneficiarios"]);
+    expect(rutas({ rol: ROLES.COMITE })).toEqual(["/", "/listados", "/resultados", "/adhesion", "/formalizacion", "/beneficiarios"]);
     expect(rutas({ rol: ROLES.DIRECCION })).toEqual(["/", "/publicar", "/beneficiarios"]);
   });
 

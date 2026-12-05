@@ -75,6 +75,10 @@ export default function Ingreso() {
         <p className="ingreso-cambio">
           ¿El Comité aprobó tu solicitud? <Link className="app-enlace" to="/registrar-beneficiario">Crea tu cuenta de beneficiario</Link>
         </p>
+        <p className="ingreso-cambio">
+          ¿Aún no te aprueban o te pidieron corregir documentos?{" "}
+          <Link className="app-enlace" to="/estatus">Consulta tu solicitud con tu folio</Link>
+        </p>
       </section>
 
       <aside className="ingreso-demo" aria-labelledby="ingreso-demo-titulo">
