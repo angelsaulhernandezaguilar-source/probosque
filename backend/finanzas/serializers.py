@@ -1,0 +1,93 @@
+from rest_framework import serializers
+
+from .models import Ministracion, Reintegro, SoporteMinistracion
+
+
+def url_absoluta(contexto, archivo):
+    """URL completa del archivo (http://localhost:8000/media/...) o None si no hay archivo."""
+    if not archivo:
+        return None
+    request = contexto.get('request')
+    return request.build_absolute_uri(archivo.url) if request else archivo.url
+
+
+class SoporteMinistracionSerializer(serializers.ModelSerializer):
+    tipo_texto = serializers.CharField(source='get_tipo_display', read_only=True)
+
+    class Meta:
+        model = SoporteMinistracion
+        fields = ['id', 'tipo', 'tipo_texto', 'archivo', 'cargado_el']
+
+
+class MinistracionSerializer(serializers.ModelSerializer):
+    """HU-4.1-01 a 4.1-04: una ministración con sus soportes y lo que falta para turnarla a Finanzas."""
+    folio = serializers.CharField(source='solicitud.folio', read_only=True)
+    folio_proyecto = serializers.CharField(source='solicitud.folio_proyecto', read_only=True)
+    estado_texto = serializers.CharField(source='get_estado_display', read_only=True)
+    forma_pago_texto = serializers.CharField(source='get_forma_pago_display', read_only=True)
+    soportes = SoporteMinistracionSerializer(many=True, read_only=True)
+    pendientes = serializers.SerializerMethodField()  # motivos que impiden turnarla (vacío = lista)
+
+    class Meta:
+        model = Ministracion
+        fields = [
+            'id', 'solicitud', 'folio', 'folio_proyecto', 'numero', 'de_total', 'esquema', 'monto', 'estado',
+            'estado_texto', 'asignada_el', 'turnada_el', 'forma_pago', 'forma_pago_texto', 'importe', 'referencia',
+            'pagada_el', 'comprobante', 'notificada_el', 'soportes', 'pendientes',
+        ]
+
+    def get_pendientes(self, ministracion):
+        return ministracion.revisar_turno() if ministracion.estado == Ministracion.Estado.PROGRAMADA else []
+
+
+class AsignarEsquemaSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/ministraciones/asignar/"""
+    solicitud = serializers.IntegerField()
+    esquema = serializers.CharField(help_text='Clave del esquema, de /api/ministraciones/esquemas/?solicitud=<id>.')
+
+
+class SubirSoporteSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/ministraciones/<id>/soportes/ (multipart)"""
+    tipo = serializers.ChoiceField(choices=SoporteMinistracion.Tipo.choices)
+    archivo = serializers.FileField(help_text='PDF, JPG o PNG.')
+
+
+class RegistrarPagoSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/ministraciones/<id>/pagar/ (multipart)"""
+    forma_pago = serializers.ChoiceField(choices=Ministracion.FormaPago.choices)
+    importe = serializers.DecimalField(max_digits=12, decimal_places=2)
+    referencia = serializers.CharField(help_text='Número de cheque o clave de rastreo de la transferencia.')
+    pagada_el = serializers.DateField()
+    comprobante = serializers.FileField(help_text='Copia del cheque o comprobante del depósito (PDF).')
+
+
+class ReintegroSerializer(serializers.ModelSerializer):
+    """HU-4.2-01 y HU-4.2-02: el requerimiento de reintegro con sus soportes (URLs)."""
+    folio = serializers.CharField(source='solicitud.folio', read_only=True)
+    folio_proyecto = serializers.CharField(source='solicitud.folio_proyecto', read_only=True)
+    causa_texto = serializers.CharField(source='get_causa_display', read_only=True)
+    soportes = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Reintegro
+        fields = [
+            'id', 'solicitud', 'folio', 'folio_proyecto', 'causa', 'causa_texto', 'motivo', 'importe',
+            'banco', 'clabe', 'titular', 'notificado_el', 'bloqueo', 'determinacion', 'soportes',
+        ]
+
+    def get_soportes(self, reintegro):
+        return [url_absoluta(self.context, s.archivo) for s in reintegro.soportes.all()]
+
+
+class RegistrarReintegroSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/reintegros/ (multipart). "soportes" se repite una vez por archivo."""
+    solicitud = serializers.IntegerField()
+    causa = serializers.ChoiceField(choices=Reintegro.Causa.choices)
+    motivo = serializers.CharField()
+    importe = serializers.DecimalField(max_digits=12, decimal_places=2)
+    banco = serializers.CharField()
+    clabe = serializers.CharField()
+    titular = serializers.CharField()
+    bloqueo = serializers.BooleanField(default=False)
+    determinacion = serializers.FileField(required=False, help_text='Determinación autorizada del bloqueo (PDF).')
+    soportes = serializers.ListField(child=serializers.FileField(), required=False, help_text='Acuerdo del Comité, actas, etc. (al menos uno).')

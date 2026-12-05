@@ -12,6 +12,8 @@ export const ROLES = {
   JURIDICO: "juridico",
   COMITE: "comite",
   VIVERO: "vivero", // HU-3.3-01 responsable de entrega de planta
+  SERVICIOS: "servicios", // HU-4.1-02 Departamento de Servicios Ambientales
+  FINANZAS: "finanzas", // HU-4.1-03 Dirección de Administración, Finanzas y de Gestión Documental
 };
 
 export const NOMBRE_ROL = {
@@ -22,6 +24,8 @@ export const NOMBRE_ROL = {
   [ROLES.JURIDICO]: "Unidad Jurídica",
   [ROLES.COMITE]: "Instancia Ejecutora / Comité",
   [ROLES.VIVERO]: "Responsable de entrega de planta",
+  [ROLES.SERVICIOS]: "Departamento de Servicios Ambientales",
+  [ROLES.FINANZAS]: "Dirección de Administración y Finanzas",
 };
 
 // Pantalla a la que llega cada rol al iniciar sesión
@@ -33,6 +37,8 @@ export const INICIO_DE_ROL = {
   [ROLES.JURIDICO]: "/dictamenes",
   [ROLES.COMITE]: "/listados",
   [ROLES.VIVERO]: "/planta",
+  [ROLES.SERVICIOS]: "/solicitudes-cheque",
+  [ROLES.FINANZAS]: "/pagos",
 };
 
 // Secciones de la barra. "roles" vacío = la ve todo el mundo, con o sin sesión.
@@ -52,6 +58,12 @@ export const SECCIONES = [
   { a: "/formalizacion", texto: "Formalización", roles: [ROLES.COMITE] }, // HU-2.8-01 firma y fechas
   { a: "/beneficiarios", texto: "Beneficiarios", roles: [ROLES.COMITE, ROLES.DIRECCION] }, // HU-2.5-01 padrón
   { a: "/planta", texto: "Entrega de planta", roles: [ROLES.VIVERO] }, // HU-3.3-01 vale de salida
+  // Módulo 4 · Finanzas
+  { a: "/ministraciones", texto: "Ministraciones", roles: [ROLES.COMITE] }, // HU-4.1-01 esquema de pago
+  { a: "/solicitudes-cheque", texto: "Solicitudes de cheque", roles: [ROLES.SERVICIOS] }, // HU-4.1-02 soportes
+  { a: "/pagos", texto: "Pagos", roles: [ROLES.FINANZAS] }, // HU-4.1-03 cheque o depósito
+  { a: "/pagos-disponibles", texto: "Pagos disponibles", roles: [ROLES.DELEGACION] }, // HU-4.1-04 aviso
+  { a: "/reintegros", texto: "Reintegros", roles: [ROLES.JURIDICO] }, // HU-4.2-01
 ];
 
 export const seccionesDe = (usuario) =>
@@ -81,6 +93,8 @@ export const CUENTAS_DEMO = [
   { correo: "juridico@probosque.test", nombre: "Unidad Jurídica", rol: ROLES.JURIDICO },
   { correo: "comite@probosque.test", nombre: "Comité de Admisión", rol: ROLES.COMITE },
   { correo: "vivero@probosque.test", nombre: "Viveros de PROBOSQUE", rol: ROLES.VIVERO },
+  { correo: "servicios@probosque.test", nombre: "Departamento de Servicios Ambientales", rol: ROLES.SERVICIOS },
+  { correo: "finanzas@probosque.test", nombre: "Dirección de Administración y Finanzas", rol: ROLES.FINANZAS },
 ];
 
 // "Delegación Regional Forestal · Toluca"

@@ -5,6 +5,7 @@ import { campoVisible, camposDeConvocatoria, etiquetaCompleta, formatearRespuest
 import ZonaArchivo from "../componentes/ZonaArchivo";
 import DatosBancarios from "../componentes/DatosBancarios";
 import ReportesCumplimiento from "../componentes/ReportesCumplimiento";
+import RequerimientoReintegro from "../componentes/RequerimientoReintegro";
 import { estaFormalizada } from "../utilidades/seguimiento";
 import { useAlmacen } from "../estado/Almacen";
 import { useSesion } from "../estado/Sesion";
@@ -282,6 +283,8 @@ export default function Estatus() {
           <DatosBancarios />
           {/* HU-3.1-01: con el contrato formalizado empieza la entrega de reportes de cumplimiento */}
           {estaFormalizada(solicitud) && <ReportesCumplimiento solicitudId={solicitud.id} />}
+          {/* HU-4.2-02: si la Unidad Jurídica le requirió un reintegro, aquí ve el importe y la cuenta de PROBOSQUE */}
+          {estaFormalizada(solicitud) && <RequerimientoReintegro />}
         </>
       )}
 

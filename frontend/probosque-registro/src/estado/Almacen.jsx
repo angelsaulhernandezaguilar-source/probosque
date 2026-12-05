@@ -146,6 +146,53 @@ const valeDesdeApi = (v) => ({
   entregadoEl: v.entregado_el,
 });
 
+// ---------- Módulo 4 · Finanzas ----------
+
+// HU-4.1-01 a 4.1-04 · Una ministración con sus soportes y lo que le falta para turnarse a Finanzas
+const ministracionDesdeApi = (m) => ({
+  id: m.id,
+  solicitud: m.solicitud,
+  folio: m.folio,
+  folioProyecto: m.folio_proyecto,
+  numero: m.numero,
+  deTotal: m.de_total,
+  esquema: m.esquema,
+  monto: Number(m.monto),
+  estado: m.estado, // PROGRAMADA, EN_TRAMITE o PAGADA
+  asignadaEl: m.asignada_el,
+  turnadaEl: m.turnada_el,
+  formaPago: m.forma_pago,
+  formaPagoTexto: m.forma_pago_texto,
+  importe: m.importe === null ? null : Number(m.importe),
+  referencia: m.referencia,
+  pagadaEl: m.pagada_el,
+  comprobanteUrl: m.comprobante,
+  comprobanteNombre: nombreDeArchivo(m.comprobante),
+  notificadaEl: m.notificada_el,
+  soportes: m.soportes.map((s) => ({ id: s.id, tipo: s.tipo, tipoTexto: s.tipo_texto, url: s.archivo, nombre: nombreDeArchivo(s.archivo) })),
+  pendientes: m.pendientes, // motivos que impiden turnarla (vacío = lista)
+});
+
+// HU-4.2-01 y 4.2-02 · Requerimiento de reintegro
+const reintegroDesdeApi = (r) => ({
+  id: r.id,
+  solicitud: r.solicitud,
+  folio: r.folio,
+  folioProyecto: r.folio_proyecto,
+  causa: r.causa,
+  causaTexto: r.causa_texto,
+  motivo: r.motivo,
+  importe: Number(r.importe),
+  banco: r.banco,
+  clabe: r.clabe,
+  titular: r.titular,
+  notificadoEl: r.notificado_el,
+  bloqueo: r.bloqueo,
+  determinacionUrl: r.determinacion,
+  determinacionNombre: nombreDeArchivo(r.determinacion),
+  soportes: r.soportes.map((url) => ({ url, nombre: nombreDeArchivo(url) })),
+});
+
 // HU-2.5-01 · Listado de una convocatoria. Mismo formato que tenía cuando vivía en localStorage:
 // { techo, montos: { [idSolicitud]: monto }, aprobadoEl, comprometido, disponible, filas }
 const LISTADO_VACIO = { techo: "", montos: {} };
@@ -476,6 +523,80 @@ export function ProveedorAlmacen({ children }) {
       const entregado = valeDesdeApi(await pedir(`/vales-planta/${vale.id}/entregar/`, { metodo: "POST", datos }));
       actualizar(await pedir(`/solicitudes/${vale.solicitud}/`));
       return entregado;
+    },
+
+    // ---------- Módulo 4 · Finanzas ----------
+
+    // Todas las ministraciones (filtro opcional: "?estado=PAGADA", "?solicitud=7")
+    async leerMinistraciones(filtro = "") {
+      return (await pedir(`/ministraciones/${filtro}`)).map(ministracionDesdeApi);
+    },
+    // Comité · HU-4.1-01: esquemas que permiten las RO → [{ clave, nombre, montos: [número] }]
+    async esquemasDe(solicitudId) {
+      const esquemas = await pedir(`/ministraciones/esquemas/?solicitud=${solicitudId}`);
+      return esquemas.map((e) => ({ ...e, montos: e.montos.map(Number) }));
+    },
+    async asignarEsquema(solicitudId, esquema) {
+      const creadas = await pedir("/ministraciones/asignar/", { metodo: "POST", datos: { solicitud: solicitudId, esquema } });
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`));
+      return creadas.map(ministracionDesdeApi);
+    },
+    // Servicios Ambientales · HU-4.1-02: { tipo, archivo: File }
+    async subirSoporteMinistracion(ministracion, { tipo, archivo }) {
+      const datos = new FormData();
+      datos.append("tipo", tipo);
+      datos.append("archivo", archivo);
+      return ministracionDesdeApi(await pedir(`/ministraciones/${ministracion.id}/soportes/`, { metodo: "POST", datos }));
+    },
+    async turnarMinistracion(ministracion) {
+      const turnada = ministracionDesdeApi(await pedir(`/ministraciones/${ministracion.id}/turnar/`, { metodo: "POST" }));
+      actualizar(await pedir(`/solicitudes/${ministracion.solicitud}/`));
+      return turnada;
+    },
+    // Finanzas · HU-4.1-03: { formaPago, importe, referencia, pagadaEl, comprobante: File }
+    async registrarPago(ministracion, { formaPago, importe, referencia, pagadaEl, comprobante }) {
+      const datos = new FormData();
+      datos.append("forma_pago", formaPago);
+      datos.append("importe", importe);
+      datos.append("referencia", referencia.trim());
+      datos.append("pagada_el", pagadaEl);
+      datos.append("comprobante", comprobante);
+      const pagada = ministracionDesdeApi(await pedir(`/ministraciones/${ministracion.id}/pagar/`, { metodo: "POST", datos }));
+      actualizar(await pedir(`/solicitudes/${ministracion.solicitud}/`));
+      return pagada;
+    },
+    // Ventanilla · HU-4.1-04: Django manda el correo a la persona beneficiaria
+    async notificarPago(ministracion) {
+      const notificada = ministracionDesdeApi(await pedir(`/ministraciones/${ministracion.id}/notificar/`, { metodo: "POST" }));
+      actualizar(await pedir(`/solicitudes/${ministracion.solicitud}/`));
+      return notificada;
+    },
+
+    // Unidad Jurídica · HU-4.2-01
+    async leerReintegros() {
+      return (await pedir("/reintegros/")).map(reintegroDesdeApi);
+    },
+    // { causa, motivo, importe, banco, clabe, titular, bloqueo, determinacion: File | null, soportes: [File] }
+    // Regresa el reintegro con correoEnviado (false si el correo no salió; el reintegro sí quedó guardado)
+    async registrarReintegro(solicitudId, { causa, motivo, importe, banco, clabe, titular, bloqueo, determinacion, soportes }) {
+      const datos = new FormData();
+      datos.append("solicitud", solicitudId);
+      datos.append("causa", causa);
+      datos.append("motivo", motivo.trim());
+      datos.append("importe", importe);
+      datos.append("banco", banco.trim());
+      datos.append("clabe", clabe.trim());
+      datos.append("titular", titular.trim());
+      datos.append("bloqueo", bloqueo ? "true" : "false");
+      if (determinacion) datos.append("determinacion", determinacion);
+      for (const soporte of soportes) datos.append("soportes", soporte); // mismo nombre = varios archivos
+      const respuesta = await pedir("/reintegros/", { metodo: "POST", datos });
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`));
+      return { ...reintegroDesdeApi(respuesta), correoEnviado: respuesta.correo_enviado };
+    },
+    // Beneficiario · HU-4.2-02: sus requerimientos de reintegro (con el token de su cuenta)
+    async leerMisReintegros() {
+      return (await pedir("/reintegros/mios/", { conToken: true })).map(reintegroDesdeApi);
     },
 
     // Delegación Regional · HU-2.1-01

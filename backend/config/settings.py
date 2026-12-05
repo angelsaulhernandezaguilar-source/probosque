@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     'registro',  # Módulo 1: convocatoria y registro
     'aprobacion',  # Módulo 2: aprobación (cotejo y dictámenes)
     'seguimiento',  # Módulo 3: seguimiento (reportes, inspecciones y planta)
+    'finanzas',  # Módulo 4: finanzas (ministraciones, pagos y reintegros)
 ]
 
 #Los middleware son capas por las que pasa cada peticion, El CORS debe ir primero para que actue antes que los demas

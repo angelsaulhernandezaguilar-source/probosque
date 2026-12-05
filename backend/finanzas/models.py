@@ -1,0 +1,328 @@
+# Módulo 4 · Finanzas (servicios 4.1 y 4.2)
+#   HU-4.1-01 Gestión de ministraciones        → Ministracion (el Comité asigna el esquema de pago)
+#   HU-4.1-02 Soportes de la solicitud de cheque → SoporteMinistracion + turnar a Finanzas
+#   HU-4.1-03 Emisión de cheques o depósitos    → campos de pago de Ministracion (Finanzas)
+#   HU-4.1-04 Notificación de pago disponible   → Ministracion.notificada_el (Ventanilla)
+#   HU-4.2-01 Gestión y notificación de reintegros → Reintegro + SoporteReintegro (Unidad Jurídica)
+#   HU-4.2-02 Consulta del requerimiento de reintegro → /api/reintegros/mios/ (persona beneficiaria)
+# Todo cuelga de Solicitud, igual que los módulos 2 y 3. Las reglas viven en los modelos.
+from decimal import ROUND_HALF_UP, Decimal
+
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.db.models import Q, Sum
+from django.utils import timezone
+
+from aprobacion.models import CuentaBancaria, superficie_solicitada
+from registro.apoyos import PROGRAMA_MFS
+from registro.models import Solicitud
+from registro.validadores import clabe_valida
+from seguimiento.models import Inspeccion, Reporte, es_pdf, formalizacion_de
+
+FORMATOS_SOPORTE = ('.pdf', '.jpg', '.jpeg', '.png')
+PROGRAMA_PEG = 'guardabosques'
+PROGRAMA_CC = 'capturando-carbono'
+CENTAVO = Decimal('0.01')
+
+
+# ---------- HU-4.1-01 · Esquemas de ministraciones que permiten las RO ----------
+
+def _repartir(total, porcentajes):
+    """Divide el monto según los porcentajes. La última ministración se lleva los centavos que sobren
+    del redondeo, para que la suma sea exactamente el total."""
+    montos = [(total * Decimal(p) / 100).quantize(CENTAVO, ROUND_HALF_UP) for p in porcentajes[:-1]]
+    return [*montos, total - sum(montos, Decimal(0))]
+
+
+def esquemas_de(solicitud):
+    """Esquemas de pago que permiten las Reglas de Operación del programa de la solicitud:
+    [{'clave', 'nombre', 'montos': [Decimal, ...]}]. El Comité elige uno (HU-4.1-01).
+      Guardabosques: hasta 4 ministraciones según la disponibilidad presupuestal (RO PEG 7.1.1 y 7.2.1).
+      Manejo Forestal: 2 ministraciones; la primera es 70% (ETF) o 50% (FSC) por concepto (RO MFS 7.2).
+      Capturando Carbono: pago único si son 5 ha o menos; si no, 70% y 30% (RO CC 7.2).
+      Plantaciones, Restauración y PSAH: 70% y 30% (RO PS 7.2, RHF 7.2 y PSAH 7.2)."""
+    total = solicitud.monto_aprobado
+    if total is None:
+        return []
+    clave = solicitud.convocatoria.programa.clave
+    if clave == PROGRAMA_PEG:
+        nombres = {1: 'Una sola ministración', 2: 'Dos ministraciones', 3: 'Tres ministraciones', 4: 'Cuatro ministraciones'}
+        return [
+            {'clave': f'PEG-{n}', 'nombre': f'{nombres[n]} iguales', 'montos': _repartir(total, [Decimal(100) / n] * n)}
+            for n in (4, 3, 2, 1)
+        ]
+    if clave == PROGRAMA_MFS and solicitud.apoyo:
+        primera = Decimal(str(solicitud.apoyo['primera'])).quantize(CENTAVO)
+        return [{'clave': 'MFS', 'nombre': 'Dos ministraciones según el concepto (RO MFS 7.2)', 'montos': [primera, total - primera]}]
+    if clave == PROGRAMA_CC:
+        contrato = getattr(solicitud, 'contrato', None)
+        hectareas = contrato.superficie if contrato else superficie_solicitada(solicitud)
+        if hectareas is not None and hectareas <= 5:
+            return [{'clave': 'UNICO', 'nombre': 'Pago único (5 ha o menos)', 'montos': [total]}]
+    return [{'clave': '70-30', 'nombre': 'Dos ministraciones (70% y 30%)', 'montos': _repartir(total, [70, 30])}]
+
+
+# ---------- HU-4.1-01 a HU-4.1-04 · Ministraciones ----------
+
+class Ministracion(models.Model):
+    """Una entrega del apoyo económico. El Comité las crea todas juntas al asignar el esquema (HU-4.1-01);
+    después cada una avanza sola:
+      PROGRAMADA  → Servicios Ambientales integra los soportes de la solicitud de cheque y la turna (HU-4.1-02)
+      EN_TRAMITE  → Finanzas emite el cheque o el depósito y registra la operación (HU-4.1-03)
+      PAGADA      → la Ventanilla avisa a la persona que su pago está disponible (HU-4.1-04, notificada_el)"""
+
+    class Estado(models.TextChoices):
+        PROGRAMADA = 'PROGRAMADA', 'Programada'
+        EN_TRAMITE = 'EN_TRAMITE', 'En trámite de pago'
+        PAGADA = 'PAGADA', 'Pagada'
+
+    class FormaPago(models.TextChoices):
+        TRANSFERENCIA = 'TRANSFERENCIA', 'Depósito por transferencia'
+        CHEQUE = 'CHEQUE', 'Cheque'
+
+    solicitud = models.ForeignKey(Solicitud, on_delete=models.PROTECT, related_name='ministraciones')
+    numero = models.PositiveSmallIntegerField()  # 1, 2, 3...
+    de_total = models.PositiveSmallIntegerField()  # cuántas ministraciones tiene el esquema
+    esquema = models.CharField(max_length=100)  # nombre del esquema que eligió el Comité
+    monto = models.DecimalField(max_digits=12, decimal_places=2)
+    estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.PROGRAMADA)
+    asignada_el = models.DateField(default=timezone.localdate)
+    # HU-4.1-02: Servicios Ambientales turnó la solicitud de cheque con sus soportes a Finanzas
+    turnada_el = models.DateField(null=True, blank=True)
+    # HU-4.1-03: la operación que registra Finanzas
+    forma_pago = models.CharField(max_length=15, choices=FormaPago.choices, blank=True)
+    importe = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    referencia = models.CharField(max_length=60, blank=True)  # número de cheque o clave de rastreo
+    pagada_el = models.DateField(null=True, blank=True)
+    comprobante = models.FileField(upload_to='pagos/%Y/', blank=True)  # copia del cheque o comprobante (PDF)
+    # HU-4.1-04: la Ventanilla avisó a la persona beneficiaria
+    notificada_el = models.DateField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['solicitud_id', 'numero']
+        constraints = [models.UniqueConstraint(fields=['solicitud', 'numero'], name='ministracion_unica_por_numero')]
+        verbose_name = 'ministración'
+        verbose_name_plural = 'ministraciones'
+
+    def __str__(self):
+        return f'Ministración {self.numero} de {self.de_total} · {self.solicitud}'
+
+    @property
+    def es_ultima(self):
+        return self.numero == self.de_total
+
+    # ---- HU-4.1-02 ----
+
+    def soportes_faltantes(self):
+        """Soportes requeridos que todavía no se adjuntan (nombres para mostrar)."""
+        tipos = set(self.soportes.values_list('tipo', flat=True))
+        return [SoporteMinistracion.Tipo(t).label for t in soportes_requeridos(self) if t not in tipos]
+
+    def revisar_turno(self):
+        """Reglas para turnar la solicitud de cheque a Finanzas. Devuelve la lista de motivos que lo impiden."""
+        solicitud = self.solicitud
+        motivos = []
+        if self.estado != self.Estado.PROGRAMADA:
+            return [f'La ministración ya está "{self.get_estado_display().lower()}".']
+        anterior = solicitud.ministraciones.filter(numero=self.numero - 1).first()
+        if anterior and anterior.estado != self.Estado.PAGADA:
+            motivos.append(f'Primero se paga la ministración {anterior.numero}.')
+        if formalizacion_de(solicitud) is None:
+            motivos.append('El contrato de adhesión todavía no está formalizado.')
+        faltan = self.soportes_faltantes()
+        if faltan:
+            motivos.append('Faltan soportes: ' + ', '.join(faltan) + '.')
+        clave = solicitud.convocatoria.programa.clave
+        if clave == PROGRAMA_PEG and not solicitud.reportes.filter(tipo=Reporte.Tipo.PERIODICO).exists():
+            # RO PEG 7.2.1: el apoyo se entrega "previa entrega de reportes mensuales"
+            motivos.append('La persona Guardabosque todavía no entrega reportes mensuales (RO PEG 7.2.1).')
+        if (self.es_ultima and self.numero > 1 and clave not in (PROGRAMA_PEG, PROGRAMA_MFS)
+                and not solicitud.inspecciones.filter(obligacion=Inspeccion.Obligacion.FINAL,
+                                                      resultado=Inspeccion.Resultado.CUMPLE).exists()):
+            # La segunda (30%) se paga al concluir las actividades, con el Informe Final de Actividades revisado
+            motivos.append('La última ministración necesita la evaluación final que cumple (HU-3.2-01, FO-PB-509-A).')
+        return motivos
+
+    # ---- HU-4.1-03 ----
+
+    def clean(self):
+        if self.estado != self.Estado.PAGADA:
+            return
+        errores = {}
+        if not self.forma_pago:
+            errores['forma_pago'] = 'Elige si se pagó con cheque o por transferencia.'
+        elif (self.forma_pago == self.FormaPago.TRANSFERENCIA
+              and not CuentaBancaria.objects.filter(solicitud_id=self.solicitud_id).exists()):
+            errores['forma_pago'] = 'La persona no tiene datos bancarios: no se puede depositar.'
+        if self.importe is None:
+            errores['importe'] = 'Captura el importe pagado.'
+        elif self.importe != self.monto:
+            errores['importe'] = f'El importe debe ser el de la ministración (${self.monto:,.2f}).'
+        if not (self.referencia or '').strip():
+            errores['referencia'] = 'Captura el número de cheque o la clave de rastreo del depósito.'
+        if not self.pagada_el:
+            errores['pagada_el'] = 'Captura la fecha del pago.'
+        elif self.pagada_el > timezone.localdate():
+            errores['pagada_el'] = 'La fecha del pago no puede ser posterior a hoy.'
+        elif self.turnada_el and self.pagada_el < self.turnada_el:
+            errores['pagada_el'] = f'La fecha del pago no puede ser anterior al turno de la solicitud ({self.turnada_el:%d/%m/%Y}).'
+        if not self.comprobante:
+            errores['comprobante'] = 'Adjunta la copia del cheque o el comprobante del depósito (PDF).'
+        elif not es_pdf(self.comprobante):
+            errores['comprobante'] = 'El comprobante debe ser un PDF.'
+        if errores:
+            raise ValidationError(errores)
+
+
+def asignar_esquema(solicitud, clave):
+    """HU-4.1-01: crea las ministraciones del esquema elegido. Si ya tenía uno y ninguna ministración ha
+    avanzado (sin soportes ni trámite), lo reemplaza. Regresa la lista de ministraciones creadas."""
+    if solicitud.estado != Solicitud.Estado.BENEFICIARIO or solicitud.monto_aprobado is None:
+        raise ValidationError('Las ministraciones se asignan a personas beneficiarias con monto aprobado por el Comité.')
+    if formalizacion_de(solicitud) is None:
+        raise ValidationError('Primero se formaliza el contrato de adhesión (HU-2.8-01): el pago empieza después de la firma.')
+    esquema = next((e for e in esquemas_de(solicitud) if e['clave'] == clave), None)
+    if esquema is None:
+        raise ValidationError({'esquema': 'Ese esquema no aplica a este programa.'})
+    actuales = solicitud.ministraciones.all()
+    if actuales.exclude(estado=Ministracion.Estado.PROGRAMADA).exists() or SoporteMinistracion.objects.filter(ministracion__solicitud=solicitud).exists():
+        raise ValidationError('Ya hay ministraciones con soportes o en trámite de pago: el esquema ya no se cambia.')
+    actuales.delete()
+    n = len(esquema['montos'])
+    return [
+        Ministracion.objects.create(solicitud=solicitud, numero=i, de_total=n, esquema=esquema['nombre'], monto=monto)
+        for i, monto in enumerate(esquema['montos'], start=1)
+    ]
+
+
+# ---------- HU-4.1-02 · Soportes de la solicitud de cheque ----------
+
+class SoporteMinistracion(models.Model):
+    """Documentación comprobatoria que integra el Departamento de Servicios Ambientales para tramitar el pago.
+    El contrato firmado y el estado de cuenta ya están en el expediente (HU-2.8-01 y HU-2.9-01): no se repiten.
+    Por definir: la lista oficial de soportes; por ahora se piden la solicitud de cheque y el recibo."""
+
+    class Tipo(models.TextChoices):
+        SOLICITUD_CHEQUE = 'SOLICITUD_CHEQUE', 'Solicitud de cheque o de transferencia'
+        RECIBO = 'RECIBO', 'Recibo firmado por la persona beneficiaria'
+        ENTREGABLE = 'ENTREGABLE', 'Entregable de la ministración'
+        OTRO = 'OTRO', 'Otro soporte'
+
+    ministracion = models.ForeignKey(Ministracion, on_delete=models.CASCADE, related_name='soportes')
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    archivo = models.FileField(upload_to='pagos/soportes/%Y/%m/')
+    cargado_el = models.DateField(default=timezone.localdate)
+
+    class Meta:
+        ordering = ['ministracion_id', 'id']
+        verbose_name = 'soporte de la solicitud de cheque'
+        verbose_name_plural = 'soportes de solicitudes de cheque'
+
+    def clean(self):
+        if self.ministracion_id and self.ministracion.estado != Ministracion.Estado.PROGRAMADA:
+            raise ValidationError('La solicitud de cheque ya se turnó a Finanzas: ya no se le agregan soportes.')
+        if self.archivo and not self.archivo.name.lower().endswith(FORMATOS_SOPORTE):
+            raise ValidationError({'archivo': 'Los soportes deben ser PDF, JPG o PNG.'})
+
+
+def soportes_requeridos(ministracion):
+    """Tipos de soporte que pide cada ministración. En MFS la segunda pide además su entregable:
+    la bitácora para autorizar el Programa de Manejo (ETF) o la solicitud de auditoría (FSC), RO MFS 7.2."""
+    tipos = [SoporteMinistracion.Tipo.SOLICITUD_CHEQUE, SoporteMinistracion.Tipo.RECIBO]
+    if ministracion.solicitud.convocatoria.programa.clave == PROGRAMA_MFS and ministracion.numero > 1:
+        tipos.append(SoporteMinistracion.Tipo.ENTREGABLE)
+    return tipos
+
+
+def total_pagado(solicitud):
+    return solicitud.ministraciones.filter(estado=Ministracion.Estado.PAGADA).aggregate(s=Sum('importe'))['s'] or Decimal(0)
+
+
+# ---------- HU-4.2-01 y HU-4.2-02 · Reintegros ----------
+
+class Reintegro(models.Model):
+    """Requerimiento de devolución del apoyo que registra y notifica la Unidad Jurídica (N16), previo acuerdo
+    del Comité (RO PEG 8.1.9.3). Lleva la cuenta bancaria de PROBOSQUE que da la Dirección de Administración y
+    Finanzas. Con una determinación autorizada se registra el bloqueo: la persona no puede volver a postularse
+    (RO, requisitos: no tener reintegros pendientes de convocatorias anteriores).
+    Por definir: registrar que la persona ya devolvió el dinero; por ahora el bloqueo se quita en el admin."""
+
+    class Causa(models.TextChoices):
+        INCUMPLIMIENTO = 'INCUMPLIMIENTO', 'Incumplimiento de las Reglas de Operación o del contrato'
+        INFORMACION_FALSA = 'INFORMACION_FALSA', 'Información falsa o conflicto en el predio'
+        PAGO_DE_MAS = 'PAGO_DE_MAS', 'Pago distinto al asignado (depositado de más)'
+        CAMBIO_USO_SUELO = 'CAMBIO_USO_SUELO', 'Cambio de uso de suelo no reportado'
+        DESISTIMIENTO = 'DESISTIMIENTO', 'Desistimiento después de recibir el apoyo'
+        OTRA = 'OTRA', 'Otra que determine la instancia normativa'
+
+    solicitud = models.ForeignKey(Solicitud, on_delete=models.PROTECT, related_name='reintegros')
+    causa = models.CharField(max_length=20, choices=Causa.choices)
+    motivo = models.TextField()  # explicación para la persona beneficiaria
+    importe = models.DecimalField(max_digits=12, decimal_places=2)
+    # Cuenta de PROBOSQUE donde se devuelve el dinero
+    banco = models.CharField(max_length=100)
+    clabe = models.CharField(max_length=18)
+    titular = models.CharField(max_length=200)
+    notificado_el = models.DateField(default=timezone.localdate, editable=False)
+    # Bloqueo para nuevas postulaciones: solo con una determinación autorizada (acuerdo o resolución en PDF)
+    bloqueo = models.BooleanField(default=False)
+    determinacion = models.FileField(upload_to='reintegros/determinaciones/%Y/', blank=True)
+
+    class Meta:
+        ordering = ['-notificado_el', '-id']
+        verbose_name = 'reintegro'
+        verbose_name_plural = 'reintegros'
+
+    def __str__(self):
+        return f'Reintegro de ${self.importe:,.2f} · {self.solicitud}'
+
+    def clean(self):
+        if not self.solicitud_id:
+            return
+        pagado = total_pagado(self.solicitud)
+        if pagado <= 0:
+            raise ValidationError('La persona todavía no recibe ningún pago: no hay nada que reintegrar.')
+        errores = {}
+        if not (self.motivo or '').strip():
+            errores['motivo'] = 'Explica el motivo del reintegro.'
+        if self.importe is None or self.importe <= 0:
+            errores['importe'] = 'El importe debe ser mayor que cero.'
+        elif self.importe > pagado:
+            errores['importe'] = f'El importe no puede ser mayor que lo pagado (${pagado:,.2f}).'
+        if not clabe_valida(self.clabe or ''):
+            errores['clabe'] = 'La CLABE de PROBOSQUE debe tener 18 dígitos y un dígito de control válido.'
+        if self.bloqueo and not self.determinacion:
+            errores['determinacion'] = 'El bloqueo necesita la determinación autorizada (PDF).'
+        elif self.determinacion and not es_pdf(self.determinacion):
+            errores['determinacion'] = 'La determinación debe ser un PDF.'
+        if errores:
+            raise ValidationError(errores)
+
+
+class SoporteReintegro(models.Model):
+    """Soportes del reintegro: acuerdo del Comité, acta de inspección, dictamen, etc. (PDF, JPG o PNG)."""
+    reintegro = models.ForeignKey(Reintegro, on_delete=models.CASCADE, related_name='soportes')
+    archivo = models.FileField(upload_to='reintegros/soportes/%Y/')
+
+    class Meta:
+        verbose_name = 'soporte del reintegro'
+        verbose_name_plural = 'soportes de reintegros'
+
+    def clean(self):
+        if self.archivo and not self.archivo.name.lower().endswith(FORMATOS_SOPORTE):
+            raise ValidationError({'archivo': 'Los soportes deben ser PDF, JPG o PNG.'})
+
+
+def bloqueo_de(correo, nombres, primer_apellido, segundo_apellido=''):
+    """HU-4.2-01: reintegro con bloqueo de la misma persona (mismo correo o mismo nombre completo), o None.
+    Lo usa Solicitud.clean() para impedir nuevas postulaciones."""
+    mismo_nombre = Q(
+        solicitud__nombres__iexact=(nombres or '').strip(),
+        solicitud__primer_apellido__iexact=(primer_apellido or '').strip(),
+        solicitud__segundo_apellido__iexact=(segundo_apellido or '').strip(),
+    )
+    return (
+        Reintegro.objects.filter(bloqueo=True)
+        .filter(Q(solicitud__correo__iexact=(correo or '').strip()) | mismo_nombre)
+        .select_related('solicitud').first()
+    )
