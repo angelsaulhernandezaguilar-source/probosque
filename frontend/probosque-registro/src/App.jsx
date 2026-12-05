@@ -9,6 +9,8 @@ import EnlaceUbicacion from "./componentes/EnlaceUbicacion";
 import Convocatorias from "./paginas/Convocatorias";
 import Documento from "./paginas/Documento";
 import Estatus from "./paginas/Estatus";
+import ConsultaFolio from "./paginas/ConsultaFolio";
+import Formalizacion from "./paginas/Formalizacion";
 import Ingreso from "./paginas/Ingreso";
 import RegistrarBeneficiario from "./paginas/RegistrarBeneficiario";
 import Listados from "./paginas/Listados";
@@ -51,6 +53,14 @@ function Protegida({ roles, children }) {
     );
   }
   return children;
+}
+
+// Mi estatus: sin sesión se consulta con folio + correo (subsanar no pide cuenta);
+// con la cuenta de beneficiario se ven "Mis solicitudes".
+function RutaEstatus() {
+  const { usuario } = useSesion();
+  if (!usuario) return <ConsultaFolio />;
+  return <Protegida roles={[ROLES.SOLICITANTE]}><Estatus /></Protegida>;
 }
 
 function RutaPublicar() {
@@ -447,7 +457,7 @@ function AvisoConexion() {
 }
 
 export default function App() {
-  const { SOLICITANTE, DIRECCION, DELEGACION, TECNICO, JURIDICO, COMITE } = ROLES;
+  const { DIRECCION, DELEGACION, TECNICO, JURIDICO, COMITE } = ROLES;
   return (
     <ProveedorSesion>
       <ProveedorAlmacen>
@@ -463,7 +473,7 @@ export default function App() {
               {/* Registro público: no se necesita crear una cuenta */}
               <Route path="/registro/:id" element={<RutaRegistro />} />
               <Route path="/acuse/:folio" element={<Documento tipo="acuse" />} />
-              <Route path="/estatus" element={<Protegida roles={[SOLICITANTE]}><Estatus /></Protegida>} />
+              <Route path="/estatus" element={<RutaEstatus />} />
               {/* Personal de PROBOSQUE */}
               <Route path="/publicar" element={<Protegida roles={[DIRECCION]}><RutaPublicar /></Protegida>} />
               <Route path="/recepcion" element={<Protegida roles={[DELEGACION]}><RutaRecepcion /></Protegida>} />
@@ -474,6 +484,7 @@ export default function App() {
               <Route path="/resultados" element={<Protegida roles={[COMITE, JURIDICO]}><Resultados /></Protegida>} />
               <Route path="/contratos" element={<Protegida roles={[JURIDICO]}><Contratos /></Protegida>} />
               <Route path="/adhesion" element={<Protegida roles={[COMITE]}><ContratosAdhesion /></Protegida>} />
+              <Route path="/formalizacion" element={<Protegida roles={[COMITE]}><Formalizacion /></Protegida>} />
               <Route path="/beneficiarios" element={<Protegida roles={[COMITE, DIRECCION]}><Beneficiarios /></Protegida>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

@@ -1,0 +1,56 @@
+/* HU-2.9-01 · Datos bancarios del beneficiario (Mis solicitudes) */
+.db {
+  margin-bottom: 24px;
+}
+
+/* Mientras no los captura, el panel resalta: es el siguiente paso de la persona */
+.app-panel.db--pendiente {
+  border-left: 5px solid #c98a1b;
+  background: var(--ambar-fondo);
+}
+
+.db .app-subtitulo {
+  margin-top: 0;
+}
+
+.db-nota {
+  margin: 0 0 16px;
+  color: var(--tinta-suave);
+}
+
+.db-campos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.db-ancho {
+  grid-column: 1 / -1;
+}
+
+.db-campos small {
+  color: var(--tinta-suave);
+}
+
+.db-campos .db-error {
+  color: var(--rojo);
+}
+
+.db-clabe {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.db-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+@media (max-width: 640px) {
+  .db-campos {
+    grid-template-columns: 1fr;
+  }
+}

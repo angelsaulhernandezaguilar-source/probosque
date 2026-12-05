@@ -103,3 +103,19 @@ export const contratoParaEnviar = (resultado, solicitud, guardado, hoy) => ({
   fundamento: guardado?.fundamento ?? fundamentoPorOmision(resultado.programa, resultado.ejercicio),
   generadoEl: hoy,
 });
+
+// ---------- HU-2.8-01 · Formalización del contrato (Instancia Ejecutora) ----------
+
+// Revisa lo que captura la Instancia Ejecutora; son las mismas reglas que Formalizacion.clean() en Django.
+//   envio: fecha (AAAA-MM-DD) en que se mandó el contrato · hoy: fecha de hoy · yaTieneArchivo: corrección
+// Devuelve { campo: mensaje }; vacío = todo bien. Las fechas ISO se comparan como texto sin problema.
+export function validarFormalizacion({ firmadoEl, fechaLimite, contratoFirmado }, { envio, hoy, yaTieneArchivo = false }) {
+  const errores = {};
+  if (!firmadoEl) errores.firmadoEl = "Captura la fecha en que se firmó el contrato.";
+  else if (firmadoEl > hoy) errores.firmadoEl = "La fecha de firma no puede ser posterior a hoy.";
+  else if (envio && firmadoEl < envio) errores.firmadoEl = "La fecha de firma no puede ser anterior al envío del contrato.";
+  if (!fechaLimite) errores.fechaLimite = "Asigna la fecha límite para cumplir las obligaciones.";
+  else if (firmadoEl && fechaLimite <= firmadoEl) errores.fechaLimite = "Debe ser posterior a la fecha de firma.";
+  if (!contratoFirmado && !yaTieneArchivo) errores.contratoFirmado = "Adjunta el contrato firmado en PDF.";
+  return errores;
+}

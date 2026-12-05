@@ -1,0 +1,61 @@
+/* HU-2.8-01 · Formalización de contratos (reutiliza la tabla de Listados.css y el editor de Contratos.css) */
+.fo-nota {
+  margin: 0 0 16px;
+  color: var(--tinta-suave);
+}
+
+.fo-soportes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 32px;
+}
+
+.fo-soportes .app-subtitulo {
+  margin-top: 0;
+}
+
+.fo-sin-cuenta {
+  margin-top: 0;
+}
+
+.fo-clabe {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.fo-campos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.fo-ancho {
+  grid-column: 1 / -1;
+}
+
+.fo-campos .fo-error {
+  color: var(--rojo);
+}
+
+.fo-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.li-tabla .fo-fila--abierta td {
+  background: var(--ambar-fondo);
+}
+
+.li-tabla td small {
+  display: block;
+}
+
+@media (max-width: 720px) {
+  .fo-soportes,
+  .fo-campos {
+    grid-template-columns: 1fr;
+  }
+}

@@ -25,7 +25,14 @@ export function ProveedorSesion({ children }) {
 
   const abrir = (cuenta) => {
     // En la sesión solo va lo que las pantallas necesitan, nunca la contraseña
-    const sesion = { correo: cuenta.correo, nombre: cuenta.nombre, rol: cuenta.rol, delegacion: cuenta.delegacion };
+    // folio: solo las cuentas de beneficiario lo traen (la solicitud ligada a su cuenta)
+    const sesion = {
+      correo: cuenta.correo,
+      nombre: cuenta.nombre,
+      rol: cuenta.rol,
+      delegacion: cuenta.delegacion,
+      folio: cuenta.folio,
+    };
     localStorage.setItem(LLAVE_SESION, JSON.stringify(sesion));
     setUsuario(sesion);
     return sesion;

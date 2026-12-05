@@ -142,7 +142,7 @@ Listo: 6 convocatorias abiertas y 7 solicitudes de prueba nuevas.
 | Programa | Estado | Para probar |
 |---|---|---|
 | Plantaciones | Recibida | Recepción: aceptar o rechazar |
-| Restauración | Subsanación | Mis solicitudes: reemplazar archivos y reenviar |
+| Restauración | Subsanación | Consultar mi solicitud (sin sesión): su folio + `solicitante2@datos-prueba.mx`; reemplazar archivos y reenviar |
 | Servicios Ambientales | En dictamen | Dictámenes: favorable o desfavorable |
 | Capturando Carbono | Jurídico favorable | Dictamen en PDF y Listados (techo presupuestal) |
 | Restauración | No factible | Dictamen desfavorable con su motivo |
@@ -151,6 +151,18 @@ Listo: 6 convocatorias abiertas y 7 solicitudes de prueba nuevas.
 
 - Cada solicitud trae el polígono de ejemplo (`docs/pruebas/predio_las_trancas.kml`, Amecameca), una identificación y una CURP de prueba en PDF, y una CLABE válida.
 - Los correos terminan en `@datos-prueba.mx`. Así el comando reconoce qué solicitudes ya cargó: **si lo corres dos veces, no duplica nada**, y si alguien agrega una solicitud nueva a la lista, basta con volver a correrlo.
+
+### Probar datos bancarios y formalización (HU-2.9-01 y HU-2.8-01)
+
+Primero aplica las migraciones nuevas: `docker compose exec backend python manage.py migrate`.
+
+1. **Comité → Listados:** aprueba el listado definitivo de una convocatoria con una solicitud factible. La solicitud pasa a beneficiaria.
+2. **Crear cuenta:** con el folio y el correo de esa solicitud.
+3. **Mis solicitudes → Datos bancarios:** captura titular, banco y una CLABE válida (de prueba: `002010077777777771`) y adjunta un PDF como estado de cuenta.
+4. **Comité → Contratos de adhesión:** genera y envía el contrato. Sin `EMAIL_HOST`, el correo no sale; se imprime en `docker compose logs backend`.
+5. **Comité → Formalización:** revisa los soportes (contrato enviado y datos bancarios), captura la fecha de firma y la fecha límite de las obligaciones y adjunta el contrato firmado en PDF.
+
+**Deberías ver** la fila como "Firmado el …" y, en Mis solicitudes del beneficiario, la nota de la formalización en el historial. Después de formalizar, el beneficiario ya no puede cambiar su cuenta.
 
 ### Entrar al portal con cada rol
 

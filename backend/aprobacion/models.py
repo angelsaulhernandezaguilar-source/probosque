@@ -1,6 +1,8 @@
 # Módulo 2 · Aprobación (servicios 2.1 a 2.9)
-# HU-2.3-01 (dictamen técnico), HU-2.4-01 (dictamen jurídico) y la cuenta bancaria (2.9).
+# HU-2.3-01 (dictamen técnico), HU-2.4-01 (dictamen jurídico), HU-2.8-01 (formalización del contrato)
+# y HU-2.9-01 (cuenta bancaria).
 # La HU-2.1-01 (cotejo) usa los métodos de Solicitud.
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
@@ -15,6 +17,10 @@ from . import criterios_mfs
 
 
 class CuentaBancaria(models.Model):
+    """HU-2.9-01 · Datos bancarios que captura la persona beneficiaria para recibir el apoyo (N22).
+    Se piden hasta que el Comité aprueba la solicitud (estado BENEFICIARIO), con la carátula del estado
+    de cuenta como soporte. Una por solicitud: si la persona la corrige, se sobrescribe."""
+
     solicitud = models.OneToOneField(
         Solicitud,
         on_delete=models.PROTECT,
@@ -23,17 +29,31 @@ class CuentaBancaria(models.Model):
     clabe = models.CharField(max_length=18)
     titular = models.CharField(max_length=200)
     banco = models.CharField(max_length=100, blank=True)
+    estado_cuenta = models.FileField(upload_to='cuentas/%Y/%m/')  # carátula del estado de cuenta
     fecha_registro = models.DateField(default=timezone.localdate)
+
+    FORMATOS_ESTADO_CUENTA = ('.pdf', '.jpg', '.jpeg', '.png')
 
     class Meta:
         verbose_name = 'cuenta bancaria'
         verbose_name_plural = 'cuentas bancarias'
 
+    def __str__(self):
+        return f'Cuenta de {self.solicitud}'
+
     def clean(self):
-        if not clabe_valida(self.clabe):
-            raise ValidationError({
-                'clabe': 'La CLABE debe tener 18 dígitos y un dígito de control válido.',
-            })
+        if self.solicitud_id and self.solicitud.estado != Solicitud.Estado.BENEFICIARIO:
+            raise ValidationError('Los datos bancarios se capturan después de que el Comité aprueba la solicitud.')
+        if self.solicitud_id and Formalizacion.objects.filter(solicitud_id=self.solicitud_id).exists():
+            # HU-2.8-01: ya forman parte del expediente del contrato formalizado
+            raise ValidationError('Tu contrato ya se formalizó con esta cuenta. Para cambiarla acude a tu Delegación Regional.')
+        errores = {}
+        if not clabe_valida(self.clabe or ''):
+            errores['clabe'] = 'La CLABE debe tener 18 dígitos y un dígito de control válido.'
+        if self.estado_cuenta and not self.estado_cuenta.name.lower().endswith(self.FORMATOS_ESTADO_CUENTA):
+            errores['estado_cuenta'] = 'El estado de cuenta debe ser PDF, JPG o PNG.'
+        if errores:
+            raise ValidationError(errores)
 
 
 def hectareas(geometria):
@@ -283,3 +303,59 @@ class Contrato(models.Model):
             raise ValidationError({'superficie': f'La superficie aprobada no puede ser mayor que la solicitada ({maxima:g} ha).'})
         if not (self.fundamento or '').strip():
             raise ValidationError({'fundamento': 'Escribe el fundamento legal aplicable.'})
+
+
+def fecha_envio_contrato(solicitud):
+    """Fecha (date) del primer envío del contrato de adhesión al beneficiario, o None si no se ha enviado.
+    La vista enviar-contrato (HU-2.7-01) lo anota en el historial con evento CONTRATO_ENVIADO."""
+    for entrada in solicitud.historial:
+        if entrada.get('evento') == 'CONTRATO_ENVIADO':
+            return date.fromisoformat(entrada['fecha'])
+    return None
+
+
+class Formalizacion(models.Model):
+    """HU-2.8-01 · La Instancia Ejecutora registra la formalización del contrato de adhesión: la fecha en que
+    se firmó, el contrato firmado (soporte) y la fecha límite para cumplir las obligaciones. Los datos bancarios
+    que capturó el beneficiario (HU-2.9-01) son parte de los soportes: sin ellos no se formaliza.
+    Es un modelo aparte de Contrato porque el Comité puede enviar el contrato sin que Jurídica lo haya guardado."""
+
+    solicitud = models.OneToOneField(
+        Solicitud, on_delete=models.CASCADE, primary_key=True, related_name='formalizacion'
+    )
+    firmado_el = models.DateField()
+    contrato_firmado = models.FileField(upload_to='contratos/firmados/%Y/')
+    fecha_limite_obligaciones = models.DateField()
+    registrada_el = models.DateField(default=timezone.localdate)
+
+    class Meta:
+        verbose_name = 'formalización de contrato'
+        verbose_name_plural = 'formalizaciones de contratos'
+
+    def __str__(self):
+        return f'Formalización de {self.solicitud}'
+
+    def clean(self):
+        solicitud = self.solicitud
+        if solicitud.estado != Solicitud.Estado.BENEFICIARIO:
+            raise ValidationError('Solo se formaliza el contrato de personas beneficiarias (aprobadas por el Comité).')
+        envio = fecha_envio_contrato(solicitud)
+        if envio is None:
+            raise ValidationError('Primero envía el contrato de adhesión al beneficiario (pantalla "Contratos de adhesión").')
+        if not CuentaBancaria.objects.filter(solicitud=solicitud).exists():
+            raise ValidationError(
+                'El beneficiario todavía no captura sus datos bancarios (CLABE y estado de cuenta). '
+                'Son parte de los soportes del contrato.'
+            )
+        errores = {}
+        if self.firmado_el:
+            if self.firmado_el > timezone.localdate():
+                errores['firmado_el'] = 'La fecha de firma no puede ser posterior a hoy.'
+            elif self.firmado_el < envio:
+                errores['firmado_el'] = f'La fecha de firma no puede ser anterior al envío del contrato ({envio:%d/%m/%Y}).'
+        if self.firmado_el and self.fecha_limite_obligaciones and self.fecha_limite_obligaciones <= self.firmado_el:
+            errores['fecha_limite_obligaciones'] = 'La fecha límite de las obligaciones debe ser posterior a la firma.'
+        if self.contrato_firmado and not self.contrato_firmado.name.lower().endswith('.pdf'):
+            errores['contrato_firmado'] = 'El contrato firmado debe ser un PDF.'
+        if errores:
+            raise ValidationError(errores)

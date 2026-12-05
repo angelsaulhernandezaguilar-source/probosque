@@ -9,7 +9,7 @@ from rest_framework.authtoken.models import Token
 from drf_spectacular.utils import extend_schema
 from rest_framework import viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
@@ -106,6 +106,25 @@ def ingresar_beneficiario(request):
     })
 
 
+def solicitud_del_solicitante(folio, correo):
+    """Subsanación sin cuenta: la persona solicitante se identifica con el folio de su acuse y el correo que
+    escribió al registrarse (las cuentas solo existen para beneficiarios). Si alguno no coincide se responde
+    lo mismo, para no revelar si el folio existe."""
+    folio = str(folio or '').strip().upper()
+    correo = str(correo or '').strip()
+    if not folio or not correo:
+        raise ValidationError({'non_field_errors': 'Escribe el folio de tu acuse y el correo con que te registraste.'})
+    solicitud = (
+        Solicitud.objects.select_related('convocatoria__programa')
+        .prefetch_related('documentos', 'dictamenes')
+        .filter(folio=folio, correo__iexact=correo)  # iexact = sin distinguir mayúsculas
+        .first()
+    )
+    if solicitud is None:
+        raise NotFound('No encontramos una solicitud con ese folio y ese correo. Revisa los dos datos en tu acuse.')
+    return solicitud
+
+
 def aplicar_regla(request, solicitud, regla, *args):
     """Ejecuta un método del modelo (aceptar, rechazar...) y responde con la solicitud actualizada.
     Si la regla no se cumple, el ValidationError de Django se convierte en un 400 de la API."""
@@ -144,11 +163,25 @@ class SolicitudViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def reenviar(self, request, pk=None):
         """POST /api/solicitudes/<id>/reenviar/ · el solicitante atiende los faltantes dentro del plazo.
-        Multipart opcional: cada campo es el tipo de documento (curp, validacionSig...) y trae sus archivos nuevos."""
+        Multipart: "correo" (obligatorio, el de la solicitud) y, opcionales, un campo por tipo de documento
+        (curp, validacionSig...) con sus archivos nuevos."""
         solicitud = self.get_object()
+        # Mismo candado que /consultar/: solo quien conoce el correo de la solicitud puede reenviar
+        correo = str(request.data.get('correo', '')).strip().lower()
+        if correo != solicitud.correo.strip().lower():
+            raise ValidationError({'correo': 'El correo no coincide con el registrado en la solicitud.'})
         # request.FILES es como req.files de multer: getlist() da todos los archivos de un mismo campo
         archivos = {tipo: request.FILES.getlist(tipo) for tipo in request.FILES}
         return aplicar_regla(request, solicitud, solicitud.reenviar_documentacion, archivos)
+
+
+    @extend_schema(request=None, responses=SolicitudSerializer)
+    @action(detail=False, methods=['post'])
+    def consultar(self, request):
+        """POST /api/solicitudes/consultar/ {"folio": "...", "correo": "..."} · Mi estatus sin cuenta.
+        Es POST y no GET para que el correo no viaje en la dirección (quedaría en el historial y en los logs)."""
+        solicitud = solicitud_del_solicitante(request.data.get('folio'), request.data.get('correo'))
+        return Response(SolicitudSerializer(solicitud, context={'request': request}).data)
 
 
 class DocumentoViewSet(viewsets.ModelViewSet):

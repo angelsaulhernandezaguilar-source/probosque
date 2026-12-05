@@ -76,6 +76,29 @@ function solicitudDesdeApi(s) {
   };
 }
 
+// HU-2.9-01 · Datos bancarios del beneficiario (null si todavía no los captura)
+function cuentaBancariaDesdeApi(c) {
+  if (!c) return null;
+  return {
+    folio: c.folio,
+    clabe: c.clabe,
+    titular: c.titular,
+    banco: c.banco,
+    estadoCuentaUrl: c.estado_cuenta,
+    estadoCuentaNombre: nombreDeArchivo(c.estado_cuenta),
+    registradaEl: c.fecha_registro,
+  };
+}
+
+// HU-2.8-01 · Formalización del contrato de adhesión
+const formalizacionDesdeApi = (f) => ({
+  firmadoEl: f.firmado_el,
+  contratoFirmadoUrl: f.contrato_firmado,
+  contratoFirmadoNombre: nombreDeArchivo(f.contrato_firmado),
+  fechaLimite: f.fecha_limite_obligaciones,
+  registradaEl: f.registrada_el,
+});
+
 // HU-2.5-01 · Listado de una convocatoria. Mismo formato que tenía cuando vivía en localStorage:
 // { techo, montos: { [idSolicitud]: monto }, aprobadoEl, comprometido, disponible, filas }
 const LISTADO_VACIO = { techo: "", montos: {} };
@@ -271,14 +294,62 @@ export function ProveedorAlmacen({ children }) {
       return solicitud;
     },
 
-    // Solicitante: atiende los faltantes dentro del plazo.
+    // Solicitante sin cuenta: abre su solicitud con el folio del acuse y el correo con que se registró.
+    // Django responde 404 con el mismo mensaje si cualquiera de los dos no coincide.
+    async consultarSolicitud(folio, correo) {
+      const datos = { folio: folio.trim().toUpperCase(), correo: correo.trim() };
+      return solicitudDesdeApi(await pedir("/solicitudes/consultar/", { metodo: "POST", datos }));
+    },
+
+    // Solicitante: atiende los faltantes dentro del plazo. Django pide el correo de la solicitud.
     // archivos: { campo: [File, ...] }. Cada campo que se manda sustituye a sus archivos anteriores.
-    async reenviarDocumentacion(id, archivos = {}) {
+    // Regresa la solicitud actualizada (la consulta sin cuenta la guarda en su propio estado).
+    async reenviarDocumentacion(id, archivos = {}, correo = "") {
       const datos = new FormData();
+      datos.append("correo", correo);
       for (const [tipo, lista] of Object.entries(archivos)) {
         for (const archivo of lista) datos.append(tipo, archivo); // mismo nombre de campo = varios archivos
       }
-      actualizar(await pedir(`/solicitudes/${id}/reenviar/`, { metodo: "POST", datos }));
+      return actualizar(await pedir(`/solicitudes/${id}/reenviar/`, { metodo: "POST", datos }));
+    },
+
+    // Beneficiario · HU-2.9-01: sus datos bancarios (pide el token de su cuenta).
+    // null si todavía no los captura (Django responde 204 sin contenido).
+    async leerCuentaBancaria() {
+      return cuentaBancariaDesdeApi(await pedir("/cuentas-bancarias/mia/", { conToken: true }));
+    },
+    // { clabe, titular, banco, estadoCuenta: File | null }. Sin archivo nuevo se conserva el anterior.
+    async guardarCuentaBancaria({ clabe, titular, banco, estadoCuenta }) {
+      const datos = new FormData();
+      datos.append("clabe", clabe);
+      datos.append("titular", titular);
+      datos.append("banco", banco);
+      if (estadoCuenta) datos.append("estado_cuenta", estadoCuenta);
+      return cuentaBancariaDesdeApi(await pedir("/cuentas-bancarias/mia/", { metodo: "POST", datos, conToken: true }));
+    },
+
+    // Instancia Ejecutora · HU-2.8-01: formalización del contrato.
+    // { [idSolicitud]: { firmadoEl, contratoFirmadoUrl, contratoFirmadoNombre, fechaLimite, registradaEl } }
+    async leerFormalizaciones() {
+      const lista = await pedir("/formalizaciones/");
+      return Object.fromEntries(lista.map((f) => [f.solicitud, formalizacionDesdeApi(f)]));
+    },
+    // Soportes: los datos bancarios que capturó el beneficiario (null si todavía no los captura)
+    async soportesDeFormalizacion(id) {
+      const respuesta = await pedir(`/formalizaciones/soportes/?solicitud=${id}`);
+      return cuentaBancariaDesdeApi(respuesta.cuenta_bancaria);
+    },
+    // { firmadoEl, fechaLimite, contratoFirmado: File | null }. Al corregir, sin PDF nuevo se conserva el anterior.
+    async registrarFormalizacion(id, { firmadoEl, fechaLimite, contratoFirmado }) {
+      const datos = new FormData();
+      datos.append("solicitud", id);
+      datos.append("firmado_el", firmadoEl);
+      datos.append("fecha_limite_obligaciones", fechaLimite);
+      if (contratoFirmado) datos.append("contrato_firmado", contratoFirmado);
+      const formalizacion = formalizacionDesdeApi(await pedir("/formalizaciones/registrar/", { metodo: "POST", datos }));
+      // La nota de la formalización queda en el historial: se vuelve a pedir la solicitud para verla
+      actualizar(await pedir(`/solicitudes/${id}/`));
+      return formalizacion;
     },
 
     // Delegación Regional · HU-2.1-01
