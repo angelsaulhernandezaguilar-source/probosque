@@ -164,11 +164,21 @@ Primero aplica las migraciones nuevas: `docker compose exec backend python manag
 
 **Deberías ver** la fila como "Firmado el …" y, en Mis solicitudes del beneficiario, la nota de la formalización en el historial. Después de formalizar, el beneficiario ya no puede cambiar su cuenta.
 
+### Probar el seguimiento (módulo 3: HU-3.1-01, HU-3.2-01 y HU-3.3-01)
+
+Primero aplica la migración nueva: `docker compose exec backend python manage.py migrate`.
+
+1. **Mis solicitudes (beneficiario con contrato formalizado) → Reportes de cumplimiento:** elige el mes, describe las actividades, adjunta el reporte en PDF y, si quieres, fotos como soportes. Al final del apoyo se envía el informe final de actividades.
+2. **Área Técnica → Seguimiento:** abre la bitácora de la persona, revisa sus reportes y registra una evaluación de campo o de gabinete. La evaluación de las obligaciones finales pide que ya exista el informe final y el FO-PB-509-A en PDF.
+3. **Viveros (`vivero@probosque.test`) → Entrega de planta:** aparecen las personas beneficiarias de Plantaciones y Restauración. Emite el vale (vivero, especies y cantidad), descárgalo en PDF y registra la entrega. Si el contrato aún no se formaliza, la entrega pide la carta compromiso.
+
+**Deberías ver** cada paso anotado en el historial de la solicitud. Un vale que no se recoge a tiempo queda "Vencido" y se puede emitir uno nuevo.
+
 ### Entrar al portal con cada rol
 
 El portal pide iniciar sesión y muestra solo las pantallas del rol (el detalle está en `frontend/probosque-registro/README.md`):
 
-- **Personal de PROBOSQUE:** en **Ingresar** están las cuentas de demostración (Dirección General, una ventanilla por delegación, Área Técnica, Unidad Jurídica y Comité). Todas usan la contraseña `probosque2026`. Cada ventanilla solo ve los expedientes de su delegación.
+- **Personal de PROBOSQUE:** en **Ingresar** están las cuentas de demostración (Dirección General, una ventanilla por delegación, Área Técnica, Unidad Jurídica, Comité y Viveros). Todas usan la contraseña `probosque2026`. Cada ventanilla solo ve los expedientes de su delegación.
 - **Solicitante de prueba:** en **Ingresar → Crea tu cuenta** usa el correo de la solicitud que quieras ver, de `solicitante1@datos-prueba.mx` a `solicitante7@datos-prueba.mx` (en el orden de la tabla), y entra a **Mis solicitudes**. Ahí están el estatus, el polígono en el mapa y el acuse en PDF.
 
 ### Volver a empezar desde cero

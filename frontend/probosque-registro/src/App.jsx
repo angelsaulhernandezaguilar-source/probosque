@@ -18,6 +18,8 @@ import ContratosAdhesion from "./paginas/ContratosAdhesion";
 import Beneficiarios from "./paginas/Beneficiarios";
 import Contratos from "./paginas/Contratos";
 import Resultados from "./paginas/Resultados";
+import Seguimiento from "./paginas/Seguimiento";
+import EntregaPlanta from "./paginas/EntregaPlanta";
 import { apoyoDe, estadoConvocatoria, fechaLarga, pesos, solicitudDelMismoPredio } from "./utilidades/reglas";
 import DictamenTecnico from "./vistas/DictamenTecnico";
 import EmisionDictamenes from "./vistas/EmisionDictamenes";
@@ -457,7 +459,7 @@ function AvisoConexion() {
 }
 
 export default function App() {
-  const { DIRECCION, DELEGACION, TECNICO, JURIDICO, COMITE } = ROLES;
+  const { DIRECCION, DELEGACION, TECNICO, JURIDICO, COMITE, VIVERO } = ROLES;
   return (
     <ProveedorSesion>
       <ProveedorAlmacen>
@@ -486,6 +488,9 @@ export default function App() {
               <Route path="/adhesion" element={<Protegida roles={[COMITE]}><ContratosAdhesion /></Protegida>} />
               <Route path="/formalizacion" element={<Protegida roles={[COMITE]}><Formalizacion /></Protegida>} />
               <Route path="/beneficiarios" element={<Protegida roles={[COMITE, DIRECCION]}><Beneficiarios /></Protegida>} />
+              {/* Módulo 3 · Seguimiento (el beneficiario envía sus reportes en "Mis solicitudes") */}
+              <Route path="/seguimiento" element={<Protegida roles={[TECNICO]}><Seguimiento /></Protegida>} />
+              <Route path="/planta" element={<Protegida roles={[VIVERO]}><EntregaPlanta /></Protegida>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>

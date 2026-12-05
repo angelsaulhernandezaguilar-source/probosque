@@ -1,0 +1,262 @@
+# Módulo 3 · Seguimiento (servicios 3.1 a 3.3)
+#   HU-3.1-01 Reportes de cumplimiento    → Reporte + SoporteReporte (los carga la persona beneficiaria)
+#   HU-3.2-01 Seguimiento e inspecciones  → Inspeccion (la registra el área técnica)
+#   HU-3.3-01 Vale y entrega de planta    → ValePlanta (lo emite el responsable de entrega de planta)
+# Todo cuelga de Solicitud, igual que el módulo 2. Las reglas viven en clean().
+from datetime import timedelta
+
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.utils import timezone
+
+from aprobacion.models import Formalizacion
+from registro.models import Solicitud
+from registro.plazos import sumar_dias_habiles
+
+FORMATOS_SOPORTE = ('.pdf', '.jpg', '.jpeg', '.png')
+
+
+def es_pdf(archivo):
+    return archivo.name.lower().endswith('.pdf')
+
+
+def formalizacion_de(solicitud):
+    """Formalización del contrato (HU-2.8-01) o None. El seguimiento empieza cuando el contrato se firmó:
+    de ahí salen la fecha de firma y la fecha límite de las obligaciones."""
+    return Formalizacion.objects.filter(solicitud=solicitud).first()
+
+
+def mes_de(fecha):
+    """date(2026, 12, 4) → '2026-12' (así se guarda el periodo de un reporte)."""
+    return fecha.strftime('%Y-%m')
+
+
+# ---------- HU-3.1-01 · Reportes de cumplimiento ----------
+
+class Reporte(models.Model):
+    """Reporte de cumplimiento que carga y envía la persona beneficiaria (N3).
+    PERIODICO: uno por mes (en Guardabosques es el reporte mensual de actividades, RO PEG 7.1.1 y 8.1.8 l).
+    FINAL: el informe final de actividades, uno solo; el área técnica lo revisa con el FO-PB-509-A (HU-3.2-01).
+    Por definir: la periodicidad de los programas cuyas RO no la fijan (por ahora todos reportan por mes)."""
+
+    class Tipo(models.TextChoices):
+        PERIODICO = 'PERIODICO', 'Reporte periódico'
+        FINAL = 'FINAL', 'Informe final de actividades'
+
+    solicitud = models.ForeignKey(Solicitud, on_delete=models.PROTECT, related_name='reportes')
+    tipo = models.CharField(max_length=10, choices=Tipo.choices, default=Tipo.PERIODICO)
+    periodo = models.CharField(max_length=7, blank=True, help_text='Mes que reporta, AAAA-MM (vacío en el informe final).')
+    actividades = models.TextField()  # resumen de lo que se hizo en campo
+    archivo = models.FileField(upload_to='reportes/%Y/%m/')  # el reporte en el formato establecido (PDF)
+    enviado_el = models.DateField(default=timezone.localdate)
+
+    class Meta:
+        ordering = ['tipo', 'periodo', 'id']  # primero los periódicos por mes, al final el informe final
+        verbose_name = 'reporte de cumplimiento'
+        verbose_name_plural = 'reportes de cumplimiento'
+
+    def __str__(self):
+        cual = self.periodo if self.tipo == self.Tipo.PERIODICO else 'final'
+        return f'Reporte {cual} · {self.solicitud}'
+
+    def clean(self):
+        if not self.solicitud_id:
+            return
+        formalizacion = formalizacion_de(self.solicitud)
+        if formalizacion is None:
+            raise ValidationError('Los reportes se entregan después de formalizar el contrato de adhesión.')
+        errores = {}
+        otros = Reporte.objects.filter(solicitud_id=self.solicitud_id, tipo=self.tipo).exclude(pk=self.pk)
+
+        if self.tipo == self.Tipo.PERIODICO:
+            # Los periodos van del mes de la firma al mes de la fecha límite, y no se reporta un mes que no ha llegado
+            desde = mes_de(formalizacion.firmado_el)
+            hasta = min(mes_de(timezone.localdate()), mes_de(formalizacion.fecha_limite_obligaciones))
+            if not _es_mes(self.periodo):
+                errores['periodo'] = 'Elige el mes que reportas.'
+            elif not desde <= self.periodo <= hasta:
+                errores['periodo'] = f'El periodo debe estar entre {desde} y {hasta}: desde la firma del contrato y sin pasar de este mes ni de la fecha límite.'
+            elif otros.filter(periodo=self.periodo).exists():
+                errores['periodo'] = f'Ya enviaste el reporte de {self.periodo}.'
+        else:
+            self.periodo = ''
+            if otros.exists():
+                raise ValidationError('Ya enviaste tu informe final de actividades.')
+
+        if not (self.actividades or '').strip():
+            errores['actividades'] = 'Describe las actividades que realizaste.'
+        if self.archivo and not es_pdf(self.archivo):
+            errores['archivo'] = 'El reporte debe ser un PDF con el formato establecido.'
+        if errores:
+            raise ValidationError(errores)
+
+
+def _es_mes(texto):
+    """'2026-12' → True · '2026-13' o '' → False"""
+    try:
+        anio, mes = texto.split('-')
+        return len(anio) == 4 and 1 <= int(mes) <= 12 and len(mes) == 2 and anio.isdigit()
+    except (ValueError, AttributeError):
+        return False
+
+
+class SoporteReporte(models.Model):
+    """Soportes de un reporte: fotos de los recorridos, listas de asistencia, etc. (PDF, JPG o PNG)."""
+    reporte = models.ForeignKey(Reporte, on_delete=models.CASCADE, related_name='soportes')
+    archivo = models.FileField(upload_to='reportes/soportes/%Y/%m/')
+
+    class Meta:
+        verbose_name = 'soporte del reporte'
+        verbose_name_plural = 'soportes de reportes'
+
+    def clean(self):
+        if self.archivo and not self.archivo.name.lower().endswith(FORMATOS_SOPORTE):
+            raise ValidationError({'archivo': 'Los soportes deben ser PDF, JPG o PNG.'})
+
+
+# ---------- HU-3.2-01 · Seguimiento e inspecciones ----------
+
+class Inspeccion(models.Model):
+    """Evaluación de campo o de gabinete que registra el área técnica para verificar el cumplimiento de las
+    obligaciones intermedias o finales. La evaluación final se documenta con el FO-PB-509-A (Informe final de
+    actividades firmado) y necesita que la persona beneficiaria ya haya enviado su informe final (HU-3.1-01)."""
+
+    class Modalidad(models.TextChoices):
+        CAMPO = 'CAMPO', 'De campo'
+        GABINETE = 'GABINETE', 'De gabinete'
+
+    class Obligacion(models.TextChoices):
+        INTERMEDIA = 'INTERMEDIA', 'Obligaciones intermedias'
+        FINAL = 'FINAL', 'Obligaciones finales'
+
+    class Resultado(models.TextChoices):
+        CUMPLE = 'CUMPLE', 'Cumple'
+        NO_CUMPLE = 'NO_CUMPLE', 'No cumple'
+
+    solicitud = models.ForeignKey(Solicitud, on_delete=models.PROTECT, related_name='inspecciones')
+    modalidad = models.CharField(max_length=10, choices=Modalidad.choices)
+    obligacion = models.CharField(max_length=10, choices=Obligacion.choices)
+    fecha = models.DateField(help_text='Día de la visita de campo o de la revisión de gabinete.')
+    resultado = models.CharField(max_length=10, choices=Resultado.choices)
+    observaciones = models.TextField(blank=True)
+    formato = models.FileField(upload_to='inspecciones/%Y/', blank=True)  # FO-PB-509-A o minuta de la visita (PDF)
+    registrada_el = models.DateField(default=timezone.localdate)
+
+    class Meta:
+        ordering = ['-fecha', '-id']
+        verbose_name = 'inspección'
+        verbose_name_plural = 'inspecciones'
+
+    def __str__(self):
+        return f'{self.get_modalidad_display()} · {self.get_obligacion_display().lower()} · {self.solicitud}'
+
+    def clean(self):
+        if not self.solicitud_id:
+            return
+        formalizacion = formalizacion_de(self.solicitud)
+        if formalizacion is None:
+            raise ValidationError('El seguimiento empieza cuando el contrato de adhesión está formalizado.')
+        final_cumplido = Inspeccion.objects.filter(
+            solicitud_id=self.solicitud_id, obligacion=self.Obligacion.FINAL, resultado=self.Resultado.CUMPLE,
+        ).exclude(pk=self.pk)
+        if final_cumplido.exists():
+            raise ValidationError('Ya se verificó el cumplimiento final de este apoyo; no se registran más evaluaciones.')
+
+        errores = {}
+        if self.fecha:
+            if self.fecha > timezone.localdate():
+                errores['fecha'] = 'La fecha de la evaluación no puede ser posterior a hoy.'
+            elif self.fecha < formalizacion.firmado_el:
+                errores['fecha'] = f'La evaluación no puede ser anterior a la firma del contrato ({formalizacion.firmado_el:%d/%m/%Y}).'
+        if self.resultado == self.Resultado.NO_CUMPLE and not (self.observaciones or '').strip():
+            errores['observaciones'] = 'Explica qué obligación no se cumplió.'
+        if self.formato and not es_pdf(self.formato):
+            errores['formato'] = 'El formato debe ser un PDF.'
+        if self.obligacion == self.Obligacion.FINAL:
+            if not Reporte.objects.filter(solicitud_id=self.solicitud_id, tipo=Reporte.Tipo.FINAL).exists():
+                errores['obligacion'] = 'La persona beneficiaria todavía no envía su informe final de actividades.'
+            elif not self.formato:
+                errores['formato'] = 'Adjunta el FO-PB-509-A (Informe final de actividades) firmado.'
+        if errores:
+            raise ValidationError(errores)
+
+
+# ---------- HU-3.3-01 · Vale y entrega de planta ----------
+
+# Programas que donan planta y plazo para recogerla desde que se entrega el vale:
+#   Plantaciones: 30 días (RO PS 8.1.7) · Restauración: 15 días hábiles (RO RHF, Vale de Planta, inciso e)
+PLAZO_RECOLECCION = {
+    'plantaciones': (30, 'naturales'),
+    'restauracion': (15, 'hábiles'),
+}
+
+
+class ValePlanta(models.Model):
+    """Vale de salida de planta: acredita la donación de planta del concepto aprobado. La persona beneficiaria
+    la recoge en el vivero dentro del plazo; si el vale vence sin entrega, se emite uno nuevo.
+    Si la planta se entrega antes de formalizar el contrato, se pide la carta compromiso (RO PS 8.1.6 f)."""
+
+    solicitud = models.ForeignKey(Solicitud, on_delete=models.PROTECT, related_name='vales_planta')
+    numero = models.CharField(max_length=40, unique=True, editable=False)  # VP-PS-2026-0001-1
+    vivero = models.CharField(max_length=150)
+    especies = models.CharField(max_length=250)
+    cantidad = models.PositiveIntegerField(help_text='Número de plantas.')
+    emitido_el = models.DateField(default=timezone.localdate, editable=False)
+    carta_compromiso = models.FileField(upload_to='planta/cartas/%Y/', blank=True)
+    entregado_el = models.DateField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-emitido_el', '-id']
+        verbose_name = 'vale de planta'
+        verbose_name_plural = 'vales de planta'
+
+    def __str__(self):
+        return self.numero or f'Vale de planta de {self.solicitud}'
+
+    @property
+    def fecha_limite(self):
+        """Último día para recoger la planta."""
+        dias, tipo = PLAZO_RECOLECCION.get(self.solicitud.convocatoria.programa.clave, (30, 'naturales'))
+        if tipo == 'hábiles':
+            return sumar_dias_habiles(self.emitido_el, dias)
+        return self.emitido_el + timedelta(days=dias)
+
+    @property
+    def estado(self):
+        if self.entregado_el:
+            return 'ENTREGADO'
+        return 'VENCIDO' if timezone.localdate() > self.fecha_limite else 'VIGENTE'
+
+    def clean(self):
+        if not self.solicitud_id:
+            return
+        solicitud = self.solicitud
+        if solicitud.convocatoria.programa.clave not in PLAZO_RECOLECCION:
+            raise ValidationError('Este programa no entrega planta.')
+        if solicitud.estado != Solicitud.Estado.BENEFICIARIO:
+            raise ValidationError('El vale se emite a personas beneficiarias (aprobadas por el Comité).')
+        if self._state.adding:
+            vigente = [v.numero for v in solicitud.vales_planta.all() if v.estado == 'VIGENTE']
+            if vigente:
+                raise ValidationError(f'La solicitud ya tiene el vale {vigente[0]} vigente; espera a que se entregue o venza.')
+        errores = {}
+        if not self.cantidad:
+            errores['cantidad'] = 'Escribe cuántas plantas ampara el vale.'
+        if self.carta_compromiso and not es_pdf(self.carta_compromiso):
+            errores['carta_compromiso'] = 'La carta compromiso debe ser un PDF.'
+        if self.entregado_el:
+            if self.entregado_el > timezone.localdate():
+                errores['entregado_el'] = 'La fecha de entrega no puede ser posterior a hoy.'
+            elif self.entregado_el < self.emitido_el:
+                errores['entregado_el'] = 'La planta no se puede entregar antes de emitir el vale.'
+            elif self.entregado_el > self.fecha_limite:
+                errores['entregado_el'] = f'El vale venció el {self.fecha_limite:%d/%m/%Y}: emite uno nuevo.'
+            if not self.carta_compromiso and formalizacion_de(solicitud) is None:
+                errores['carta_compromiso'] = 'El contrato aún no se formaliza: adjunta la carta compromiso para entregar la planta.'
+        if errores:
+            raise ValidationError(errores)
+
+    def save(self, *args, **kwargs):
+        if not self.numero:
+            self.numero = f'VP-{self.solicitud.folio}-{self.solicitud.vales_planta.count() + 1}'
+        super().save(*args, **kwargs)

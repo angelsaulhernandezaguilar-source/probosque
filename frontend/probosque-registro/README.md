@@ -66,6 +66,7 @@ Cuentas de demostración del personal (contraseña `probosque2026`, también sal
 | `delegacion.toluca@probosque.test` (una por delegación: `delegacion.amecameca@...`, `delegacion.valle.de.bravo@...`) | Delegación Regional |
 | `juridico@probosque.test` | Unidad Jurídica |
 | `comite@probosque.test` | Instancia Ejecutora / Comité |
+| `vivero@probosque.test` | Responsable de entrega de planta |
 
 Las personas solicitantes crean su cuenta en `#/ingresar`. Ven las solicitudes registradas con el
 correo de su cuenta: para ver las de `datos_prueba`, crea una cuenta con `solicitante1@datos-prueba.mx`.

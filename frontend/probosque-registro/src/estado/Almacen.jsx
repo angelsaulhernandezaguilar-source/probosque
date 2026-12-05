@@ -99,6 +99,53 @@ const formalizacionDesdeApi = (f) => ({
   registradaEl: f.registrada_el,
 });
 
+// ---------- Módulo 3 · Seguimiento ----------
+
+// HU-3.1-01 · Reporte de cumplimiento con sus soportes
+const reporteDesdeApi = (r) => ({
+  id: r.id,
+  solicitud: r.solicitud,
+  tipo: r.tipo, // PERIODICO o FINAL
+  tipoTexto: r.tipo_texto,
+  periodo: r.periodo, // "2026-12"; vacío en el informe final
+  actividades: r.actividades,
+  archivoUrl: r.archivo,
+  archivoNombre: nombreDeArchivo(r.archivo),
+  soportes: r.soportes.map((url) => ({ url, nombre: nombreDeArchivo(url) })),
+  enviadoEl: r.enviado_el,
+});
+
+// HU-3.2-01 · Evaluación de campo o de gabinete
+const inspeccionDesdeApi = (i) => ({
+  id: i.id,
+  solicitud: i.solicitud,
+  modalidad: i.modalidad,
+  modalidadTexto: i.modalidad_texto,
+  obligacion: i.obligacion,
+  obligacionTexto: i.obligacion_texto,
+  fecha: i.fecha,
+  resultado: i.resultado, // CUMPLE o NO_CUMPLE
+  observaciones: i.observaciones,
+  formatoUrl: i.formato,
+  formatoNombre: nombreDeArchivo(i.formato),
+});
+
+// HU-3.3-01 · Vale de salida de planta
+const valeDesdeApi = (v) => ({
+  id: v.id,
+  solicitud: v.solicitud,
+  numero: v.numero,
+  vivero: v.vivero,
+  especies: v.especies,
+  cantidad: v.cantidad,
+  emitidoEl: v.emitido_el,
+  fechaLimite: v.fecha_limite, // último día para recoger la planta (lo calcula Django)
+  estado: v.estado, // VIGENTE, ENTREGADO o VENCIDO
+  cartaCompromisoUrl: v.carta_compromiso,
+  cartaCompromisoNombre: nombreDeArchivo(v.carta_compromiso),
+  entregadoEl: v.entregado_el,
+});
+
 // HU-2.5-01 · Listado de una convocatoria. Mismo formato que tenía cuando vivía en localStorage:
 // { techo, montos: { [idSolicitud]: monto }, aprobadoEl, comprometido, disponible, filas }
 const LISTADO_VACIO = { techo: "", montos: {} };
@@ -350,6 +397,85 @@ export function ProveedorAlmacen({ children }) {
       // La nota de la formalización queda en el historial: se vuelve a pedir la solicitud para verla
       actualizar(await pedir(`/solicitudes/${id}/`));
       return formalizacion;
+    },
+
+    // ---------- Módulo 3 · Seguimiento ----------
+
+    // Beneficiario · HU-3.1-01: sus reportes y las fechas de su contrato (con el token de su cuenta)
+    // { firmadoEl, fechaLimite, reportes: [...] }
+    async leerMisReportes() {
+      const r = await pedir("/reportes/mios/", { conToken: true });
+      return { firmadoEl: r.firmado_el, fechaLimite: r.fecha_limite_obligaciones, reportes: r.reportes.map(reporteDesdeApi) };
+    },
+    // { tipo, periodo, actividades, archivo: File, soportes: [File] }
+    async enviarReporte(solicitudId, { tipo, periodo, actividades, archivo, soportes = [] }) {
+      const datos = new FormData();
+      datos.append("tipo", tipo);
+      datos.append("periodo", periodo ?? "");
+      datos.append("actividades", actividades);
+      datos.append("archivo", archivo);
+      for (const soporte of soportes) datos.append("soportes", soporte); // mismo nombre = varios archivos
+      const reporte = reporteDesdeApi(await pedir("/reportes/mios/", { metodo: "POST", datos, conToken: true }));
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`)); // la nota del envío queda en el historial
+      return reporte;
+    },
+
+    // Área técnica · HU-3.2-01: bitácora (reportes) y evaluaciones de una solicitud
+    async bitacoraDe(solicitudId) {
+      const [reportes, inspecciones] = await Promise.all([
+        pedir(`/reportes/?solicitud=${solicitudId}`),
+        pedir(`/inspecciones/?solicitud=${solicitudId}`),
+      ]);
+      return { reportes: reportes.map(reporteDesdeApi), inspecciones: inspecciones.map(inspeccionDesdeApi) };
+    },
+    // Todas las evaluaciones y reportes, para el resumen de la tabla: { [idSolicitud]: { reportes, inspecciones } }
+    async resumenSeguimiento() {
+      const [reportes, inspecciones] = await Promise.all([pedir("/reportes/"), pedir("/inspecciones/")]);
+      const resumen = {};
+      const de = (id) => (resumen[id] ??= { reportes: [], inspecciones: [] });
+      reportes.map(reporteDesdeApi).forEach((r) => de(r.solicitud).reportes.push(r));
+      inspecciones.map(inspeccionDesdeApi).forEach((i) => de(i.solicitud).inspecciones.push(i));
+      return resumen;
+    },
+    // { modalidad, obligacion, fecha, resultado, observaciones, formato: File | null }
+    async registrarInspeccion(solicitudId, { modalidad, obligacion, fecha, resultado, observaciones, formato }) {
+      const datos = new FormData();
+      datos.append("solicitud", solicitudId);
+      datos.append("modalidad", modalidad);
+      datos.append("obligacion", obligacion);
+      datos.append("fecha", fecha);
+      datos.append("resultado", resultado);
+      datos.append("observaciones", observaciones ?? "");
+      if (formato) datos.append("formato", formato);
+      const inspeccion = inspeccionDesdeApi(await pedir("/inspecciones/", { metodo: "POST", datos }));
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`));
+      return inspeccion;
+    },
+
+    // Responsable de entrega de planta · HU-3.3-01
+    async leerValesPlanta() {
+      return (await pedir("/vales-planta/")).map(valeDesdeApi);
+    },
+    // { vivero, especies, cantidad, cartaCompromiso: File | null }
+    async emitirVale(solicitudId, { vivero, especies, cantidad, cartaCompromiso }) {
+      const datos = new FormData();
+      datos.append("solicitud", solicitudId);
+      datos.append("vivero", vivero);
+      datos.append("especies", especies);
+      datos.append("cantidad", cantidad);
+      if (cartaCompromiso) datos.append("carta_compromiso", cartaCompromiso);
+      const vale = valeDesdeApi(await pedir("/vales-planta/", { metodo: "POST", datos }));
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`));
+      return vale;
+    },
+    // { entregadoEl, cartaCompromiso: File | null }
+    async entregarPlanta(vale, { entregadoEl, cartaCompromiso }) {
+      const datos = new FormData();
+      datos.append("entregado_el", entregadoEl);
+      if (cartaCompromiso) datos.append("carta_compromiso", cartaCompromiso);
+      const entregado = valeDesdeApi(await pedir(`/vales-planta/${vale.id}/entregar/`, { metodo: "POST", datos }));
+      actualizar(await pedir(`/solicitudes/${vale.solicitud}/`));
+      return entregado;
     },
 
     // Delegación Regional · HU-2.1-01

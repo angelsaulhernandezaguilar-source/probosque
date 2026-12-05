@@ -234,6 +234,52 @@ export function contratoDe({ solicitud, convocatoria, resultado, contrato, conVa
   };
 }
 
+// ---------- Vale de salida de planta (HU-3.3-01) ----------
+
+export function valePlantaDe({ solicitud, convocatoria, vale, concepto, plazo }) {
+  return {
+    archivo: `Vale_planta_${vale.numero}.pdf`,
+    titulo: "Vale de salida de planta",
+    subtitulo: "Acredita la donación de planta a la persona beneficiaria del programa",
+    folio: vale.numero,
+    fecha: fechaLarga(vale.emitidoEl),
+    secciones: [
+      {
+        titulo: "Vale",
+        filas: filas([
+          ["Número de vale", vale.numero],
+          ["Folio de proyecto", solicitud.folioProyecto],
+          ["Fecha de emisión", fechaLarga(vale.emitidoEl)],
+          ["Recoger a más tardar", `${fechaLarga(vale.fechaLimite)} (${plazo})`],
+          ["Vivero", vale.vivero],
+        ]),
+      },
+      {
+        titulo: "Planta asignada",
+        filas: filas([
+          ["Concepto aprobado", concepto],
+          ["Especies", vale.especies],
+          ["Cantidad", `${Number(vale.cantidad).toLocaleString("es-MX")} plantas`],
+        ]),
+      },
+      ...seccionExpediente(solicitud, convocatoria),
+      {
+        titulo: "Entrega",
+        filas: filas([
+          ["Carta compromiso", vale.cartaCompromisoNombre || "No se requirió"],
+          ["Planta entregada el", vale.entregadoEl ? fechaLarga(vale.entregadoEl) : "Pendiente"],
+        ]),
+        parrafos: [
+          "La persona beneficiaria debe recoger la planta en el vivero indicado dentro del plazo. Si el vale vence " +
+            "sin que se recoja la planta, debe solicitar uno nuevo.",
+        ],
+      },
+    ],
+    firmas: ["Responsable de entrega de planta", "Persona beneficiaria"],
+    pie: "Vale emitido conforme a las Reglas de Operación vigentes del programa.",
+  };
+}
+
 // ---------- Dictamen jurídico (HU-2.4-01) ----------
 
 export function dictamenDe({ solicitud, convocatoria, campos, dictamen }) {
