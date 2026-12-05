@@ -20,6 +20,11 @@ import Contratos from "./paginas/Contratos";
 import Resultados from "./paginas/Resultados";
 import Seguimiento from "./paginas/Seguimiento";
 import EntregaPlanta from "./paginas/EntregaPlanta";
+import Ministraciones from "./paginas/Ministraciones";
+import SolicitudesCheque from "./paginas/SolicitudesCheque";
+import Pagos from "./paginas/Pagos";
+import PagosDisponibles from "./paginas/PagosDisponibles";
+import Reintegros from "./paginas/Reintegros";
 import { apoyoDe, estadoConvocatoria, fechaLarga, pesos, solicitudDelMismoPredio } from "./utilidades/reglas";
 import DictamenTecnico from "./vistas/DictamenTecnico";
 import EmisionDictamenes from "./vistas/EmisionDictamenes";
@@ -459,7 +464,7 @@ function AvisoConexion() {
 }
 
 export default function App() {
-  const { DIRECCION, DELEGACION, TECNICO, JURIDICO, COMITE, VIVERO } = ROLES;
+  const { DIRECCION, DELEGACION, TECNICO, JURIDICO, COMITE, VIVERO, SERVICIOS, FINANZAS } = ROLES;
   return (
     <ProveedorSesion>
       <ProveedorAlmacen>
@@ -491,6 +496,12 @@ export default function App() {
               {/* Módulo 3 · Seguimiento (el beneficiario envía sus reportes en "Mis solicitudes") */}
               <Route path="/seguimiento" element={<Protegida roles={[TECNICO]}><Seguimiento /></Protegida>} />
               <Route path="/planta" element={<Protegida roles={[VIVERO]}><EntregaPlanta /></Protegida>} />
+              {/* Módulo 4 · Finanzas */}
+              <Route path="/ministraciones" element={<Protegida roles={[COMITE]}><Ministraciones /></Protegida>} />
+              <Route path="/solicitudes-cheque" element={<Protegida roles={[SERVICIOS]}><SolicitudesCheque /></Protegida>} />
+              <Route path="/pagos" element={<Protegida roles={[FINANZAS]}><Pagos /></Protegida>} />
+              <Route path="/pagos-disponibles" element={<Protegida roles={[DELEGACION]}><PagosDisponibles /></Protegida>} />
+              <Route path="/reintegros" element={<Protegida roles={[JURIDICO]}><Reintegros /></Protegida>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>

@@ -171,7 +171,7 @@ X = el servicio la cubre · P = la cubre a medias.
 | N13 | Informar al CASPEG los resultados finales y el informe anual | Protección Forestal | Media | 5.1 X |
 | N14 | Emitir el dictamen jurídico | Unidad Jurídica | Alta | 2.4 X |
 | N15 | Recibir notificaciones de conflicto o cambio de uso de suelo | Unidad Jurídica | Media | 4.2 X |
-| N16 | Dar seguimiento al reintegro de los recursos | Unidad Jurídica | Media | 4.2 X |
+| N16 | Dar seguimiento al reintegro de los recursos | Unidad Jurídica | Media | 4.2 X (requerimiento, notificación y bloqueo; falta registrar la devolución) |
 | N17 | Identificar zonas críticas y "Bosque de Agua" | Zonas Críticas | Alta | 2.2 X |
 | N18 | Integrar el listado de factibles y registrar la autorización del CASPEG | CASPEG | Alta | 2.5 X |
 | N19 | Determinar la graduación y registrar el acuerdo de cierre | CASPEG | Media | 5.1 X, 5.2 P |
@@ -229,6 +229,7 @@ probosque/
 │   ├── registro/                 ← Módulo 1 · convocatoria y registro
 │   ├── aprobacion/               ← Módulo 2 · aprobación
 │   ├── seguimiento/              ← Módulo 3 · seguimiento (reportes, inspecciones y vale de planta)
+│   ├── finanzas/                 ← Módulo 4 · finanzas (ministraciones, pagos y reintegros)
 │   └── media/                    ← archivos subidos (RO, documentos, polígonos)
 ├── frontend/probosque-registro/  ← React 18 + Vite (npm run dev → http://localhost:5173)
 └── docs/                         ← RO, Historias_de_usuario.pdf, arquitectura y pruebas/ (KML de ejemplo)
@@ -255,6 +256,12 @@ probosque/
 | HU-3.1-01 Reportes de cumplimiento | ✅ | `Reporte` (mensual o informe final) + `SoporteReporte` + `/api/reportes/mios/` (con token) + `componentes/ReportesCumplimiento.jsx` en Mis solicitudes cuando el contrato está formalizado |
 | HU-3.2-01 Seguimiento e inspecciones | ✅ | `Inspeccion` (campo o gabinete, obligaciones intermedias o finales, FO-PB-509-A) + `/api/inspecciones/` + pantalla "Seguimiento" (rol Área Técnica) con la bitácora de reportes |
 | HU-3.3-01 Vale y entrega de planta | ✅ | `ValePlanta` (Plantaciones 30 días naturales, RHF 15 hábiles) + `/api/vales-planta/` y `/<id>/entregar/` + pantalla "Entrega de planta" (rol nuevo `vivero`) con el vale en PDF |
+| HU-4.1-01 Gestión de ministraciones | ✅ | `Ministracion` + `esquemas_de()` (esquemas de las RO por programa) + `/api/ministraciones/esquemas/` y `/asignar/` + pantalla "Ministraciones" (rol Comité) |
+| HU-4.1-02 Soportes de la solicitud de cheque | ✅ | `SoporteMinistracion` + `/api/ministraciones/<id>/soportes/` y `/turnar/` + pantalla "Solicitudes de cheque" (rol nuevo `servicios`, Departamento de Servicios Ambientales) |
+| HU-4.1-03 Emisión de cheques o depósitos | ✅ | Campos de pago de `Ministracion` + `/api/ministraciones/<id>/pagar/` + pantalla "Pagos" (rol nuevo `finanzas`) con los datos bancarios del beneficiario |
+| HU-4.1-04 Notificación de pago disponible | ✅ | `/api/ministraciones/<id>/notificar/` (correo) + pantalla "Pagos disponibles" (rol Delegación, solo sus expedientes) |
+| HU-4.2-01 Gestión y notificación de reintegros | ✅ | `Reintegro` + `SoporteReintegro` + `/api/reintegros/` (correo) + pantalla "Reintegros" (rol Jurídico). El bloqueo impide nuevas solicitudes en `Solicitud.clean()` |
+| HU-4.2-02 Consulta del requerimiento de reintegro | ✅ | `/api/reintegros/mios/` (con token) + `componentes/RequerimientoReintegro.jsx` en Mis solicitudes |
 
 ### Backend · app `registro` (módulo 1)
 - Modelos: `Programa` (catálogo de 6 cargado en la migración 0002; `clave` = id que usa React), `Convocatoria`, `Solicitud`, `Documento`.
@@ -277,6 +284,14 @@ probosque/
 - `Inspeccion` (HU-3.2-01): modalidad (campo o gabinete), obligación (intermedia o final), fecha entre la firma y hoy, resultado; observaciones obligatorias si no cumple. La final pide el informe final del beneficiario y el FO-PB-509-A en PDF; con una final que cumple ya no se registran más. No se editan.
 - `ValePlanta` (HU-3.3-01): solo Plantaciones (30 días, RO PS 8.1.7) y RHF (15 días hábiles); estado BENEFICIARIO; un solo vale vigente a la vez; número `VP-<folio>-n`. Estado calculado: VIGENTE, ENTREGADO o VENCIDO (si vence, se emite otro). La entrega va entre la emisión, hoy y la fecha límite, y pide carta compromiso si el contrato aún no se formaliza (RO PS 8.1.6 f).
 - Rutas: `/api/reportes/` (`?solicitud=`), `/api/reportes/mios/` (GET `{firmado_el, fecha_limite_obligaciones, reportes}` y POST multipart, con token), `/api/inspecciones/` (GET/POST multipart), `/api/vales-planta/` (GET/POST multipart) y `/api/vales-planta/<id>/entregar/`.
+
+### Backend · app `finanzas` (módulo 4)
+- Empieza con el contrato formalizado y el monto aprobado por el Comité (`Solicitud.monto_aprobado`). Eventos del historial: `MINISTRACIONES_ASIGNADAS`, `SOLICITUD_CHEQUE_TURNADA`, `PAGO_REGISTRADO`, `PAGO_NOTIFICADO`, `REINTEGRO_NOTIFICADO`.
+- `esquemas_de(solicitud)` (HU-4.1-01): PEG hasta 4 ministraciones iguales (RO PEG 7.1.1 y 7.2.1); MFS 2 con la primera de `apoyo['primera']` (70% ETF / 50% FSC); Capturando Carbono pago único con 5 ha o menos; los demás 70% y 30%. Los centavos del redondeo van a la última. El esquema se cambia mientras ninguna ministración tenga soportes ni esté en trámite.
+- `Ministracion`: PROGRAMADA → EN_TRAMITE (Servicios Ambientales la turna) → PAGADA (Finanzas) + `notificada_el` (Ventanilla). Para turnar (`revisar_turno()`): la anterior pagada, contrato formalizado, soportes requeridos (solicitud de cheque y recibo; en MFS la segunda pide además su entregable, RO MFS 7.2), en PEG al menos un reporte mensual (RO PEG 7.2.1) y, en los programas 70/30, la última pide la evaluación final que cumple (HU-3.2-01). El pago: importe igual al monto, referencia, fecha entre el turno y hoy, comprobante PDF y CLABE si es transferencia.
+- `Reintegro` (HU-4.2-01): causa, motivo, importe (no más de lo pagado), cuenta de PROBOSQUE (CLABE validada), soportes (al menos uno) y `bloqueo` con su determinación en PDF. `bloqueo_de()` busca por correo o nombre completo; `Solicitud.clean()` lo usa al registrar.
+- Correos en `finanzas/notificaciones.py` (consola sin `EMAIL_HOST`). El de pago disponible ES la acción (si falla, no se marca); el de reintegro es aviso (`correo_enviado` en la respuesta).
+- Rutas: `/api/ministraciones/` (`?solicitud=`, `?estado=`), `/esquemas/?solicitud=<id>`, `/asignar/`, `/<id>/soportes/` (multipart), `/<id>/turnar/`, `/<id>/pagar/` (multipart), `/<id>/notificar/`; `/api/reintegros/` (GET y POST multipart) y `/api/reintegros/mios/` (con token).
 
 ### Frontend · `frontend/probosque-registro`
 - Lo bajé de un repositorio de GitHub que ya no se usará; su `.git` viejo quedó respaldado en `~/Desktop/probosque-respaldo/` (fuera del proyecto).
@@ -304,6 +319,7 @@ probosque/
 - Siguientes HU del módulo 2: 2.2 (visita técnica y cruce con `ZonaEspecial`; el dictamen técnico de MFS ya revisa sobreposiciones, falta ANP y zonas), 2.6 (publicar la lista oficial y avisar el resultado en el portal), dictamen técnico de los otros 5 programas.
 - Los soportes bancarios (`/api/formalizaciones/soportes/`) son abiertos como el resto de la API: la CLABE queda expuesta mientras no se cubra la N10.
 - Módulo 3 por definir: la periodicidad de los reportes fuera de Guardabosques, los días festivos en el plazo del vale de RHF y que una evaluación "no cumple" no cambia el estado de la persona (suspensión o baja, N9, es del módulo 4).
+- Módulo 4 por definir: la lista oficial de soportes de la solicitud de cheque (hoy solicitud de cheque y recibo), cuántos reportes mensuales pide cada ministración de PEG, el pago "proporcional al porcentaje realizado" de la segunda ministración, registrar que la persona ya devolvió el reintegro (hoy el bloqueo se quita en el admin) y la suspensión o baja de la persona (N9).
 
 ### Trampas conocidas en esta computadora
 - En Git Bash, `curl` manda los acentos mal codificados: enviar JSON desde un archivo UTF-8 con `--data-binary @archivo.json`.
@@ -325,7 +341,7 @@ Antes hice un proyecto de práctica, también llamado `probosque`, con la app `g
 | `docker compose exec backend python manage.py startapp <nombre>` | Crea una app |
 | `docker compose exec backend python manage.py createsuperuser` | Usuario para el admin |
 | `docker compose exec backend python manage.py datos_prueba` | Carga 6 convocatorias abiertas (con su RO) y 6 solicitudes en cada estado; no duplica (correos `@datos-prueba.mx`) |
-| `docker compose exec backend python manage.py test registro aprobacion seguimiento` | Corre las pruebas (usa una base temporal) |
+| `docker compose exec backend python manage.py test registro aprobacion seguimiento finanzas` | Corre las pruebas (usa una base temporal) |
 | `docker compose exec db psql -U probosque -d probosque` | Entra a la base (`\dt` lista tablas, `\q` sale) |
 | `npm run dev` (en `frontend/probosque-registro`) | Levanta React en http://localhost:5173 |
 | `npm test` / `npm run build` (en `frontend/probosque-registro`) | Pruebas del frontend / compilación |

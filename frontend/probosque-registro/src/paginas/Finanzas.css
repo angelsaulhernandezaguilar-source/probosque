@@ -1,0 +1,61 @@
+/* Módulo 4 · Finanzas. Reutiliza la tabla de Listados.css, el editor de Contratos.css y los campos de
+   Formalizacion.css; aquí solo va lo propio: esquemas de pago, lista de pendientes y casillas. */
+
+/* HU-4.1-01 · Un esquema de pago por opción */
+.fi-esquemas {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+.fi-esquemas legend {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.fi-opcion {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid var(--linea);
+  border-radius: var(--radio-control);
+  cursor: pointer;
+}
+
+.fi-opcion:has(input:checked) {
+  border-color: var(--pino);
+  background: var(--salvia);
+}
+
+.fi-opcion input {
+  margin-top: 4px;
+}
+
+.fi-opcion small {
+  display: block;
+  color: var(--tinta-suave);
+}
+
+/* Motivos que impiden turnar una solicitud de cheque */
+.fi-pendientes {
+  margin: 0 0 16px;
+  padding-left: 20px;
+}
+
+.fi-casilla {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.fi-casilla input {
+  margin-top: 4px;
+}
+
+.fi-importe {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

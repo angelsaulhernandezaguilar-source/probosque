@@ -167,6 +167,16 @@ class Solicitud(models.Model):
                 f'La convocatoria no está abierta. El registro es del {c.fecha_apertura:%d/%m/%Y} '
                 f'al {c.fecha_clausura:%d/%m/%Y}.'
             )
+        # HU-4.2-01: quien tiene un reintegro con bloqueo no puede volver a postularse.
+        # Import aquí adentro porque finanzas importa este archivo (evita el import circular).
+        if self._state.adding:
+            from finanzas.models import bloqueo_de
+            bloqueo = bloqueo_de(self.correo, self.nombres, self.primer_apellido, self.segundo_apellido)
+            if bloqueo:
+                raise ValidationError(
+                    f'La persona tiene un bloqueo por el reintegro pendiente de la solicitud {bloqueo.solicitud.folio}: '
+                    'no puede presentar nuevas solicitudes. Acuda a la Unidad Jurídica de PROBOSQUE.'
+                )
         # RO MFS 7.2: el monto sale de la tabla; si la solicitud no encaja en ninguna modalidad, no se registra
         if self.convocatoria_id and self.convocatoria.programa.clave == PROGRAMA_MFS:
             try:
