@@ -29,6 +29,8 @@ urlpatterns = [
     path('api/', include('registro.urls')),
     # Módulo 2: aprobación
     path('api/', include('aprobacion.urls')),
+    # Módulo 3: seguimiento
+    path('api/', include('seguimiento.urls')),
 ]
 
 # Solo en desarrollo: Django sirve los archivos subidos (carpeta media/)

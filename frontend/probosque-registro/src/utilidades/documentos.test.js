@@ -102,6 +102,8 @@ describe("pantallas por rol", () => {
     expect(rutas({ rol: ROLES.JURIDICO })).toEqual(["/", "/dictamenes", "/resultados", "/contratos"]);
     expect(rutas({ rol: ROLES.COMITE })).toEqual(["/", "/listados", "/resultados", "/adhesion", "/formalizacion", "/beneficiarios"]);
     expect(rutas({ rol: ROLES.DIRECCION })).toEqual(["/", "/publicar", "/beneficiarios"]);
+    expect(rutas({ rol: ROLES.TECNICO })).toEqual(["/", "/dictamen-tecnico", "/seguimiento"]);
+    expect(rutas({ rol: ROLES.VIVERO })).toEqual(["/", "/planta"]);
   });
 
   it("hay una cuenta de ventanilla por cada delegación", () => {

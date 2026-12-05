@@ -1,0 +1,50 @@
+/* HU-3.1-01 · Reportes de cumplimiento (Mis solicitudes). También lo usa la bitácora del área técnica. */
+.rc-lista {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.rc-lista li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 12px 16px;
+  border: 1px solid var(--linea);
+  border-radius: var(--radio-control);
+}
+
+/* "diciembre de 2026" → "Diciembre de 2026" (solo la primera letra) */
+.rc-lista strong {
+  display: block;
+}
+
+.rc-lista strong::first-letter {
+  text-transform: uppercase;
+}
+
+.rc-lista small {
+  display: block;
+  color: var(--tinta-suave);
+}
+
+.rc-lista p {
+  margin: 6px 0 0;
+}
+
+.rc-archivos {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+
+.rc-vacio {
+  color: var(--tinta-suave);
+}
+
+.rc-formulario {
+  margin-top: 8px;
+}

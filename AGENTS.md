@@ -158,7 +158,7 @@ X = el servicio la cubre · P = la cubre a medias.
 |---|---|---|---|---|
 | N1 | Presentar la Solicitud Única | Núcleo agrario | Alta | 1.2 X |
 | N2 | Dar a conocer el resultado | Núcleo agrario | Media | 2.6 X |
-| N3 | Entregar los reportes mensuales de actividades | Guardabosque | Alta | 3.1 P (falta evidencia georreferenciada y Anexo Técnico) |
+| N3 | Entregar los reportes mensuales de actividades | Guardabosque | Alta | 3.1 P (el reporte mensual con soportes ya está en el sistema; falta evidencia georreferenciada y Anexo Técnico) |
 | N4 | Integrar y digitalizar los expedientes | Delegación Regional Forestal | Alta | 2.1 X, 1.2 X |
 | N5 | Controlar los plazos del trámite | Protección Forestal | Media | 1.1, 1.2, 2.8 P (nadie calcula los 45 días hábiles) |
 | N6 | Identificar zonas estratégicas (Anexo Técnico) | Protección Forestal | Media | 2.2 X, 3.1 P |
@@ -227,7 +227,8 @@ probosque/
 │   ├── requirements.txt          ← Django 5.2, DRF, DRF-GIS, django-filter, cors, drf-spectacular, psycopg
 │   ├── config/                   ← settings y urls (admin/, api/, api/docs/, media/)
 │   ├── registro/                 ← Módulo 1 · convocatoria y registro
-│   ├── aprobacion/               ← Módulo 2 · aprobación (por ahora HU-2.1 y HU-2.4)
+│   ├── aprobacion/               ← Módulo 2 · aprobación
+│   ├── seguimiento/              ← Módulo 3 · seguimiento (reportes, inspecciones y vale de planta)
 │   └── media/                    ← archivos subidos (RO, documentos, polígonos)
 ├── frontend/probosque-registro/  ← React 18 + Vite (npm run dev → http://localhost:5173)
 └── docs/                         ← RO, Historias_de_usuario.pdf, arquitectura y pruebas/ (KML de ejemplo)
@@ -251,6 +252,9 @@ probosque/
 | HU-2.4-01 Dictamen jurídico | ✅ | `Dictamen` + `/api/dictamenes/` + pantalla Dictámenes |
 | HU-2.8-01 Formalización del contrato | ✅ | `Formalizacion` (fecha de firma, contrato firmado en PDF, fecha límite de obligaciones) + `/api/formalizaciones/` + pantalla "Formalización" (Comité/Instancia Ejecutora). Pide contrato enviado y datos bancarios; anota `CONTRATO_FORMALIZADO` en el historial |
 | HU-2.9-01 Datos bancarios | ✅ | `CuentaBancaria` + `estado_cuenta` + `/api/cuentas-bancarias/mia/` (con token del beneficiario) + `componentes/DatosBancarios.jsx` en Mis solicitudes. Después de formalizar ya no se cambia |
+| HU-3.1-01 Reportes de cumplimiento | ✅ | `Reporte` (mensual o informe final) + `SoporteReporte` + `/api/reportes/mios/` (con token) + `componentes/ReportesCumplimiento.jsx` en Mis solicitudes cuando el contrato está formalizado |
+| HU-3.2-01 Seguimiento e inspecciones | ✅ | `Inspeccion` (campo o gabinete, obligaciones intermedias o finales, FO-PB-509-A) + `/api/inspecciones/` + pantalla "Seguimiento" (rol Área Técnica) con la bitácora de reportes |
+| HU-3.3-01 Vale y entrega de planta | ✅ | `ValePlanta` (Plantaciones 30 días naturales, RHF 15 hábiles) + `/api/vales-planta/` y `/<id>/entregar/` + pantalla "Entrega de planta" (rol nuevo `vivero`) con el vale en PDF |
 
 ### Backend · app `registro` (módulo 1)
 - Modelos: `Programa` (catálogo de 6 cargado en la migración 0002; `clave` = id que usa React), `Convocatoria`, `Solicitud`, `Documento`.
@@ -266,6 +270,13 @@ probosque/
 - `CuentaBancaria` (HU-2.9-01, uno a uno con `Solicitud`): CLABE con dígito de control, titular, banco y `estado_cuenta` (PDF/JPG/PNG). Solo si la solicitud es BENEFICIARIO y no está formalizada. Es la única ruta que pide token (`IsAuthenticated`): React lo manda con `pedir(..., { conToken: true })`.
 - `Formalizacion` (HU-2.8-01, uno a uno con `Solicitud`, aparte de `Contrato` porque el Comité puede enviar sin que Jurídica lo guarde): requiere el evento `CONTRATO_ENVIADO`, datos bancarios, firma entre el envío y hoy y fecha límite posterior a la firma.
 - Rutas: `/api/expedientes/<id>/aceptar/`, `/api/expedientes/<id>/rechazar/` (`{"faltantes": "..."}`), `/api/dictamenes/`, `/api/dictamenes/evaluacion-tecnica/?solicitud=<id>`, `/api/cuentas-bancarias/mia/` (GET/POST con token), `/api/formalizaciones/`, `/api/formalizaciones/soportes/?solicitud=<id>` y `/api/formalizaciones/registrar/` (multipart). Usa `SimpleRouter` para no duplicar la raíz `/api/`.
+
+### Backend · app `seguimiento` (módulo 3)
+- Todo empieza con la `Formalizacion` del contrato (HU-2.8-01): de ahí salen la fecha de firma y la fecha límite de las obligaciones. Cada acción anota un evento en el historial (`REPORTE_ENVIADO`, `INSPECCION_REGISTRADA`, `VALE_PLANTA_EMITIDO`, `PLANTA_ENTREGADA`).
+- `Reporte` (HU-3.1-01): `PERIODICO` uno por mes (`periodo` AAAA-MM entre el mes de la firma y el actual, sin pasar de la fecha límite) o `FINAL` (uno solo). PDF obligatorio y soportes PDF/JPG/PNG. Por definir: la periodicidad de los programas cuyas RO no la fijan (todos reportan por mes).
+- `Inspeccion` (HU-3.2-01): modalidad (campo o gabinete), obligación (intermedia o final), fecha entre la firma y hoy, resultado; observaciones obligatorias si no cumple. La final pide el informe final del beneficiario y el FO-PB-509-A en PDF; con una final que cumple ya no se registran más. No se editan.
+- `ValePlanta` (HU-3.3-01): solo Plantaciones (30 días, RO PS 8.1.7) y RHF (15 días hábiles); estado BENEFICIARIO; un solo vale vigente a la vez; número `VP-<folio>-n`. Estado calculado: VIGENTE, ENTREGADO o VENCIDO (si vence, se emite otro). La entrega va entre la emisión, hoy y la fecha límite, y pide carta compromiso si el contrato aún no se formaliza (RO PS 8.1.6 f).
+- Rutas: `/api/reportes/` (`?solicitud=`), `/api/reportes/mios/` (GET `{firmado_el, fecha_limite_obligaciones, reportes}` y POST multipart, con token), `/api/inspecciones/` (GET/POST multipart), `/api/vales-planta/` (GET/POST multipart) y `/api/vales-planta/<id>/entregar/`.
 
 ### Frontend · `frontend/probosque-registro`
 - Lo bajé de un repositorio de GitHub que ya no se usará; su `.git` viejo quedó respaldado en `~/Desktop/probosque-respaldo/` (fuera del proyecto).
@@ -292,6 +303,7 @@ probosque/
 - Invitar al equipo como colaboradores del repositorio (Settings → Collaborators).
 - Siguientes HU del módulo 2: 2.2 (visita técnica y cruce con `ZonaEspecial`; el dictamen técnico de MFS ya revisa sobreposiciones, falta ANP y zonas), 2.6 (publicar la lista oficial y avisar el resultado en el portal), dictamen técnico de los otros 5 programas.
 - Los soportes bancarios (`/api/formalizaciones/soportes/`) son abiertos como el resto de la API: la CLABE queda expuesta mientras no se cubra la N10.
+- Módulo 3 por definir: la periodicidad de los reportes fuera de Guardabosques, los días festivos en el plazo del vale de RHF y que una evaluación "no cumple" no cambia el estado de la persona (suspensión o baja, N9, es del módulo 4).
 
 ### Trampas conocidas en esta computadora
 - En Git Bash, `curl` manda los acentos mal codificados: enviar JSON desde un archivo UTF-8 con `--data-binary @archivo.json`.
@@ -313,7 +325,7 @@ Antes hice un proyecto de práctica, también llamado `probosque`, con la app `g
 | `docker compose exec backend python manage.py startapp <nombre>` | Crea una app |
 | `docker compose exec backend python manage.py createsuperuser` | Usuario para el admin |
 | `docker compose exec backend python manage.py datos_prueba` | Carga 6 convocatorias abiertas (con su RO) y 6 solicitudes en cada estado; no duplica (correos `@datos-prueba.mx`) |
-| `docker compose exec backend python manage.py test registro aprobacion` | Corre las pruebas (usa una base temporal) |
+| `docker compose exec backend python manage.py test registro aprobacion seguimiento` | Corre las pruebas (usa una base temporal) |
 | `docker compose exec db psql -U probosque -d probosque` | Entra a la base (`\dt` lista tablas, `\q` sale) |
 | `npm run dev` (en `frontend/probosque-registro`) | Levanta React en http://localhost:5173 |
 | `npm test` / `npm run build` (en `frontend/probosque-registro`) | Pruebas del frontend / compilación |

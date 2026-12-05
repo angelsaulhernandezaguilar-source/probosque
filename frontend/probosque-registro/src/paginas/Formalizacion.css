@@ -59,3 +59,8 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Botones junto al título o dentro de una celda (Entrega de planta) */
+.fo-acciones.fo-acciones--junto {
+  margin-top: 0;
+}

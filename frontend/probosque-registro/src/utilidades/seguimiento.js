@@ -1,0 +1,121 @@
+// Módulo 3 · Seguimiento. Reglas puras (sin React) que repiten las de Django para avisar antes de enviar;
+// el backend las vuelve a revisar. Las pantallas son componentes/ReportesCumplimiento.jsx (HU-3.1-01),
+// paginas/Seguimiento.jsx (HU-3.2-01) y paginas/EntregaPlanta.jsx (HU-3.3-01).
+
+// La formalización del contrato (HU-2.8-01) queda en el historial con este evento: ahí empieza el seguimiento
+export const estaFormalizada = (solicitud) =>
+  (solicitud?.historial ?? []).some((h) => h.evento === "CONTRATO_FORMALIZADO");
+
+export const mesDe = (iso) => String(iso ?? "").slice(0, 7); // "2026-12-04" → "2026-12"
+
+const NOMBRES_MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+  "septiembre", "octubre", "noviembre", "diciembre"];
+
+// "2026-12" → "diciembre de 2026"
+export function mesLargo(periodo) {
+  const [anio, mes] = String(periodo ?? "").split("-");
+  const nombre = NOMBRES_MES[Number(mes) - 1];
+  return nombre ? `${nombre} de ${anio}` : "";
+}
+
+// Meses que la persona puede reportar: del mes de la firma al mes actual, sin pasar de la fecha límite.
+// Los que ya envió no se ofrecen. Del más reciente al más antiguo (lo normal es reportar el mes en curso).
+export function periodosPendientes(firmadoEl, fechaLimite, hoy, enviados = []) {
+  const hasta = [mesDe(hoy), mesDe(fechaLimite)].sort()[0];
+  const periodos = [];
+  let [anio, mes] = mesDe(firmadoEl).split("-").map(Number);
+  for (let periodo = mesDe(firmadoEl); periodo && periodo <= hasta; ) {
+    if (!enviados.includes(periodo)) periodos.push(periodo);
+    mes += 1;
+    if (mes > 12) [anio, mes] = [anio + 1, 1];
+    periodo = `${anio}-${String(mes).padStart(2, "0")}`;
+  }
+  return periodos.reverse();
+}
+
+const extension = (archivo) => String(archivo?.name ?? "").toLowerCase().split(".").pop();
+const FORMATOS_SOPORTE = ["pdf", "jpg", "jpeg", "png"];
+
+// HU-3.1-01 · Devuelve { campo: mensaje }; vacío = todo bien
+export function validarReporte({ tipo, periodo, actividades, archivo, soportes = [] }) {
+  const errores = {};
+  if (tipo === "PERIODICO" && !periodo) errores.periodo = "Elige el mes que reportas.";
+  if (!String(actividades ?? "").trim()) errores.actividades = "Describe las actividades que realizaste.";
+  if (!archivo) errores.archivo = "Adjunta tu reporte en PDF con el formato establecido.";
+  else if (extension(archivo) !== "pdf") errores.archivo = "El reporte debe ser un PDF.";
+  const malos = soportes.filter((s) => !FORMATOS_SOPORTE.includes(extension(s))).map((s) => s.name);
+  if (malos.length) errores.soportes = `Solo se aceptan PDF, JPG o PNG: ${malos.join(", ")}.`;
+  return errores;
+}
+
+// HU-3.2-01 · firmadoEl: fecha de firma del contrato · tieneInformeFinal: la persona ya envió su informe final
+export function validarInspeccion({ modalidad, obligacion, fecha, resultado, observaciones, formato }, { firmadoEl, hoy, tieneInformeFinal }) {
+  const errores = {};
+  if (!modalidad) errores.modalidad = "Elige si la evaluación fue de campo o de gabinete.";
+  if (!obligacion) errores.obligacion = "Elige qué obligaciones se evaluaron.";
+  else if (obligacion === "FINAL" && !tieneInformeFinal) {
+    errores.obligacion = "La persona beneficiaria todavía no envía su informe final de actividades.";
+  }
+  if (!fecha) errores.fecha = "Captura la fecha de la evaluación.";
+  else if (fecha > hoy) errores.fecha = "La fecha no puede ser posterior a hoy.";
+  else if (firmadoEl && fecha < firmadoEl) errores.fecha = "La evaluación no puede ser anterior a la firma del contrato.";
+  if (!resultado) errores.resultado = "Elige el resultado.";
+  else if (resultado === "NO_CUMPLE" && !String(observaciones ?? "").trim()) {
+    errores.observaciones = "Explica qué obligación no se cumplió.";
+  }
+  if (formato && extension(formato) !== "pdf") errores.formato = "El formato debe ser un PDF.";
+  else if (obligacion === "FINAL" && !formato) errores.formato = "Adjunta el FO-PB-509-A (Informe final de actividades) firmado.";
+  return errores;
+}
+
+// ---------- HU-3.3-01 · Vale y entrega de planta ----------
+
+// Programas que donan planta y plazo para recogerla (igual que PLAZO_RECOLECCION en Django)
+export const PLAZO_RECOLECCION = {
+  plantaciones: "30 días naturales",
+  restauracion: "15 días hábiles",
+};
+
+// Concepto aprobado que respalda la planta: Plantaciones elige un concepto; Restauración captura hectáreas por concepto
+const CONCEPTOS_RHF = {
+  restauracionIntegral: "Restauración forestal integral",
+  bosquesAgua: "Bosques de Agua",
+  preservacionReforestacion2022: "Preservación de reforestaciones 2022",
+  preservacionReforestacion2023: "Preservación de reforestaciones 2023",
+  preservacionReforestacion2024: "Preservación de reforestaciones 2024",
+};
+
+export function conceptoDePlanta(solicitud, nombreConcepto) {
+  if (solicitud.programa === "plantaciones") {
+    return [nombreConcepto(solicitud.concepto), solicitud.superficie && `${solicitud.superficie} ha`].filter(Boolean).join(" · ");
+  }
+  return Object.entries(CONCEPTOS_RHF)
+    .filter(([campo]) => Number(solicitud[campo]) > 0)
+    .map(([campo, nombre]) => `${nombre} (${solicitud[campo]} ha)`)
+    .join(", ") || "Restauración hidrológico-forestal";
+}
+
+export const ETIQUETA_VALE ={ VIGENTE: "Vigente", ENTREGADO: "Planta entregada", VENCIDO: "Vencido" };
+export const TONO_VALE = { VIGENTE: "app-etiqueta--alerta", VENCIDO: "app-etiqueta--cerrada" };
+
+export function validarVale({ vivero, especies, cantidad }) {
+  const errores = {};
+  if (!String(vivero ?? "").trim()) errores.vivero = "Escribe el vivero donde se recoge la planta.";
+  if (!String(especies ?? "").trim()) errores.especies = "Escribe las especies que ampara el vale.";
+  if (!Number.isInteger(Number(cantidad)) || Number(cantidad) <= 0) errores.cantidad = "Escribe cuántas plantas (número entero mayor que cero).";
+  return errores;
+}
+
+// vale: { emitidoEl, fechaLimite, cartaCompromisoUrl } · formalizada: el contrato ya se firmó
+export function validarEntrega({ entregadoEl, cartaCompromiso }, vale, { hoy, formalizada }) {
+  const errores = {};
+  if (!entregadoEl) errores.entregadoEl = "Captura la fecha de entrega.";
+  else if (entregadoEl > hoy) errores.entregadoEl = "La fecha de entrega no puede ser posterior a hoy.";
+  else if (entregadoEl < vale.emitidoEl) errores.entregadoEl = "La planta no se puede entregar antes de emitir el vale.";
+  else if (entregadoEl > vale.fechaLimite) errores.entregadoEl = "El vale ya venció: emite uno nuevo.";
+  if (cartaCompromiso && extension(cartaCompromiso) !== "pdf") errores.cartaCompromiso = "La carta compromiso debe ser un PDF.";
+  else if (!cartaCompromiso && !vale.cartaCompromisoUrl && !formalizada) {
+    errores.cartaCompromiso = "El contrato aún no se formaliza: adjunta la carta compromiso.";
+  }
+  return errores;
+}

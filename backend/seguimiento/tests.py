@@ -1,0 +1,248 @@
+from datetime import timedelta
+
+from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
+from rest_framework.authtoken.models import Token
+from rest_framework.test import APITestCase
+
+from aprobacion.models import Formalizacion
+from registro.models import Convocatoria, Programa, Solicitud
+from registro.plazos import sumar_dias_habiles
+
+from .models import Reporte, ValePlanta, mes_de
+
+
+def pdf(nombre='archivo.pdf'):
+    return SimpleUploadedFile(nombre, b'%PDF prueba')
+
+
+class BaseSeguimiento(APITestCase):
+    """Deja lista una persona beneficiaria (estado BENEFICIARIO) del programa indicado.
+    No recorre los módulos 1 y 2: eso ya lo prueban registro y aprobacion."""
+    programa = 'guardabosques'
+
+    def setUp(self):
+        self.hoy = timezone.localdate()
+        convocatoria = Convocatoria.objects.create(
+            programa=Programa.objects.get(clave=self.programa), texto='Prueba',
+            fecha_apertura=self.hoy - timedelta(days=200), fecha_clausura=self.hoy + timedelta(days=60),
+        )
+        self.solicitud = Solicitud.objects.create(
+            convocatoria=convocatoria, tipo_persona='Núcleo Agrario', nombres='Ejido', primer_apellido='Prueba',
+            telefono='7221234567', correo='p@correo.mx', delegacion='Toluca',
+        )
+        Solicitud.objects.filter(pk=self.solicitud.pk).update(
+            estado=Solicitud.Estado.BENEFICIARIO, folio_proyecto=f'{self.solicitud.folio}-P', monto_aprobado=25550,
+        )
+        self.solicitud.refresh_from_db()
+
+    def formalizar(self, firmado=None):
+        return Formalizacion.objects.create(
+            solicitud=self.solicitud, firmado_el=firmado or self.hoy - timedelta(days=90),
+            contrato_firmado=pdf('contrato.pdf'), fecha_limite_obligaciones=self.hoy + timedelta(days=270),
+        )
+
+    def entrar_como_beneficiario(self):
+        usuario = User.objects.create_user(username='p@correo.mx', password='clave-segura')
+        Solicitud.objects.filter(pk=self.solicitud.pk).update(usuario=usuario)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {Token.objects.create(user=usuario).key}')
+
+    def eventos(self):
+        self.solicitud.refresh_from_db()
+        return [h.get('evento') for h in self.solicitud.historial]
+
+
+class ReportesTests(BaseSeguimiento):
+    """HU-3.1-01 · Reportes de cumplimiento."""
+
+    def enviar(self, tipo='PERIODICO', periodo=None, soportes=(), actividades='Recorridos de vigilancia.'):
+        datos = {'tipo': tipo, 'actividades': actividades, 'archivo': pdf('reporte.pdf'), 'soportes': list(soportes)}
+        if tipo == 'PERIODICO':
+            datos['periodo'] = periodo or mes_de(self.hoy)
+        return self.client.post('/api/reportes/mios/', datos, format='multipart')
+
+    def test_sin_token_no_se_envian_reportes(self):
+        self.formalizar()
+        self.assertIn(self.enviar().status_code, (401, 403))
+
+    def test_antes_de_formalizar_no_se_reporta(self):
+        self.entrar_como_beneficiario()
+        r = self.enviar()
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('formalizar el contrato', str(r.data))
+
+    def test_beneficiario_envia_y_consulta_su_reporte_con_soportes(self):
+        self.formalizar()
+        self.entrar_como_beneficiario()
+        fotos = [SimpleUploadedFile('recorrido1.jpg', b'jpg'), SimpleUploadedFile('recorrido2.png', b'png')]
+        r = self.enviar(soportes=fotos)
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['periodo'], mes_de(self.hoy))
+        self.assertEqual(len(r.data['soportes']), 2)
+        self.assertIn('REPORTE_ENVIADO', self.eventos())
+
+        mios = self.client.get('/api/reportes/mios/').data
+        self.assertEqual(len(mios['reportes']), 1)
+        self.assertEqual(mios['firmado_el'], self.hoy - timedelta(days=90))  # para calcular los meses que puede reportar
+        # El área técnica consulta la bitácora sin token
+        self.client.credentials()
+        bitacora = self.client.get(f'/api/reportes/?solicitud={self.solicitud.id}').data
+        self.assertEqual(bitacora[0]['tipo_texto'], 'Reporte periódico')
+
+    def test_no_se_repite_ni_se_adelanta_un_periodo(self):
+        self.formalizar()
+        self.entrar_como_beneficiario()
+        self.assertEqual(self.enviar().status_code, 200)
+        r = self.enviar()
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('Ya enviaste el reporte', str(r.data['periodo']))
+        siguiente = mes_de(self.hoy + timedelta(days=32))
+        self.assertEqual(self.enviar(periodo=siguiente).status_code, 400)  # mes que no ha llegado
+        antes_de_firmar = mes_de(self.hoy - timedelta(days=150))
+        self.assertEqual(self.enviar(periodo=antes_de_firmar).status_code, 400)
+        self.assertEqual(self.enviar(periodo='2026-13').status_code, 400)
+
+    def test_un_soporte_con_formato_no_permitido_no_guarda_nada(self):
+        self.formalizar()
+        self.entrar_como_beneficiario()
+        r = self.enviar(soportes=[SimpleUploadedFile('virus.exe', b'MZ')])
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('virus.exe', str(r.data['soportes']))
+        self.assertFalse(Reporte.objects.exists())
+
+    def test_informe_final_solo_una_vez(self):
+        self.formalizar()
+        self.entrar_como_beneficiario()
+        r = self.enviar(tipo='FINAL')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['periodo'], '')
+        r = self.enviar(tipo='FINAL')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('informe final', str(r.data))
+
+
+class InspeccionesTests(BaseSeguimiento):
+    """HU-3.2-01 · Seguimiento e inspecciones."""
+
+    def registrar(self, obligacion='INTERMEDIA', resultado='CUMPLE', fecha=None, observaciones='', formato=None):
+        datos = {
+            'solicitud': self.solicitud.id, 'modalidad': 'GABINETE', 'obligacion': obligacion,
+            'fecha': (fecha or self.hoy).isoformat(), 'resultado': resultado, 'observaciones': observaciones,
+        }
+        if formato:
+            datos['formato'] = formato
+        return self.client.post('/api/inspecciones/', datos, format='multipart')
+
+    def test_antes_de_formalizar_no_hay_seguimiento(self):
+        r = self.registrar()
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('formalizado', str(r.data))
+
+    def test_registra_una_evaluacion_intermedia(self):
+        self.formalizar()
+        r = self.registrar()
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data['obligacion_texto'], 'Obligaciones intermedias')
+        self.assertIn('INSPECCION_REGISTRADA', self.eventos())
+        self.assertEqual(len(self.client.get(f'/api/inspecciones/?solicitud={self.solicitud.id}').data), 1)
+
+    def test_no_cumple_pide_observaciones_y_la_fecha_no_es_futura(self):
+        self.formalizar()
+        r = self.registrar(resultado='NO_CUMPLE')
+        self.assertIn('observaciones', r.data)
+        r = self.registrar(fecha=self.hoy + timedelta(days=1))
+        self.assertIn('fecha', r.data)
+        r = self.registrar(fecha=self.hoy - timedelta(days=120))  # antes de la firma
+        self.assertIn('fecha', r.data)
+
+    def test_evaluacion_final_necesita_el_informe_final_y_el_fo_pb_509_a(self):
+        self.formalizar()
+        r = self.registrar(obligacion='FINAL', formato=pdf('FO-PB-509-A.pdf'))
+        self.assertIn('informe final', str(r.data['obligacion']))
+        Reporte.objects.create(solicitud=self.solicitud, tipo='FINAL', actividades='Todo', archivo=pdf())
+        r = self.registrar(obligacion='FINAL')
+        self.assertIn('FO-PB-509-A', str(r.data['formato']))
+        r = self.registrar(obligacion='FINAL', formato=pdf('FO-PB-509-A.pdf'))
+        self.assertEqual(r.status_code, 201, r.data)
+        # Con el cumplimiento final verificado ya no se registran más evaluaciones
+        r = self.registrar()
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('cumplimiento final', str(r.data))
+
+    def test_no_se_editan_las_evaluaciones(self):
+        self.formalizar()
+        inspeccion = self.registrar().data['id']
+        self.assertEqual(self.client.patch(f'/api/inspecciones/{inspeccion}/', {'resultado': 'NO_CUMPLE'}).status_code, 405)
+
+
+class ValePlantaTests(BaseSeguimiento):
+    """HU-3.3-01 · Vale y entrega de planta."""
+    programa = 'plantaciones'
+
+    def emitir(self, carta=None):
+        datos = {'solicitud': self.solicitud.id, 'vivero': 'Vivero Santa Cruz', 'especies': 'Pinus greggii', 'cantidad': 1100}
+        if carta:
+            datos['carta_compromiso'] = carta
+        return self.client.post('/api/vales-planta/', datos, format='multipart')
+
+    def entregar(self, vale, fecha=None, carta=None):
+        datos = {'entregado_el': (fecha or self.hoy).isoformat()}
+        if carta:
+            datos['carta_compromiso'] = carta
+        return self.client.post(f'/api/vales-planta/{vale}/entregar/', datos, format='multipart')
+
+    def test_programa_sin_planta_no_emite_vale(self):
+        guardabosques = Programa.objects.get(clave='guardabosques')
+        Convocatoria.objects.filter(pk=self.solicitud.convocatoria_id).update(programa=guardabosques)
+        r = self.emitir()
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('no entrega planta', str(r.data))
+
+    def test_emite_el_vale_con_30_dias_para_recoger(self):
+        r = self.emitir()
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data['numero'], f'VP-{self.solicitud.folio}-1')
+        self.assertEqual(r.data['fecha_limite'], (self.hoy + timedelta(days=30)).isoformat())
+        self.assertEqual(r.data['estado'], 'VIGENTE')
+        self.assertIn('VALE_PLANTA_EMITIDO', self.eventos())
+        r = self.emitir()  # ya tiene uno vigente
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('vigente', str(r.data))
+
+    def test_sin_contrato_formalizado_la_entrega_pide_carta_compromiso(self):
+        vale = self.emitir().data['id']
+        r = self.entregar(vale)
+        self.assertIn('carta compromiso', str(r.data['carta_compromiso']))
+        r = self.entregar(vale, carta=pdf('carta.pdf'))
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['estado'], 'ENTREGADO')
+        self.assertIn('PLANTA_ENTREGADA', self.eventos())
+        self.assertEqual(self.entregar(vale, carta=pdf('carta.pdf')).status_code, 400)  # ya se entregó
+
+    def test_con_contrato_formalizado_no_hace_falta_la_carta(self):
+        self.formalizar()
+        vale = self.emitir().data['id']
+        self.assertEqual(self.entregar(vale).status_code, 200)
+
+    def test_vale_vencido_no_se_entrega_y_se_emite_otro(self):
+        self.formalizar()
+        vale = self.emitir().data['id']
+        ValePlanta.objects.filter(pk=vale).update(emitido_el=self.hoy - timedelta(days=31))
+        self.assertEqual(self.client.get(f'/api/vales-planta/{vale}/').data['estado'], 'VENCIDO')
+        r = self.entregar(vale, fecha=self.hoy)
+        self.assertIn('venció', str(r.data['entregado_el']))
+        r = self.emitir()
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data['numero'], f'VP-{self.solicitud.folio}-2')
+
+
+class ValePlantaRestauracionTests(BaseSeguimiento):
+    programa = 'restauracion'
+
+    def test_restauracion_da_15_dias_habiles(self):
+        r = self.client.post('/api/vales-planta/', {
+            'solicitud': self.solicitud.id, 'vivero': 'Vivero Toluca', 'especies': 'Encino', 'cantidad': 500,
+        }, format='multipart')
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data['fecha_limite'], sumar_dias_habiles(self.hoy, 15).isoformat())

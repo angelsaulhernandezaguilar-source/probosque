@@ -4,6 +4,8 @@ import { ESTADOS, ESTADO_CORTO, ETIQUETA_ESTADO, TONO_ESTADO, nombrePrograma } f
 import { campoVisible, camposDeConvocatoria, etiquetaCompleta, formatearRespuesta } from "../datos/camposFormulario";
 import ZonaArchivo from "../componentes/ZonaArchivo";
 import DatosBancarios from "../componentes/DatosBancarios";
+import ReportesCumplimiento from "../componentes/ReportesCumplimiento";
+import { estaFormalizada } from "../utilidades/seguimiento";
 import { useAlmacen } from "../estado/Almacen";
 import { useSesion } from "../estado/Sesion";
 import EnlaceUbicacion from "../componentes/EnlaceUbicacion";
@@ -276,7 +278,11 @@ export default function Estatus() {
       {/* HU-2.9-01: ya aprobada, el siguiente paso es capturar la cuenta donde se deposita el apoyo.
           Solo para la solicitud ligada a esta cuenta de beneficiario (sesiones viejas no traen folio). */}
       {solicitud?.estado === ESTADOS.BENEFICIARIO && (!usuario.folio || usuario.folio === solicitud.folio) && (
-        <DatosBancarios />
+        <>
+          <DatosBancarios />
+          {/* HU-3.1-01: con el contrato formalizado empieza la entrega de reportes de cumplimiento */}
+          {estaFormalizada(solicitud) && <ReportesCumplimiento solicitudId={solicitud.id} />}
+        </>
       )}
 
       {solicitud && (
