@@ -47,8 +47,16 @@ def motivo_sin_verificacion(s):
     La pantalla lo muestra antes del formulario y clean() lo usa para rechazar."""
     if not es_rhf(s):
         return 'La verificación técnica final está, por ahora, en el programa Restauración Hidrológico-Forestal.'
-    if formalizacion_de(s) is None or not hasattr(s, 'contrato'):
-        return 'Primero se formaliza el contrato de adhesión: la verificación compara contra él.'
+    # Son dos registros distintos: el contrato que estructura la Unidad Jurídica (superficie, HU-2.7-01) y la
+    # formalización con la firma (HU-2.8-01). El Comité puede formalizar sin que Jurídica guarde el contrato,
+    # por eso se dice cuál de los dos falta y en qué pantalla se resuelve.
+    if not hasattr(s, 'contrato'):
+        return ('Falta el contrato de adhesión de la Unidad Jurídica en el sistema (pantalla "Contratos", HU-2.7-01): '
+                'la verificación compara las hectáreas trabajadas contra su superficie. Jurídica puede generarlo '
+                'aunque el contrato ya esté formalizado.')
+    if formalizacion_de(s) is None:
+        return ('Falta formalizar el contrato de adhesión (pantalla "Formalización" del Comité, HU-2.8-01): '
+                'la verificación se hace después de la firma.')
     if not Reporte.objects.filter(solicitud=s, tipo=Reporte.Tipo.FINAL).exists():
         return ('La persona beneficiaria todavía no informa el término de sus actividades (informe final, RO 10.1 t). '
                 'La verificación se hace después de ese aviso: la persona lo envía en "Mis solicitudes".')
