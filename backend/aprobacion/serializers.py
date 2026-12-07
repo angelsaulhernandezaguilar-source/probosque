@@ -1,8 +1,13 @@
+from decimal import Decimal, InvalidOperation
+
 from rest_framework import serializers
 
 from registro.serializers import ReglasDelModeloMixin
 
-from .models import Contrato, CuentaBancaria, Dictamen, Formalizacion, Listado
+from .models import (
+    Concepto, Contrato, CuentaBancaria, DiagnosticoTecnico, Dictamen, EvidenciaDiagnostico, Formalizacion, Listado,
+    SuperficieConcepto, ZonaClimatica,
+)
 
 
 class AprobadaSerializer(serializers.Serializer):
@@ -141,3 +146,81 @@ class DictamenSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
             'superficie_arbolada', 'evaluacion', 'superficie_total', 'sobreposiciones', 'puntaje',
         ]
         read_only_fields = ['superficie_total', 'sobreposiciones', 'puntaje']
+
+
+# ---------- HU-2.2-01 · Diagnóstico Técnico (Restauración) ----------
+
+class SuperficieConceptoSerializer(serializers.ModelSerializer):
+    nombre = serializers.CharField(source='get_concepto_display', read_only=True)
+
+    class Meta:
+        model = SuperficieConcepto
+        fields = ['concepto', 'nombre', 'hectareas']
+
+
+class EvidenciaDiagnosticoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EvidenciaDiagnostico
+        fields = ['id', 'foto', 'descripcion']
+
+
+class DiagnosticoTecnicoSerializer(serializers.ModelSerializer):
+    """Lo que regresa GET /api/diagnosticos/: el diagnóstico con sus superficies, fotos y planta calculada."""
+    folio = serializers.CharField(source='solicitud.folio', read_only=True)
+    superficies = SuperficieConceptoSerializer(many=True, read_only=True)
+    evidencias = EvidenciaDiagnosticoSerializer(many=True, read_only=True)
+    superficie_verificada = serializers.SerializerMethodField()
+    plantas = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DiagnosticoTecnico
+        fields = [
+            'solicitud', 'folio', 'fecha_visita', 'tecnico', 'zona_climatica', 'tipo_vegetacion', 'cobertura_arborea',
+            'sobrevivencia', 'archivo_poligono', 'superficie_poligono', 'respuestas', 'observaciones', 'resultado',
+            'motivos', 'registrado_el', 'superficies', 'evidencias', 'superficie_verificada', 'plantas',
+        ]
+
+    def get_superficie_verificada(self, diagnostico):
+        return diagnostico.superficie_verificada()
+
+    def get_plantas(self, diagnostico):
+        plantas = diagnostico.plantas()
+        if plantas is None:
+            return None
+        return {'minimo_por_ha': plantas['por_ha'][0], 'maximo_por_ha': plantas['por_ha'][1],
+                'hectareas': plantas['hectareas'], 'minimo': plantas['minimo'], 'maximo': plantas['maximo']}
+
+
+class RegistrarDiagnosticoSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/diagnosticos/registrar/ (multipart). respuestas y superficies llegan como texto JSON
+    porque un formulario multipart no manda objetos."""
+    solicitud = serializers.IntegerField()
+    fecha_visita = serializers.DateField()
+    tecnico = serializers.CharField(max_length=150)
+    zona_climatica = serializers.ChoiceField(choices=ZonaClimatica.choices)
+    tipo_vegetacion = serializers.CharField(max_length=100)
+    cobertura_arborea = serializers.DecimalField(max_digits=5, decimal_places=2)
+    sobrevivencia = serializers.DecimalField(max_digits=5, decimal_places=2, required=False, allow_null=True)
+    observaciones = serializers.CharField(required=False, allow_blank=True)
+    respuestas = serializers.JSONField(help_text='{"SELECCION": {"b": true, "e": true}, "PRIORIZACION": {"a": false}}')
+    superficies = serializers.JSONField(help_text='{"BOSQUES_AGUA": 3.5, "PRESERVACION": 2}')
+    archivo_poligono = serializers.FileField(required=False, help_text='Poligonal levantada en campo.')
+    fotos = serializers.ListField(child=serializers.FileField(), required=False)
+
+    def validate_superficies(self, valor):
+        if not isinstance(valor, dict):
+            raise serializers.ValidationError('Manda un objeto {concepto: hectáreas}.')
+        limpio = {}
+        for concepto, ha in valor.items():
+            if concepto not in Concepto.values:
+                raise serializers.ValidationError(f'"{concepto}" no es un concepto de Restauración.')
+            try:
+                limpio[concepto] = Decimal(str(ha or 0)).quantize(Decimal('0.01'))
+            except InvalidOperation:
+                raise serializers.ValidationError(f'{concepto}: escribe las hectáreas con número.')
+        return limpio
+
+    def validate_respuestas(self, valor):
+        if not isinstance(valor, dict):
+            raise serializers.ValidationError('Manda un objeto {tabla: {inciso: true/false}}.')
+        return valor

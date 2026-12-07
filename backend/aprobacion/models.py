@@ -6,14 +6,19 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
-from django.db import models, transaction
+from django.contrib.gis.db import models
+from django.db import transaction
 from django.utils import timezone
 
-from registro.apoyos import PROGRAMA_MFS
+from registro.apoyos import (
+    PRESERVACION, PROGRAMA_MFS, PROGRAMA_RHF, POLIGONO_MINIMO_RHF, SUPERFICIE_MINIMA_RHF, TARIFAS_RHF,
+    hectareas_rhf_del_formulario,
+)
+from registro.geo import leer_poligono_subido
 from registro.models import Convocatoria, Solicitud
 from registro.validadores import clabe_valida
 
-from . import criterios_mfs
+from . import criterios_mfs, criterios_rhf
 
 
 class CuentaBancaria(models.Model):
@@ -82,11 +87,284 @@ def sobreposiciones_de(solicitud):
 
 
 def dictamenes_requeridos(solicitud):
-    """Qué dictámenes necesita una solicitud para ser factible. RO MFS 8.1.1.3: técnico y jurídico.
-    Los demás programas, por ahora, solo el jurídico (su dictamen técnico aún no está en el sistema)."""
-    if solicitud.convocatoria.programa.clave == PROGRAMA_MFS:
+    """Qué dictámenes necesita una solicitud para ser factible. RO MFS 8.1.1.3 y RO RHF 10.1 f): técnico y
+    jurídico. Los demás programas, por ahora, solo el jurídico (su dictamen técnico aún no está en el sistema)."""
+    if solicitud.convocatoria.programa.clave in (PROGRAMA_MFS, PROGRAMA_RHF):
         return [Dictamen.Tipo.TECNICO, Dictamen.Tipo.JURIDICO]
     return [Dictamen.Tipo.JURIDICO]
+
+
+def es_rhf(solicitud):
+    return solicitud.convocatoria.programa.clave == PROGRAMA_RHF
+
+
+# ---------- HU-2.2-01 · Visita técnica y evaluación espacial (Diagnóstico Técnico) ----------
+
+class ZonaClimatica(models.TextChoices):
+    """RO RHF 8.1.1.1 d) y 10.1 s): la zona climática cambia la sobrevivencia mínima y las plantas por hectárea."""
+    TEMPLADA = 'TEMPLADA', 'Templada'
+    CALIDA = 'CALIDA', 'Cálida'
+
+
+class Concepto(models.TextChoices):
+    """Conceptos de apoyo de Restauración (RO RHF 7.2)."""
+    RFI_UNO = 'RFI_UNO', 'Restauración Forestal Integral · Modalidad uno'
+    RFI_DOS = 'RFI_DOS', 'Restauración Forestal Integral · Modalidad dos'
+    BOSQUES_AGUA = 'BOSQUES_AGUA', 'Bosques de agua'
+    PRESERVACION = 'PRESERVACION', 'Preservación de reforestaciones establecidas'
+
+
+class DiagnosticoTecnico(models.Model):
+    """HU-2.2-01 · Lo que el personal técnico de la Delegación Regional levanta en la visita al predio
+    (RO RHF, glosario "Diagnóstico Técnico"; 8.1.7 b; 10.1 c y f): la poligonal medida en campo, la cobertura
+    arbórea, la zona climática, la sobrevivencia (Preservación), las hectáreas que sí son aptas por concepto,
+    la lista de criterios que se ven en campo y las fotografías como evidencia.
+    Una por solicitud. Se puede corregir mientras el Área Técnica no emita el dictamen técnico.
+    El resultado (factible o no) lo calcula el sistema con los criterios: la persona técnica no lo elige."""
+
+    class Resultado(models.TextChoices):
+        FACTIBLE = 'FACTIBLE', 'Factible'
+        NO_FACTIBLE = 'NO_FACTIBLE', 'No factible'
+
+    solicitud = models.OneToOneField(Solicitud, on_delete=models.PROTECT, primary_key=True, related_name='diagnostico')
+    fecha_visita = models.DateField()
+    tecnico = models.CharField(max_length=150, help_text='Nombre de la persona técnica que hizo la visita.')
+    zona_climatica = models.CharField(max_length=10, choices=ZonaClimatica.choices)
+    tipo_vegetacion = models.CharField(max_length=100)  # RO 7.2.1.2 b): la planta se da según el tipo de vegetación
+    cobertura_arborea = models.DecimalField(max_digits=5, decimal_places=2, help_text='Porcentaje (0 a 100).')
+    sobrevivencia = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True,
+                                        help_text='Solo Preservación: porcentaje de sobrevivencia (0 a 100).')
+    # Levantamiento de la poligonal en campo (KML, KMZ, GeoJSON o Shapefile .zip). PostGIS guarda la geometría.
+    archivo_poligono = models.FileField(upload_to='diagnosticos/poligonos/%Y/')
+    poligono = models.MultiPolygonField(srid=4326, editable=False)
+    superficie_poligono = models.DecimalField(max_digits=10, decimal_places=2, editable=False)
+    respuestas = models.JSONField(default=dict, blank=True)  # {"SELECCION": {"b": true}, "PRIORIZACION": {...}}
+    observaciones = models.TextField(blank=True)
+    resultado = models.CharField(max_length=12, choices=Resultado.choices, editable=False)
+    motivos = models.JSONField(default=list, blank=True, editable=False)  # criterios que no cumplió
+    registrado_el = models.DateField(default=timezone.localdate, editable=False)
+
+    class Meta:
+        verbose_name = 'diagnóstico técnico'
+        verbose_name_plural = 'diagnósticos técnicos'
+
+    def __str__(self):
+        return f'Diagnóstico técnico de {self.solicitud}'
+
+    # ----- Datos que se derivan de otras tablas -----
+
+    def hectareas_por_concepto(self):
+        """{'BOSQUES_AGUA': Decimal('3.50'), ...} con las hectáreas verificadas mayores que cero."""
+        return {s.concepto: s.hectareas for s in self.superficies.all() if s.hectareas > 0}
+
+    def superficie_verificada(self):
+        return sum(self.hectareas_por_concepto().values(), Decimal(0))
+
+    def plantas(self):
+        """RO 10.1 s): {'por_ha': (min, max), 'hectareas', 'minimo', 'maximo'} o None si no lleva planta."""
+        hectareas = {c: ha for c, ha in self.hectareas_por_concepto().items() if TARIFAS_RHF[c][3]}
+        por_ha = criterios_rhf.plantas_por_hectarea(self.cobertura_arborea, self.zona_climatica)
+        if not hectareas or por_ha is None:
+            return None
+        total = sum(hectareas.values(), Decimal(0))
+        return {'por_ha': por_ha, 'hectareas': total,
+                'minimo': int(total * por_ha[0]), 'maximo': int(total * por_ha[1])}
+
+    def respuestas_automaticas(self):
+        """Lo que el sistema contesta solo con los datos medidos en campo (se usa aquí y en el dictamen técnico)."""
+        conceptos = self.hectareas_por_concepto()
+        partes = list(self.poligono) if self.poligono else []
+        poligonos_ok = all(hectareas(p) >= POLIGONO_MINIMO_RHF for p in partes)
+        seleccion = {
+            'a': self.cobertura_arborea is not None and self.cobertura_arborea <= 49,
+            'c': self.superficie_verificada() >= SUPERFICIE_MINIMA_RHF and bool(partes) and poligonos_ok,
+        }
+        if PRESERVACION in conceptos:
+            minima = criterios_rhf.SOBREVIVENCIA_MINIMA.get(self.zona_climatica)
+            seleccion['d'] = self.sobrevivencia is not None and minima is not None and self.sobrevivencia >= minima
+        # Las respuestas de campo también pasan al dictamen técnico, ya contestadas
+        campo = criterios_rhf.de_campo()
+        dadas = self.respuestas or {}
+        resultado = {'SELECCION': {**{i: dadas.get('SELECCION', {}).get(i) for i in campo['SELECCION']}, **seleccion},
+                     'PRIORIZACION': {i: dadas.get('PRIORIZACION', {}).get(i) for i in campo['PRIORIZACION']}}
+        resultado['PRIORIZACION']['c'] = self.cobertura_arborea is not None and self.cobertura_arborea <= 30
+        # Los de campo que no aplican a sus conceptos se quitan (por ejemplo, el inciso e de priorización)
+        aplican = {clave: {c[0] for c in criterios_rhf.criterios_que_aplican(clave, list(conceptos))}
+                   for clave in criterios_rhf.TABLAS_TECNICAS}
+        return {clave: {i: v for i, v in valores.items() if i in aplican[clave]} for clave, valores in resultado.items()}
+
+    # ----- Reglas -----
+
+    def clean(self):
+        """Revisa los datos propios. Las superficies y las fotos se revisan en registrar_diagnostico()."""
+        if not self.solicitud_id:
+            return
+        s = self.solicitud
+        if not es_rhf(s):
+            raise ValidationError('El Diagnóstico Técnico en el sistema es, por ahora, del programa Restauración Hidrológico-Forestal.')
+        if s.estado != Solicitud.Estado.EN_DICTAMEN:
+            raise ValidationError(
+                f'La visita se registra cuando la Delegación ya cotejó el expediente completo (RO 10.1 c). '
+                f'La solicitud {s.folio} está "{s.get_estado_display()}".'
+            )
+        if s.dictamenes.filter(tipo=Dictamen.Tipo.TECNICO).exists():
+            raise ValidationError('El Área Técnica ya emitió el dictamen técnico con este diagnóstico: ya no se modifica.')
+        errores = {}
+        if self.fecha_visita:
+            if self.fecha_visita > timezone.localdate():
+                errores['fecha_visita'] = 'La fecha de la visita no puede ser posterior a hoy.'
+            elif self.fecha_visita < s.fecha_registro:
+                errores['fecha_visita'] = f'La visita no puede ser anterior al registro de la solicitud ({s.fecha_registro:%d/%m/%Y}).'
+        if self.cobertura_arborea is not None and not 0 <= self.cobertura_arborea <= 100:
+            errores['cobertura_arborea'] = 'La cobertura arbórea es un porcentaje entre 0 y 100.'
+        if self.sobrevivencia is not None and not 0 <= self.sobrevivencia <= 100:
+            errores['sobrevivencia'] = 'La sobrevivencia es un porcentaje entre 0 y 100.'
+        if not (self.tecnico or '').strip():
+            errores['tecnico'] = 'Escribe el nombre de la persona técnica que hizo la visita.'
+        if errores:
+            raise ValidationError(errores)
+
+    def calificar(self):
+        """Calcula el resultado con los criterios de selección (RO 8.1.1.1) y guarda los motivos si no cumple."""
+        conceptos = list(self.hectareas_por_concepto())
+        respuestas = {**(self.respuestas or {})}
+        for clave, valores in self.respuestas_automaticas().items():
+            respuestas[clave] = {**(respuestas.get(clave) or {}), **valores}
+        motivos = []
+        if not conceptos:
+            motivos.append('Ninguna hectárea resultó apta para algún concepto de apoyo.')
+        motivos += criterios_rhf.incumplidos('SELECCION', respuestas, conceptos)
+        self.motivos = motivos
+        self.resultado = self.Resultado.NO_FACTIBLE if motivos else self.Resultado.FACTIBLE
+
+
+class SuperficieConcepto(models.Model):
+    """Hectáreas que la Delegación verificó en campo para cada concepto (RO RHF 8.1.7 g: dato definitivo).
+    Tabla aparte (y no cuatro columnas) porque los conceptos son una lista: cada fila es un concepto."""
+    diagnostico = models.ForeignKey(DiagnosticoTecnico, on_delete=models.CASCADE, related_name='superficies')
+    concepto = models.CharField(max_length=15, choices=Concepto.choices)
+    hectareas = models.DecimalField(max_digits=10, decimal_places=2)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['diagnostico', 'concepto'], name='un_concepto_por_diagnostico')]
+        verbose_name = 'superficie por concepto'
+        verbose_name_plural = 'superficies por concepto'
+
+    def __str__(self):
+        return f'{self.get_concepto_display()}: {self.hectareas} ha'
+
+
+FORMATOS_FOTO = ('.jpg', '.jpeg', '.png')
+
+
+class EvidenciaDiagnostico(models.Model):
+    """Fotografías de la visita de campo (evidencia del Diagnóstico Técnico)."""
+    diagnostico = models.ForeignKey(DiagnosticoTecnico, on_delete=models.CASCADE, related_name='evidencias')
+    foto = models.FileField(upload_to='diagnosticos/fotos/%Y/%m/')
+    descripcion = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        verbose_name = 'evidencia del diagnóstico'
+        verbose_name_plural = 'evidencias de diagnósticos'
+
+    def clean(self):
+        if self.foto and not self.foto.name.lower().endswith(FORMATOS_FOTO):
+            raise ValidationError({'foto': 'Las evidencias deben ser fotografías JPG o PNG.'})
+
+
+def registrar_diagnostico(solicitud, datos, superficies, fotos, archivo_poligono=None):
+    """Crea o corrige el Diagnóstico Técnico con sus superficies y fotos, todo o nada.
+    datos: campos de DiagnosticoTecnico · superficies: {concepto: Decimal} · fotos: [archivo, ...]
+    En una corrección las fotos y el polígono son opcionales: si no llegan, se conservan los anteriores."""
+    diagnostico = DiagnosticoTecnico.objects.filter(solicitud=solicitud).first()
+    nuevo = diagnostico is None
+    if nuevo:
+        diagnostico = DiagnosticoTecnico(solicitud=solicitud)
+    for campo, valor in datos.items():
+        setattr(diagnostico, campo, valor)
+
+    errores = {}
+    # 1) Poligonal levantada en campo: GDAL la lee antes de guardar nada
+    if archivo_poligono is not None:
+        try:
+            poligono = leer_poligono_subido(archivo_poligono)
+        except ValueError as error:
+            raise ValidationError({'archivo_poligono': str(error)})
+        archivo_poligono.seek(0)
+        diagnostico.archivo_poligono = archivo_poligono
+        diagnostico.poligono = poligono
+        diagnostico.superficie_poligono = hectareas(poligono)
+    elif nuevo:
+        errores['archivo_poligono'] = 'Sube el levantamiento de la poligonal en campo (KML, KMZ, GeoJSON o Shapefile .zip).'
+
+    # 2) Hectáreas por concepto: solo conceptos que pidió y sin pasar de lo que pidió ni del polígono medido
+    try:
+        pedidas = hectareas_rhf_del_formulario(solicitud.datos_programa or {})
+    except ValueError:
+        pedidas = {}
+    for concepto, ha in superficies.items():
+        if ha < 0:
+            errores['superficies'] = 'Las hectáreas no pueden ser negativas.'
+        elif ha > 0 and concepto not in pedidas:
+            errores['superficies'] = f'La solicitud no pidió el concepto "{Concepto(concepto).label}".'
+        elif ha > pedidas.get(concepto, 0):
+            errores['superficies'] = (f'{Concepto(concepto).label}: verificaste {float(ha):g} ha pero solo pidió '
+                                      f'{float(pedidas[concepto]):g} ha. No se puede apoyar más de lo solicitado.')
+    suma = sum(superficies.values(), Decimal(0))
+    if 'superficies' not in errores and diagnostico.poligono and suma > diagnostico.superficie_poligono:
+        errores['superficies'] = (f'Las hectáreas verificadas ({float(suma):g} ha) no caben en el polígono medido '
+                                  f'({float(diagnostico.superficie_poligono):g} ha).')
+    if superficies.get(PRESERVACION, 0) > 0 and diagnostico.sobrevivencia is None:
+        errores['sobrevivencia'] = 'Preservación: mide el porcentaje de sobrevivencia de la reforestación (RO 8.1.1.1 d).'
+
+    # 3) Lista de verificación de campo: todo contestado
+    conceptos = [c for c, ha in superficies.items() if ha > 0]
+    campo = criterios_rhf.de_campo()
+    respuestas = {clave: {i: v for i, v in ((diagnostico.respuestas or {}).get(clave) or {}).items() if i in campo[clave]}
+                  for clave in campo}
+    diagnostico.respuestas = respuestas
+    sin = []
+    for clave, incisos in campo.items():
+        aplican = {c[0] for c in criterios_rhf.criterios_que_aplican(clave, conceptos)}
+        sin += [f'{criterios_rhf.TABLAS[clave]["titulo"]}: inciso {i}' for i in incisos
+                if i in aplican and not isinstance(respuestas[clave].get(i), bool)]
+    if sin:
+        errores['respuestas'] = ['Contesta Sí o No en toda la lista de campo. Faltan:', *sin]
+
+    # 4) Evidencia: al menos una fotografía de la visita
+    for foto in fotos:
+        if not foto.name.lower().endswith(FORMATOS_FOTO):
+            errores['fotos'] = f'{foto.name}: las evidencias deben ser fotografías JPG o PNG.'
+    if nuevo and not fotos:
+        errores['fotos'] = 'Adjunta al menos una fotografía de la visita como evidencia.'
+    if errores:
+        raise ValidationError(errores)
+    diagnostico.full_clean(exclude=['poligono', 'superficie_poligono', 'resultado', 'archivo_poligono'])
+
+    with transaction.atomic():
+        diagnostico.resultado = DiagnosticoTecnico.Resultado.FACTIBLE  # provisional: se califica con las superficies
+        diagnostico.save()
+        diagnostico.superficies.all().delete()
+        for concepto, ha in superficies.items():
+            if ha > 0:
+                SuperficieConcepto.objects.create(diagnostico=diagnostico, concepto=concepto, hectareas=ha)
+        for foto in fotos:
+            EvidenciaDiagnostico.objects.create(diagnostico=diagnostico, foto=foto)
+        diagnostico.calificar()
+        diagnostico.save(update_fields=['resultado', 'motivos'])
+        # La poligonal de campo es la definitiva: el mapa y el cruce de sobreposiciones ya la usan
+        if archivo_poligono is not None:
+            solicitud.poligono = diagnostico.poligono
+            solicitud.ubicacion = diagnostico.poligono.centroid
+            solicitud.save(update_fields=['poligono', 'ubicacion'])
+        texto = 'factible' if diagnostico.resultado == DiagnosticoTecnico.Resultado.FACTIBLE else 'NO factible'
+        solicitud.anotar(
+            f'La Delegación Regional {"registró" if nuevo else "corrigió"} el Diagnóstico Técnico de la visita del '
+            f'{diagnostico.fecha_visita:%d/%m/%Y}: {float(diagnostico.superficie_verificada()):g} ha verificadas, '
+            f'resultado {texto}.' + (f' Motivos: {"; ".join(diagnostico.motivos)}' if diagnostico.motivos else ''),
+            evento='DIAGNOSTICO_REGISTRADO',
+        )
+    return diagnostico
 
 
 class Dictamen(models.Model):
@@ -131,7 +409,7 @@ class Dictamen(models.Model):
             return  # el error "este campo es obligatorio" ya lo da el serializer
         if self.tipo not in dictamenes_requeridos(self.solicitud):
             raise ValidationError({'tipo': 'El dictamen técnico de este programa todavía no está en el sistema; '
-                                           'por ahora solo Manejo Forestal Sustentable lo tiene.'})
+                                           'por ahora solo Manejo Forestal Sustentable y Restauración lo tienen.'})
         if self.solicitud.estado != Solicitud.Estado.EN_DICTAMEN:
             raise ValidationError(
                 f'Solo se dictaminan expedientes completos. La solicitud {self.solicitud.folio} '
@@ -143,10 +421,67 @@ class Dictamen(models.Model):
             raise ValidationError({'observaciones': 'Un dictamen desfavorable debe explicar el motivo.'})
         if self.tipo == self.Tipo.TECNICO:
             self.evaluar_tecnico()
+        elif es_rhf(self.solicitud):
+            self.evaluar_juridico_rhf()
 
     # ---------- HU-2.3-01 · Dictamen técnico ----------
 
     def evaluar_tecnico(self):
+        if es_rhf(self.solicitud):
+            return self.evaluar_tecnico_rhf()
+        return self.evaluar_tecnico_mfs()
+
+    def evaluar_tecnico_rhf(self):
+        """Restauración (RO RHF 10.1 f): el Área Técnica revisa el Diagnóstico Técnico que hizo la Delegación
+        y lo completa con lo que se ve en gabinete y en el SIG. El sistema llena lo que ya sabe (diagnóstico y
+        PostGIS) y no deja emitir favorable si un criterio de selección está en "No"."""
+        diagnostico = DiagnosticoTecnico.objects.filter(solicitud=self.solicitud).first()
+        if diagnostico is None:
+            raise ValidationError('Primero la Delegación Regional registra el Diagnóstico Técnico de la visita de campo '
+                                  '(HU-2.2-01): el dictamen técnico se emite con base en él (RO RHF, glosario).')
+        conceptos = list(diagnostico.hectareas_por_concepto())
+        poligono = diagnostico.poligono
+        self.superficie_total = hectareas(poligono) if poligono else None
+        self.sobreposiciones = sobreposiciones_de(self.solicitud)
+        self.superficie_arbolada = None  # en RHF no se usa: cuenta la cobertura arbórea del diagnóstico
+
+        # Lo que contesta el sistema pisa lo que mande la pantalla
+        evaluacion = {clave: dict((self.evaluacion or {}).get(clave) or {}) for clave in criterios_rhf.TABLAS_TECNICAS}
+        for clave, valores in diagnostico.respuestas_automaticas().items():
+            evaluacion[clave].update(valores)
+        evaluacion['SELECCION']['s'] = not self.sobreposiciones
+
+        pendientes = criterios_rhf.faltantes(criterios_rhf.TABLAS_TECNICAS, evaluacion, conceptos)
+        if pendientes:
+            raise ValidationError({'evaluacion': ['Contesta Sí o No en todos los criterios. Faltan:', *pendientes]})
+        self.evaluacion = evaluacion
+        self.puntaje = criterios_rhf.puntaje_priorizacion(evaluacion, conceptos)
+
+        no_cumple = criterios_rhf.incumplidos('SELECCION', evaluacion, conceptos)
+        if self.resultado == self.Resultado.FAVORABLE and no_cumple:
+            raise ValidationError({'evaluacion': [
+                'No cumple un criterio de selección obligatorio (RO 8.1.1.1): el dictamen debe ser desfavorable.',
+                *no_cumple,
+            ]})
+
+    def evaluar_juridico_rhf(self):
+        """Restauración (RO RHF 10.1 b): la Unidad Jurídica contesta la lista de requisitos legales. El inciso f
+        (Listado de Incumplidos y reintegros pendientes) lo contesta el sistema con los reintegros con bloqueo."""
+        from finanzas.models import bloqueo_de  # import aquí: finanzas importa este archivo
+        s = self.solicitud
+        evaluacion = {'JURIDICA': dict((self.evaluacion or {}).get('JURIDICA') or {})}
+        evaluacion['JURIDICA']['f'] = bloqueo_de(s.correo, s.nombres, s.primer_apellido, s.segundo_apellido) is None
+        pendientes = criterios_rhf.faltantes(['JURIDICA'], evaluacion, [])
+        if pendientes:
+            raise ValidationError({'evaluacion': ['Contesta Sí o No en todos los requisitos. Faltan:', *pendientes]})
+        self.evaluacion = evaluacion
+        no_cumple = criterios_rhf.incumplidos('JURIDICA', evaluacion, [])
+        if self.resultado == self.Resultado.FAVORABLE and no_cumple:
+            raise ValidationError({'evaluacion': [
+                'No cumple un requisito legal obligatorio: el dictamen jurídico debe ser desfavorable.', *no_cumple,
+            ]})
+
+    def evaluar_tecnico_mfs(self):
         """Calcula lo que le toca al sistema (superficie total, sobreposiciones, puntaje)
         y revisa lo que capturó el área técnica. Se llama en clean() y otra vez en save()."""
         datos = self.solicitud.datos_programa or {}
@@ -194,7 +529,7 @@ class Dictamen(models.Model):
         area = 'El área técnica' if self.tipo == self.Tipo.TECNICO else 'La Unidad Jurídica'
         texto = f'{area} emitió dictamen {self.get_tipo_display().lower()} {"favorable" if self.resultado == self.Resultado.FAVORABLE else "desfavorable"}.'
         if self.tipo == self.Tipo.TECNICO and self.puntaje is not None:
-            texto += f' Puntaje: {self.puntaje} de 100.'
+            texto += f' Puntaje{" de priorización" if es_rhf(self.solicitud) else ""}: {self.puntaje} de 100.'
         if self.observaciones.strip():
             texto += f' Observaciones: {self.observaciones.strip()}'
         return texto
@@ -203,6 +538,8 @@ class Dictamen(models.Model):
         nuevo = self._state.adding
         if nuevo and self.tipo == self.Tipo.TECNICO:
             self.evaluar_tecnico()  # el serializer validó otra copia: aquí se recalcula sobre la que se guarda
+        elif nuevo and es_rhf(self.solicitud):
+            self.evaluar_juridico_rhf()
         # atomic: o se guardan el dictamen Y el cambio de estado, o ninguno de los dos
         with transaction.atomic():
             super().save(*args, **kwargs)
@@ -298,9 +635,18 @@ class Contrato(models.Model):
             raise ValidationError('Solo se estructura el contrato de personas beneficiarias (aprobadas por el Comité).')
         if self.superficie is None or self.superficie <= 0:
             raise ValidationError({'superficie': 'Captura la superficie aprobada en hectáreas (mayor que cero).'})
+        # RO RHF 8.1.7 g): la superficie verificada en campo es el dato definitivo que se asienta en el contrato
+        diagnostico = DiagnosticoTecnico.objects.filter(solicitud=self.solicitud).first() if es_rhf(self.solicitud) else None
+        if diagnostico is not None:
+            verificada = diagnostico.superficie_verificada()
+            if self.superficie != verificada:
+                raise ValidationError({'superficie': (
+                    f'La superficie del contrato debe ser la verificada en campo: {float(verificada):g} ha '
+                    '(RO 8.1.7 g, Diagnóstico Técnico).'
+                )})
         maxima = superficie_solicitada(self.solicitud)
         if maxima is not None and self.superficie > maxima:
-            raise ValidationError({'superficie': f'La superficie aprobada no puede ser mayor que la solicitada ({maxima:g} ha).'})
+            raise ValidationError({'superficie': f'La superficie aprobada no puede ser mayor que la solicitada ({float(maxima):g} ha).'})
         if not (self.fundamento or '').strip():
             raise ValidationError({'fundamento': 'Escribe el fundamento legal aplicable.'})
 

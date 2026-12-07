@@ -14,7 +14,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from aprobacion.models import CuentaBancaria, superficie_solicitada
-from registro.apoyos import PROGRAMA_MFS
+from registro.apoyos import PROGRAMA_MFS, PROGRAMA_RHF
 from registro.models import Solicitud
 from registro.validadores import clabe_valida
 from seguimiento.models import Inspeccion, Reporte, es_pdf, formalizacion_de
@@ -59,7 +59,12 @@ def esquemas_de(solicitud):
         hectareas = contrato.superficie if contrato else superficie_solicitada(solicitud)
         if hectareas is not None and hectareas <= 5:
             return [{'clave': 'UNICO', 'nombre': 'Pago único (5 ha o menos)', 'montos': [total]}]
-    return [{'clave': '70-30', 'nombre': 'Dos ministraciones (70% y 30%)', 'montos': _repartir(total, [70, 30])}]
+    montos = _repartir(total, [70, 30])
+    verificacion = getattr(solicitud, 'verificacion_final', None) if clave == PROGRAMA_RHF else None
+    if verificacion is not None:
+        # RO RHF 7.2: la segunda es "la parte proporcional del porcentaje realizado" (HU-5.2-01)
+        montos = [montos[0], verificacion.segunda_ministracion]
+    return [{'clave': '70-30', 'nombre': 'Dos ministraciones (70% y 30%)', 'montos': montos}]
 
 
 # ---------- HU-4.1-01 a HU-4.1-04 · Ministraciones ----------
@@ -136,7 +141,9 @@ class Ministracion(models.Model):
         if clave == PROGRAMA_PEG and not solicitud.reportes.filter(tipo=Reporte.Tipo.PERIODICO).exists():
             # RO PEG 7.2.1: el apoyo se entrega "previa entrega de reportes mensuales"
             motivos.append('La persona Guardabosque todavía no entrega reportes mensuales (RO PEG 7.2.1).')
-        if (self.es_ultima and self.numero > 1 and clave not in (PROGRAMA_PEG, PROGRAMA_MFS)
+        if self.es_ultima and self.numero > 1 and clave == PROGRAMA_RHF:
+            motivos += motivos_segunda_rhf(self)
+        elif (self.es_ultima and self.numero > 1 and clave not in (PROGRAMA_PEG, PROGRAMA_MFS)
                 and not solicitud.inspecciones.filter(obligacion=Inspeccion.Obligacion.FINAL,
                                                       resultado=Inspeccion.Resultado.CUMPLE).exists()):
             # La segunda (30%) se paga al concluir las actividades, con el Informe Final de Actividades revisado
@@ -172,6 +179,20 @@ class Ministracion(models.Model):
             errores['comprobante'] = 'El comprobante debe ser un PDF.'
         if errores:
             raise ValidationError(errores)
+
+
+def motivos_segunda_rhf(ministracion):
+    """RO RHF 10.1 n y o: la segunda ministración se tramita con la verificación de conclusión en campo
+    (HU-5.2-01) y con su monto ajustado; si hubo incumplimiento no se paga y procede el reintegro."""
+    verificacion = getattr(ministracion.solicitud, 'verificacion_final', None)
+    if verificacion is None:
+        return ['Falta la verificación técnica final en campo de la Delegación Regional (HU-5.2-01, RO 10.1 n).']
+    if verificacion.resultado == 'INCUMPLIMIENTO':
+        return ['La verificación final determinó incumplimiento (menos de 70% o un punto de la lista en "No"): '
+                'no procede la segunda ministración; la Unidad Jurídica gestiona el reintegro (RO 8.1.9 c).']
+    if ministracion.monto <= 0:
+        return ['Con el ajuste de superficie la segunda ministración quedó en $0.00: no hay nada que pagar.']
+    return []
 
 
 def asignar_esquema(solicitud, clave):

@@ -1,0 +1,206 @@
+# Módulo 5 · Cierre (servicios 5.1 a 5.5)
+#   HU-5.2-01 Verificación técnica final → VerificacionFinal + EvidenciaVerificacion (Delegación Regional)
+# Por ahora solo Restauración Hidrológico-Forestal: es el programa cuyas RO piden medir en campo cuánto
+# se hizo y ajustar el pago con ese porcentaje (RO RHF 7.2, 8.1.9 b num. 15 y c num. 4, 10.1 n, o, t, u).
+from decimal import Decimal
+
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
+from django.utils import timezone
+
+from aprobacion.models import Concepto, DiagnosticoTecnico, FORMATOS_FOTO, es_rhf
+from registro.apoyos import RFI_UNO, calcular_apoyo_rhf
+from registro.models import Solicitud
+from registro.plazos import sumar_dias_habiles, ultimo_dia_habil
+from seguimiento.models import Reporte, formalizacion_de
+
+PORCENTAJE_MINIMO = Decimal('70')  # RO RHF 8.1.9 c) num. 4 y 10.1 u): no se aceptan ajustes menores al 70%
+CIEN = Decimal('100')
+
+# Lista de verificación de la visita final. (clave, texto, inciso de la RO)
+LISTA_VERIFICACION = [
+    ('obligatoria', 'Realizó la actividad obligatoria del concepto: reforestación, replante u obras de conservación '
+                    'de suelos del PTRFI', 'RO 7.2.1 a 7.2.3, inciso c'),
+    ('alternas', 'Realizó las actividades alternas comprometidas (una en Bosques de agua; dos en Restauración '
+                 'Integral modalidad dos y en Preservación)', 'RO 7.2.1.2 c, 7.2.2 c y 7.2.3 c'),
+    ('dentro_poligono', 'Los trabajos están dentro de los polígonos dictaminados como procedentes', 'RO 8.1.7 h y 8.1.8 j'),
+    ('densidad', 'Respeta el área mínima por planta y las densidades de plantación del ecosistema', 'RO 8.1.8 g y 10.1 u'),
+    ('planta_establecida', 'La planta que entregó PROBOSQUE quedó establecida en el predio', 'RO 8.1.7 k y 8.1.9 c num. 5'),
+]
+
+
+def fecha_limite_actividades(solicitud):
+    """RO RHF 10.1 t): último día hábil de septiembre; de octubre si tiene Restauración Integral modalidad uno."""
+    diagnostico = DiagnosticoTecnico.objects.filter(solicitud=solicitud).first()
+    conceptos = diagnostico.hectareas_por_concepto() if diagnostico else {}
+    mes = 10 if RFI_UNO in conceptos else 9
+    return ultimo_dia_habil(solicitud.convocatoria.ejercicio, mes)
+
+
+def fecha_limite_verificacion(solicitud):
+    """RO RHF 10.1 t): la Delegación entrega el formato de verificación 10 días hábiles después."""
+    return sumar_dias_habiles(fecha_limite_actividades(solicitud), 10)
+
+
+class VerificacionFinal(models.Model):
+    """HU-5.2-01 · Inspección final en campo que registra la Delegación Regional (RO RHF 10.1 n): cuánta
+    superficie se trabajó de la que dice el contrato, la lista de verificación y fotografías.
+    El sistema calcula el porcentaje y decide (la persona técnica no lo elige):
+      CONCLUIDO       → 100%: se paga completa la segunda ministración (30%)
+      AJUSTE          → de 70% a menos de 100%: la segunda ministración se ajusta a la parte proporcional
+                        (RO 7.2: "o en su caso la parte proporcional del porcentaje realizado")
+      INCUMPLIMIENTO  → menos de 70% o un punto de la lista en "No": no hay segunda ministración y procede
+                        el reintegro (RO 8.1.9 c num. 4 y 5), que registra la Unidad Jurídica (HU-4.2-01)."""
+
+    class Resultado(models.TextChoices):
+        CONCLUIDO = 'CONCLUIDO', 'Concluyó todas las actividades'
+        AJUSTE = 'AJUSTE', 'Concluyó con ajuste de superficie'
+        INCUMPLIMIENTO = 'INCUMPLIMIENTO', 'Incumplimiento: procede reintegro'
+
+    solicitud = models.OneToOneField(Solicitud, on_delete=models.PROTECT, primary_key=True, related_name='verificacion_final')
+    fecha_visita = models.DateField()
+    tecnico = models.CharField(max_length=150)
+    superficie_trabajada = models.DecimalField(max_digits=10, decimal_places=2, help_text='Hectáreas trabajadas.')
+    plantas_establecidas = models.PositiveIntegerField(null=True, blank=True)
+    sobrevivencia = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    respuestas = models.JSONField(default=dict, blank=True)  # {"obligatoria": true, "alternas": false, ...}
+    observaciones = models.TextField(blank=True)
+    # Lo calcula el sistema
+    superficie_contratada = models.DecimalField(max_digits=10, decimal_places=2, editable=False)
+    porcentaje = models.DecimalField(max_digits=6, decimal_places=2, editable=False)
+    resultado = models.CharField(max_length=15, choices=Resultado.choices, editable=False)
+    monto_final = models.DecimalField(max_digits=12, decimal_places=2, editable=False)  # apoyo ajustado
+    registrada_el = models.DateField(default=timezone.localdate, editable=False)
+
+    class Meta:
+        verbose_name = 'verificación técnica final'
+        verbose_name_plural = 'verificaciones técnicas finales'
+
+    def __str__(self):
+        return f'Verificación final de {self.solicitud}'
+
+    def listas_que_aplican(self):
+        """La pregunta de la planta solo aplica si se entregó planta (HU-3.3-01)."""
+        entrego_planta = self.solicitud.vales_planta.filter(entregado_el__isnull=False).exists()
+        return [c for c in LISTA_VERIFICACION if c[0] != 'planta_establecida' or entrego_planta]
+
+    def clean(self):
+        if not self.solicitud_id:
+            return
+        s = self.solicitud
+        if not es_rhf(s):
+            raise ValidationError('La verificación técnica final está, por ahora, en el programa Restauración Hidrológico-Forestal.')
+        formalizacion = formalizacion_de(s)
+        if formalizacion is None or not hasattr(s, 'contrato'):
+            raise ValidationError('Primero se formaliza el contrato de adhesión: la verificación compara contra él.')
+        if not Reporte.objects.filter(solicitud=s, tipo=Reporte.Tipo.FINAL).exists():
+            raise ValidationError('La persona beneficiaria todavía no informa el término de sus actividades '
+                                  '(informe final, RO 10.1 t). La verificación se hace después de ese aviso.')
+        if s.ministraciones.filter(numero__gt=1).exclude(estado='PROGRAMADA').exists():
+            raise ValidationError('La segunda ministración ya se tramitó: la verificación ya no se modifica.')
+        errores = {}
+        if self.fecha_visita:
+            if self.fecha_visita > timezone.localdate():
+                errores['fecha_visita'] = 'La fecha de la visita no puede ser posterior a hoy.'
+            elif self.fecha_visita < formalizacion.firmado_el:
+                errores['fecha_visita'] = f'La visita no puede ser anterior a la firma del contrato ({formalizacion.firmado_el:%d/%m/%Y}).'
+        contratada = s.contrato.superficie
+        if self.superficie_trabajada is not None:
+            if self.superficie_trabajada < 0:
+                errores['superficie_trabajada'] = 'Las hectáreas no pueden ser negativas.'
+            elif self.superficie_trabajada > contratada:
+                errores['superficie_trabajada'] = (f'No puede pasar de la superficie del contrato ({float(contratada):g} ha): '
+                                                   'lo trabajado fuera de los polígonos asignados no cuenta (RO 8.1.8 j).')
+        if self.sobrevivencia is not None and not 0 <= self.sobrevivencia <= 100:
+            errores['sobrevivencia'] = 'La sobrevivencia es un porcentaje entre 0 y 100.'
+        if not (self.tecnico or '').strip():
+            errores['tecnico'] = 'Escribe el nombre de la persona técnica que hizo la visita.'
+        sin = [texto for clave, texto, _ in self.listas_que_aplican() if not isinstance((self.respuestas or {}).get(clave), bool)]
+        if sin:
+            errores['respuestas'] = ['Contesta Sí o No en toda la lista de verificación. Faltan:', *sin]
+        if errores:
+            raise ValidationError(errores)
+        self.calcular()
+
+    def calcular(self):
+        """Porcentaje, resultado y monto final. El monto final es el apoyo con la superficie trabajada."""
+        s = self.solicitud
+        self.superficie_contratada = s.contrato.superficie
+        self.porcentaje = (self.superficie_trabajada * CIEN / self.superficie_contratada).quantize(Decimal('0.01')) \
+            if self.superficie_contratada else Decimal(0)
+        falla_lista = any((self.respuestas or {}).get(clave) is False for clave, _, _ in self.listas_que_aplican())
+        total = s.monto_aprobado or Decimal(0)
+        if self.porcentaje < PORCENTAJE_MINIMO or falla_lista:
+            self.resultado = self.Resultado.INCUMPLIMIENTO
+            self.monto_final = (total * Decimal('0.70')).quantize(Decimal('0.01'))  # solo lo ya ministrado
+        elif self.porcentaje >= CIEN:
+            self.resultado = self.Resultado.CONCLUIDO
+            self.monto_final = total
+        else:
+            self.resultado = self.Resultado.AJUSTE
+            # Mismo cálculo de la RO 7.2 con las hectáreas trabajadas, repartidas en proporción a cada concepto
+            self.monto_final = (total * self.porcentaje / CIEN).quantize(Decimal('0.01'))
+
+    @property
+    def segunda_ministracion(self):
+        """Lo que queda por pagar: monto final menos la primera ministración (70%). Nunca negativo."""
+        if self.resultado == self.Resultado.INCUMPLIMIENTO:
+            return Decimal(0)
+        primera = self.solicitud.ministraciones.filter(numero=1).first()
+        pagado = primera.monto if primera else (self.solicitud.monto_aprobado or 0) * Decimal('0.70')
+        return max(Decimal(0), (self.monto_final - pagado).quantize(Decimal('0.01')))
+
+
+class EvidenciaVerificacion(models.Model):
+    """Fotografías de la verificación final en campo."""
+    verificacion = models.ForeignKey(VerificacionFinal, on_delete=models.CASCADE, related_name='evidencias')
+    foto = models.FileField(upload_to='verificaciones/fotos/%Y/%m/')
+
+    class Meta:
+        verbose_name = 'evidencia de la verificación'
+        verbose_name_plural = 'evidencias de verificaciones'
+
+    def clean(self):
+        if self.foto and not self.foto.name.lower().endswith(FORMATOS_FOTO):
+            raise ValidationError({'foto': 'Las evidencias deben ser fotografías JPG o PNG.'})
+
+
+def registrar_verificacion(solicitud, datos, fotos):
+    """Crea o corrige la verificación final con sus fotos (todo o nada) y ajusta la segunda ministración."""
+    verificacion = VerificacionFinal.objects.filter(solicitud=solicitud).first()
+    nueva = verificacion is None
+    if nueva:
+        verificacion = VerificacionFinal(solicitud=solicitud)
+    for campo, valor in datos.items():
+        setattr(verificacion, campo, valor)
+    errores = {}
+    for foto in fotos:
+        if not foto.name.lower().endswith(FORMATOS_FOTO):
+            errores['fotos'] = f'{foto.name}: las evidencias deben ser fotografías JPG o PNG.'
+    if nueva and not fotos:
+        errores['fotos'] = 'Adjunta al menos una fotografía de la verificación como evidencia.'
+    verificacion.full_clean(exclude=['superficie_contratada', 'porcentaje', 'resultado', 'monto_final'])
+    if errores:
+        raise ValidationError(errores)
+
+    with transaction.atomic():
+        verificacion.save()
+        for foto in fotos:
+            EvidenciaVerificacion.objects.create(verificacion=verificacion, foto=foto)
+        ajustar_segunda_ministracion(verificacion)
+        nota = (f'La Delegación Regional {"registró" if nueva else "corrigió"} la verificación técnica final del '
+                f'{verificacion.fecha_visita:%d/%m/%Y}: {float(verificacion.superficie_trabajada):g} de '
+                f'{float(verificacion.superficie_contratada):g} ha ({verificacion.porcentaje}%). '
+                f'{verificacion.get_resultado_display()}.')
+        if verificacion.resultado == VerificacionFinal.Resultado.AJUSTE:
+            nota += f' Apoyo ajustado a ${verificacion.monto_final:,.2f}.'
+        solicitud.anotar(nota, evento='VERIFICACION_FINAL')
+    return verificacion
+
+
+def ajustar_segunda_ministracion(verificacion):
+    """La segunda ministración (si ya está programada y sin trámite) toma el monto del ajuste."""
+    segunda = verificacion.solicitud.ministraciones.filter(numero=2, estado='PROGRAMADA').first()
+    if segunda is not None:
+        segunda.monto = verificacion.segunda_ministracion
+        segunda.save(update_fields=['monto'])

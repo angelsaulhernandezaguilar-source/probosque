@@ -12,7 +12,10 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from .apoyos import PROGRAMA_MFS, calcular_apoyo_mfs
+from .apoyos import (
+    PROGRAMA_MFS, PROGRAMA_RHF, calcular_apoyo_mfs, calcular_apoyo_rhf, hectareas_rhf_del_formulario,
+    validar_formulario_rhf,
+)
 from .geo import leer_poligono, leer_poligono_subido
 from .plazos import sumar_dias_habiles
 
@@ -105,7 +108,7 @@ class Solicitud(models.Model):
     # Es como el switch de un reducer: cualquier otro cambio se rechaza.
     TRANSICIONES = {
         Estado.RECIBIDA: [Estado.EN_DICTAMEN, Estado.SUBSANACION],              # HU-2.1-01 cotejo
-        Estado.SUBSANACION: [Estado.RECIBIDA],                                  # el solicitante reenvía
+        Estado.SUBSANACION: [Estado.RECIBIDA, Estado.NO_FACTIBLE],              # reenvía, o se desecha si vence el plazo
         Estado.EN_DICTAMEN: [Estado.JURIDICO_FAVORABLE, Estado.NO_FACTIBLE],    # HU-2.4-01 dictamen
         Estado.JURIDICO_FAVORABLE: [Estado.BENEFICIARIO],                       # HU-2.5-01 el Comité aprueba
         Estado.BENEFICIARIO: [Estado.JURIDICO_FAVORABLE],                       # el Comité reabre el listado
@@ -183,6 +186,13 @@ class Solicitud(models.Model):
                 calcular_apoyo_mfs(self.datos_programa or {})
             except ValueError as error:
                 raise ValidationError({'datos_programa': str(error)})
+        # RO RHF 7.2 y 8.1.1.1 c): superficie mínima, modalidad y hectáreas por concepto.
+        # Solo al registrar: las solicitudes anteriores a esta regla no se bloquean.
+        if self._state.adding and self.convocatoria_id and self.convocatoria.programa.clave == PROGRAMA_RHF:
+            try:
+                validar_formulario_rhf(self.datos_programa or {})
+            except ValueError as error:
+                raise ValidationError({'datos_programa': str(error)})
 
     def save(self, *args, **kwargs):
         if self._state.adding and not self.historial:
@@ -202,13 +212,24 @@ class Solicitud(models.Model):
     @property
     def apoyo(self):
         """Monto calculado con las RO: {'conceptos', 'total', 'primera', 'segunda'}.
-        None si el programa aún no tiene cálculo en el backend (por ahora solo MFS)."""
-        if self.convocatoria.programa.clave != PROGRAMA_MFS:
-            return None
+        None si el programa aún no tiene cálculo en el backend (por ahora MFS y RHF)."""
+        clave = self.convocatoria.programa.clave
         try:
-            return calcular_apoyo_mfs(self.datos_programa or {})
+            if clave == PROGRAMA_MFS:
+                return calcular_apoyo_mfs(self.datos_programa or {})
+            if clave == PROGRAMA_RHF:
+                return calcular_apoyo_rhf(self.hectareas_rhf())
         except ValueError:
             return None  # solicitudes registradas antes de esta regla
+        return None
+
+    def hectareas_rhf(self):
+        """RHF: hectáreas por concepto. Si la Delegación ya hizo la visita de campo (HU-2.2-01), cuentan las
+        verificadas en el Diagnóstico Técnico (RO 8.1.7 g: "dato definitivo"); si no, las del formulario."""
+        diagnostico = getattr(self, 'diagnostico', None)  # relación 1 a 1 que vive en la app aprobacion
+        if diagnostico is not None:
+            return diagnostico.hectareas_por_concepto()
+        return hectareas_rhf_del_formulario(self.datos_programa or {})
 
     # ---------- Plazos (N5) ----------
 
@@ -295,6 +316,21 @@ class Solicitud(models.Model):
         self.cambiar_estado(
             self.Estado.SUBSANACION,
             f'Documentación incompleta: {faltantes} Tiene hasta el {limite:%d/%m/%Y} para subsanar.',
+        )
+
+    def desechar_por_plazo_vencido(self):
+        """HU-2.1-01: venció el plazo para subsanar y no llegó la documentación. RO RHF 8.1.1.2 (último párrafo):
+        "en caso de no complementar la documentación faltante dentro de los plazos establecidos se tendrá por
+        desechada su solicitud". Sin esta salida la solicitud se quedaría atorada en SUBSANACION para siempre."""
+        if self.estado != self.Estado.SUBSANACION:
+            raise ValidationError('Solo se desecha una solicitud que está en plazo de subsanación.')
+        if self.limite_subsanacion is None or timezone.localdate() <= self.limite_subsanacion:
+            limite = f'el {self.limite_subsanacion:%d/%m/%Y}' if self.limite_subsanacion else 'cuando se defina'
+            raise ValidationError(f'El plazo para subsanar todavía no vence (vence {limite}).')
+        self.cambiar_estado(
+            self.Estado.NO_FACTIBLE,
+            f'Solicitud desechada: no se entregó la documentación faltante dentro del plazo '
+            f'(venció el {self.limite_subsanacion:%d/%m/%Y}).',
         )
 
     def reenviar_documentacion(self, archivos=None):
