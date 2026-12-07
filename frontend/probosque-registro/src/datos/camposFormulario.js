@@ -14,6 +14,7 @@ import { MUNICIPIOS, delegacionDeMunicipio } from "./municipios";
 // Otras dos propiedades opcionales:
 //   calcular(respuestas)    → el valor lo pone el sistema (no se captura): la delegación sale del municipio
 //   nota                    → texto de ayuda que se muestra debajo del campo
+//   mascara                 → limpia lo tecleado: "nombre", "telefono", "clave", "folios", "correo" (utilidades/mascaras.js)
 //   validar(respuestas)     → mensaje de error si el valor no cumple una regla de las RO ("" o undefined = bien)
 
 // ---------- Constructores de campos ----------
@@ -147,9 +148,9 @@ const filaNombre = (prefijo, subseccion, obligatorio, visibleSi) => {
     ? [`${prefijo}Nombres`, `${prefijo}PrimerApellido`, `${prefijo}SegundoApellido`]
     : ["nombres", "apellidos", "segundoApellido"];
   return [
-    texto(ids[0], "Nombre(s)", obligatorio, extra),
-    texto(ids[1], "Primer apellido", obligatorio, extra),
-    texto(ids[2], "Segundo apellido", false, extra),
+    texto(ids[0], "Nombre(s)", obligatorio, { ...extra, mascara: "nombre" }),
+    texto(ids[1], "Primer apellido", obligatorio, { ...extra, mascara: "nombre" }),
+    texto(ids[2], "Segundo apellido", false, { ...extra, mascara: "nombre" }),
   ];
 };
 
@@ -325,6 +326,7 @@ const camposRefrendo = () => [
       "porque puede cambiar de un año a otro.",
   }),
   texto("foliosRefrendo", "Folios de refrendo o mantenimiento (2021, 2022, 2023, 2024)", true, {
+    mascara: "folios",
     seccion: "Refrendo",
     ancho: "completo",
     visibleSi: esRefrendo,
@@ -556,7 +558,7 @@ const camposManejoForestal = [
 
   // El prestador de servicios forestales elabora los estudios: aplica solo si pide algún ETF
   ...[
-    texto("prestadorNombre", "Nombre", true, { ancho: "completo" }),
+    texto("prestadorNombre", "Nombre", true, { ancho: "completo", mascara: "nombre" }),
     texto("registroForestalLibro", "Registro Forestal Nacional: Libro", true, { ancho: "tercio" }),
     texto("registroForestalTipo", "Tipo", true, { ancho: "tercio" }),
     texto("registroForestalVolumen", "Volumen", true, { ancho: "tercio" }),
@@ -659,6 +661,7 @@ const camposManejoForestal = [
 
   // Autorización del FO-PB-501B: la segunda persona beneficiaria es obligatoria (RO MFS, requisitos)
   texto("segundaPersonaNombres", "Nombre completo de la segunda persona beneficiaria", true, {
+    mascara: "nombre",
     seccion: "Autorización",
     subseccion: SUB_SEGUNDA,
     nota: "En núcleos agrarios debe ser integrante del comisariado o su suplente.",

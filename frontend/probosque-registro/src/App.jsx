@@ -408,6 +408,12 @@ function RutaDictamenes() {
   );
 }
 
+// Cuántas veces aparece un evento en el historial de la solicitud (lo anota Django con anotar())
+const veces = (s, evento) => (s.historial ?? []).filter((h) => h.evento === evento).length;
+// La nota del Comité lista los montos ("$x, $y"): un "$" por ministración del último esquema asignado
+const totalMinistraciones = (s) =>
+  (s.historial ?? []).findLast((h) => h.evento === "MINISTRACIONES_ASIGNADAS")?.nota.match(/\$/g)?.length ?? 0;
+
 function Navegacion() {
   const { solicitudes } = useAlmacen();
   const { usuario, salir } = useSesion();
@@ -425,6 +431,27 @@ function Navegacion() {
     "/diagnostico": solicitudes.filter(
       (s) => s.programa === "restauracion" && s.delegacion === usuario?.delegacion && s.estado === ESTADOS.EN_DICTAMEN &&
         !(s.historial ?? []).some((h) => h.evento === "DIAGNOSTICO_REGISTRADO")
+    ).length,
+    // Restauración con informe final entregado y sin acta de verificación (HU-5.2-01)
+    "/verificacion-final": solicitudes.filter(
+      (s) => s.programa === "restauracion" && s.delegacion === usuario?.delegacion &&
+        (s.historial ?? []).some((h) => h.evento === "REPORTE_ENVIADO" && h.nota?.includes("final")) &&
+        veces(s, "VERIFICACION_FINAL") === 0
+    ).length,
+    // Contrato enviado que todavía no se formaliza (HU-2.8-01)
+    "/formalizacion": solicitudes.filter(
+      (s) => veces(s, "CONTRATO_ENVIADO") > 0 && veces(s, "CONTRATO_FORMALIZADO") === 0
+    ).length,
+    // Ministraciones asignadas, ninguna en trámite y aún faltan por pagar: toca armar la siguiente solicitud de cheque
+    "/solicitudes-cheque": solicitudes.filter(
+      (s) => veces(s, "SOLICITUD_CHEQUE_TURNADA") === veces(s, "PAGO_REGISTRADO") &&
+        veces(s, "PAGO_REGISTRADO") < totalMinistraciones(s)
+    ).length,
+    // Turnadas a Finanzas que aún no se pagan (HU-4.1-03)
+    "/pagos": solicitudes.filter((s) => veces(s, "SOLICITUD_CHEQUE_TURNADA") > veces(s, "PAGO_REGISTRADO")).length,
+    // Pagadas que la delegación todavía no avisa al beneficiario (HU-4.1-04)
+    "/pagos-disponibles": solicitudes.filter(
+      (s) => s.delegacion === usuario?.delegacion && veces(s, "PAGO_REGISTRADO") > veces(s, "PAGO_NOTIFICADO")
     ).length,
   };
 

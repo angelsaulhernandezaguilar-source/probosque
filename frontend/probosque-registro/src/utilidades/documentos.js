@@ -525,3 +525,102 @@ export function actaVerificacionDe({ solicitud, convocatoria, verificacion, guia
     pie: "Acta levantada conforme a las Reglas de Operación vigentes de Restauración Hidrológico-Forestal.",
   };
 }
+
+// ---------- Pagos (HU-4.1-02 y HU-4.1-03) ----------
+// El sistema arma estos documentos con lo que ya está en el expediente: ya no hay que redactarlos
+// ni escanearlos aparte. Se suben como soporte igual que si fueran un PDF escaneado.
+
+const filasMinistracion = (m, solicitud, convocatoria) =>
+  filas([
+    ["Folio de proyecto", m.folioProyecto],
+    ["Folio de la solicitud", m.folio],
+    ["Programa", nombrePrograma(convocatoria?.programa ?? solicitud?.programa ?? "")],
+    ["Ministración", `${m.numero} · ${m.esquema}`],
+    ["Monto", pesos(m.monto)],
+  ]);
+
+const filasCuenta = (cuenta) =>
+  cuenta
+    ? filas([
+        ["Titular", cuenta.titular],
+        ["Banco", cuenta.banco || "Sin capturar"],
+        ["CLABE", cuenta.clabe],
+      ])
+    : [["Cuenta bancaria", "Sin datos bancarios: pago con cheque"]];
+
+// Solicitud de cheque o de transferencia: la firma Servicios Ambientales y la turna a Finanzas
+export function solicitudChequeDe({ ministracion: m, solicitud, convocatoria, cuenta, nombre, hoy }) {
+  return {
+    archivo: `Solicitud_cheque_${m.folioProyecto}_M${m.numero}.pdf`,
+    titulo: "Solicitud de cheque o de transferencia",
+    subtitulo: "Departamento de Servicios Ambientales · Dirección de Administración y Finanzas",
+    folio: m.folioProyecto,
+    fecha: fechaLarga(hoy),
+    secciones: [
+      { titulo: "Ministración", filas: filasMinistracion(m, solicitud, convocatoria) },
+      { titulo: "Persona beneficiaria", filas: filas([["Nombre", nombre]]) },
+      { titulo: "Datos para el pago", filas: filasCuenta(cuenta) },
+      {
+        titulo: "Solicitud",
+        parrafos: [
+          `Se solicita a la Dirección de Administración, Finanzas y de Gestión Documental emitir el pago de la ` +
+            `ministración ${m.numero} por ${pesos(m.monto)} a favor de ${nombre}, conforme al contrato formalizado ` +
+            "y a las Reglas de Operación vigentes del programa.",
+        ],
+      },
+    ],
+    firmas: ["Departamento de Servicios Ambientales", "Visto bueno de la Instancia Ejecutora"],
+    pie: "Documento generado por el sistema con los datos del expediente.",
+  };
+}
+
+// Recibo de la ministración: lo firma la persona beneficiaria al recibir el apoyo
+export function reciboMinistracionDe({ ministracion: m, solicitud, convocatoria, nombre, hoy }) {
+  return {
+    archivo: `Recibo_${m.folioProyecto}_M${m.numero}.pdf`,
+    titulo: "Recibo de apoyo",
+    subtitulo: "Ministración del apoyo económico del programa",
+    folio: m.folioProyecto,
+    fecha: fechaLarga(hoy),
+    secciones: [
+      { titulo: "Ministración", filas: filasMinistracion(m, solicitud, convocatoria) },
+      {
+        titulo: "Recibí",
+        parrafos: [
+          `Recibí de la Protectora de Bosques del Estado de México la cantidad de ${pesos(m.monto)} ` +
+            `correspondiente a la ministración ${m.numero} del apoyo del programa ` +
+            `${nombrePrograma(convocatoria?.programa ?? "")}, folio ${m.folioProyecto}.`,
+        ],
+      },
+    ],
+    firmas: [nombre || "Persona beneficiaria"],
+    pie: "Recibo generado por el sistema; se firma al recibir el pago.",
+  };
+}
+
+// Comprobante del pago: Finanzas solo captura la forma, la referencia y la fecha; el PDF lo arma el sistema
+export function comprobantePagoDe({ ministracion: m, solicitud, convocatoria, cuenta, nombre, pago }) {
+  const transferencia = pago.formaPago === "TRANSFERENCIA";
+  return {
+    archivo: `Comprobante_pago_${m.folioProyecto}_M${m.numero}.pdf`,
+    titulo: transferencia ? "Comprobante de depósito por transferencia" : "Comprobante de pago con cheque",
+    subtitulo: "Dirección de Administración, Finanzas y de Gestión Documental",
+    folio: m.folioProyecto,
+    fecha: fechaLarga(pago.pagadaEl),
+    secciones: [
+      { titulo: "Ministración", filas: filasMinistracion(m, solicitud, convocatoria) },
+      {
+        titulo: "Operación",
+        filas: filas([
+          ["Forma de pago", transferencia ? "Depósito por transferencia" : "Cheque"],
+          [transferencia ? "Clave de rastreo" : "Número de cheque", pago.referencia],
+          ["Importe", pesos(pago.importe)],
+          ["Fecha del pago", fechaLarga(pago.pagadaEl)],
+        ]),
+      },
+      { titulo: "Persona beneficiaria", filas: [["Nombre", nombre], ...(transferencia ? filasCuenta(cuenta) : [])] },
+    ],
+    firmas: ["Dirección de Administración, Finanzas y de Gestión Documental"],
+    pie: "Comprobante generado por el sistema con los datos de la operación registrada.",
+  };
+}

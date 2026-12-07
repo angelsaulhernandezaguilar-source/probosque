@@ -2,16 +2,18 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "./MapaPredio.css";
-import { DELEGACIONES_FORESTALES, colorDeDelegacion } from "../datos/delegacionesForestales";
+import { DELEGACIONES_FORESTALES, colorDeDelegacion, delegacionDelPredio } from "../datos/delegacionesForestales";
 
 // Dibuja el polígono del predio sobre un mapa (HU-1.3-01).
 // "poligono" es el GeoJSON que regresa la API en Solicitud.poligono: Django lo leyó del KML o
 // Shapefile que subió el solicitante, así que aquí se ve exactamente lo que quedó guardado en PostGIS.
 // El fondo es OpenStreetMap; si no hay internet el polígono se dibuja igual, sin fondo.
-// Con "mostrarDelegaciones" también pinta las 9 Delegaciones Regionales Forestales debajo del predio,
+// Por omisión también pinta (en todas las pantallas: Recepción, Dictámenes, Campo, Estatus…) las 9 Delegaciones Regionales Forestales debajo del predio,
 // cada una de su color, con su nombre al pasar el mouse y su oficina y municipios al hacer clic.
-export default function MapaPredio({ poligono, alto = 300, mostrarDelegaciones = false, delegacionResaltada = null }) {
+// Si no se dice cuál resaltar, se resalta la delegación donde cae el predio.
+export default function MapaPredio({ poligono, alto = 300, mostrarDelegaciones = true, delegacionResaltada }) {
   const contenedor = useRef(null);
+  const resaltada = delegacionResaltada ?? delegacionDelPredio(poligono)?.nombre ?? null;
 
   useEffect(() => {
     if (!poligono || !contenedor.current) return undefined;
@@ -25,7 +27,7 @@ export default function MapaPredio({ poligono, alto = 300, mostrarDelegaciones =
     if (mostrarDelegaciones) {
       L.geoJSON(DELEGACIONES_FORESTALES, {
         style: (f) => {
-          const propia = f.properties.nombre === delegacionResaltada; // la delegación del predio se marca más
+          const propia = f.properties.nombre === resaltada; // la delegación del predio se marca más
           return {
             color: colorDeDelegacion(f.properties.nombre),
             weight: propia ? 3 : 1.5,
@@ -52,7 +54,7 @@ export default function MapaPredio({ poligono, alto = 300, mostrarDelegaciones =
     }).addTo(mapa);
     mapa.fitBounds(capa.getBounds(), { padding: [24, 24] });
     return () => mapa.remove(); // al cambiar de solicitud se destruye el mapa anterior
-  }, [poligono, mostrarDelegaciones, delegacionResaltada]);
+  }, [poligono, mostrarDelegaciones, resaltada]);
 
   if (!poligono) {
     return <p className="mapa-vacio">Esta solicitud no tiene polígono georreferenciado.</p>;

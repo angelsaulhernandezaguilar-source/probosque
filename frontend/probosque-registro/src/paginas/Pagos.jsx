@@ -4,6 +4,8 @@ import ZonaArchivo from "../componentes/ZonaArchivo";
 import { useAlmacen } from "../estado/Almacen";
 import { nombreSolicitante } from "../utilidades/resultados";
 import { ETIQUETA_MINISTRACION, TONO_MINISTRACION, nombreMinistracion, validarPago } from "../utilidades/finanzas";
+import { comprobantePagoDe } from "../utilidades/documentos";
+import { pdfComoArchivo } from "../utilidades/pdf";
 import { fechaLarga, hoyISO, pesos } from "../utilidades/reglas";
 import "./Listados.css";
 import "./Contratos.css";
@@ -38,7 +40,7 @@ export default function Pagos() {
   const datosDe = (m) => {
     const solicitud = solicitudes.find((s) => s.id === m.solicitud);
     const convocatoria = convocatorias.find((c) => c.id === solicitud?.convocatoriaId);
-    return { nombre: solicitud ? nombreSolicitante(solicitud) : m.folio, programa: convocatoria?.programa ?? "" };
+    return { solicitud, convocatoria, nombre: solicitud ? nombreSolicitante(solicitud) : m.folio, programa: convocatoria?.programa ?? "" };
   };
   // Primero las que esperan pago (las más antiguas arriba), después las pagadas
   const filas = [...ministraciones].sort((a, b) =>
@@ -138,12 +140,18 @@ export default function Pagos() {
 function RegistroPago({ ministracion: m, datos, onCerrar, onPagada }) {
   const { soportesDeFormalizacion, registrarPago } = useAlmacen();
   const [cuenta, setCuenta] = useState(undefined); // undefined = cargando · null = sin datos bancarios
-  const [pago, setPago] = useState({ formaPago: "TRANSFERENCIA", importe: String(m.monto), referencia: "", pagadaEl: "" });
-  const [comprobante, setComprobante] = useState([]);
+  const hoy = hoyISO();
+  // Ya viene lleno: importe de la ministración, fecha de hoy y una referencia propuesta (se puede cambiar)
+  const [pago, setPago] = useState({
+    formaPago: "TRANSFERENCIA",
+    importe: String(m.monto),
+    referencia: `PB${hoy.replaceAll("-", "")}${m.folioProyecto.replace(/\W/g, "")}M${m.numero}`,
+    pagadaEl: hoy,
+  });
+  const [comprobante, setComprobante] = useState([]); // opcional: si no se adjunta, el sistema genera el PDF
   const [errores, setErrores] = useState({});
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
-  const hoy = hoyISO();
 
   useEffect(() => {
     let vigente = true;
@@ -160,14 +168,20 @@ function RegistroPago({ ministracion: m, datos, onCerrar, onPagada }) {
 
   const registrar = async (e) => {
     e.preventDefault();
-    const datosPago = { ...pago, comprobante: comprobante[0] };
-    const nuevos = validarPago(datosPago, m, { hoy, tieneCuenta: Boolean(cuenta) });
+    // Si no se adjuntó comprobante, se valida como si ya estuviera el PDF que el sistema genera abajo
+    const nuevos = validarPago({ ...pago, comprobante: comprobante[0] ?? { name: "generado.pdf" } }, m, {
+      hoy,
+      tieneCuenta: Boolean(cuenta),
+    });
     setErrores(nuevos);
     if (Object.keys(nuevos).length) return;
     setGuardando(true);
     setError("");
     try {
-      onPagada(await registrarPago(m, datosPago));
+      const archivo =
+        comprobante[0] ??
+        (await pdfComoArchivo(comprobantePagoDe({ ministracion: m, solicitud: datos.solicitud, convocatoria: datos.convocatoria, cuenta, nombre: datos.nombre, pago })));
+      onPagada(await registrarPago(m, { ...pago, comprobante: archivo }));
     } catch (e) {
       setError(e.message);
     } finally {
@@ -276,10 +290,11 @@ function RegistroPago({ ministracion: m, datos, onCerrar, onPagada }) {
             </div>
             <div className="app-campo fo-ancho">
               <label htmlFor="pa-comprobante">
-                {pago.formaPago === "CHEQUE" ? "Copia del cheque (PDF)" : "Comprobante del depósito (PDF)"}
+                {pago.formaPago === "CHEQUE" ? "Copia del cheque (PDF, opcional)" : "Comprobante del banco (PDF, opcional)"}
               </label>
               <ZonaArchivo id="pa-comprobante" archivos={comprobante} accept=".pdf" invalida={Boolean(errores.comprobante)} onCambiar={setComprobante} />
               {mensaje("comprobante")}
+              <small className="fo-nota">Si no adjuntas uno, el sistema genera el comprobante en PDF con estos datos.</small>
             </div>
           </div>
           {error && <p className="app-aviso app-aviso--alerta" role="alert">{error}</p>}
