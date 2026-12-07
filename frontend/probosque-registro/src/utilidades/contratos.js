@@ -1,3 +1,4 @@
+import { fundamentoDePrograma } from "../datos/clausulasContrato";
 import { ESTADOS, nombrePrograma } from "../datos/catalogos";
 import { nombreSolicitante, RESULTADO_FINAL, superficieSolicitada } from "./resultados";
 
@@ -33,6 +34,7 @@ export const numeroContrato = (folioProyecto) => `CA-${folioProyecto}`;
 
 // Texto inicial del fundamento legal. La Unidad Jurídica lo completa con los numerales que apliquen.
 export const fundamentoPorOmision = (programa, ejercicio) =>
+  (programa === "restauracion" ? fundamentoDePrograma(programa, ejercicio) : null) ??
   `Reglas de Operación del programa ${nombrePrograma(programa)} para el ejercicio fiscal ${ejercicio} y su ` +
   "Convocatoria vigente, en lo relativo a la formalización del apoyo mediante contrato de adhesión.";
 

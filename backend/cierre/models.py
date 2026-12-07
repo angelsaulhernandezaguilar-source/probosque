@@ -42,6 +42,31 @@ def fecha_limite_verificacion(solicitud):
     return sumar_dias_habiles(fecha_limite_actividades(solicitud), 10)
 
 
+def motivo_sin_verificacion(s):
+    """Por qué todavía no se puede registrar (o ya no se puede corregir) la verificación final, o '' si sí se puede.
+    La pantalla lo muestra antes del formulario y clean() lo usa para rechazar."""
+    if not es_rhf(s):
+        return 'La verificación técnica final está, por ahora, en el programa Restauración Hidrológico-Forestal.'
+    if formalizacion_de(s) is None or not hasattr(s, 'contrato'):
+        return 'Primero se formaliza el contrato de adhesión: la verificación compara contra él.'
+    if not Reporte.objects.filter(solicitud=s, tipo=Reporte.Tipo.FINAL).exists():
+        return ('La persona beneficiaria todavía no informa el término de sus actividades (informe final, RO 10.1 t). '
+                'La verificación se hace después de ese aviso: la persona lo envía en "Mis solicitudes".')
+    if s.ministraciones.filter(numero__gt=1).exclude(estado='PROGRAMADA').exists():
+        return 'La segunda ministración ya se tramitó: la verificación ya no se modifica.'
+    return ''
+
+
+def lista_de(solicitud):
+    """La pregunta de la planta solo aplica si se entregó planta (HU-3.3-01)."""
+    con_planta = entrego_planta(solicitud)
+    return [c for c in LISTA_VERIFICACION if c[0] != 'planta_establecida' or con_planta]
+
+
+def entrego_planta(solicitud):
+    return solicitud.vales_planta.filter(entregado_el__isnull=False).exists()
+
+
 class VerificacionFinal(models.Model):
     """HU-5.2-01 · Inspección final en campo que registra la Delegación Regional (RO RHF 10.1 n): cuánta
     superficie se trabajó de la que dice el contrato, la lista de verificación y fotografías.
@@ -81,23 +106,16 @@ class VerificacionFinal(models.Model):
 
     def listas_que_aplican(self):
         """La pregunta de la planta solo aplica si se entregó planta (HU-3.3-01)."""
-        entrego_planta = self.solicitud.vales_planta.filter(entregado_el__isnull=False).exists()
-        return [c for c in LISTA_VERIFICACION if c[0] != 'planta_establecida' or entrego_planta]
+        return lista_de(self.solicitud)
 
     def clean(self):
         if not self.solicitud_id:
             return
         s = self.solicitud
-        if not es_rhf(s):
-            raise ValidationError('La verificación técnica final está, por ahora, en el programa Restauración Hidrológico-Forestal.')
+        motivo = motivo_sin_verificacion(s)
+        if motivo:
+            raise ValidationError(motivo)
         formalizacion = formalizacion_de(s)
-        if formalizacion is None or not hasattr(s, 'contrato'):
-            raise ValidationError('Primero se formaliza el contrato de adhesión: la verificación compara contra él.')
-        if not Reporte.objects.filter(solicitud=s, tipo=Reporte.Tipo.FINAL).exists():
-            raise ValidationError('La persona beneficiaria todavía no informa el término de sus actividades '
-                                  '(informe final, RO 10.1 t). La verificación se hace después de ese aviso.')
-        if s.ministraciones.filter(numero__gt=1).exclude(estado='PROGRAMADA').exists():
-            raise ValidationError('La segunda ministración ya se tramitó: la verificación ya no se modifica.')
         errores = {}
         if self.fecha_visita:
             if self.fecha_visita > timezone.localdate():

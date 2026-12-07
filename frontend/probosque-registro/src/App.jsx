@@ -25,7 +25,9 @@ import SolicitudesCheque from "./paginas/SolicitudesCheque";
 import Pagos from "./paginas/Pagos";
 import PagosDisponibles from "./paginas/PagosDisponibles";
 import Reintegros from "./paginas/Reintegros";
-import { apoyoDe, estadoConvocatoria, fechaLarga, pesos, solicitudDelMismoPredio } from "./utilidades/reglas";
+import DiagnosticoCampo from "./paginas/DiagnosticoCampo";
+import VerificacionFinal from "./paginas/VerificacionFinal";
+import { apoyoDe, estadoConvocatoria, fechaLarga, hoyISO, pesos, solicitudDelMismoPredio } from "./utilidades/reglas";
 import DictamenTecnico from "./vistas/DictamenTecnico";
 import EmisionDictamenes from "./vistas/EmisionDictamenes";
 import PublicacionConvocatorias from "./vistas/PublicacionConvocatorias";
@@ -172,7 +174,7 @@ const estadoDe = (s) => ({
 });
 
 function RutaRecepcion() {
-  const { solicitudes: todas, convocatorias, aceptarSolicitud, rechazarSolicitud } = useAlmacen();
+  const { solicitudes: todas, convocatorias, aceptarSolicitud, rechazarSolicitud, desecharSolicitud } = useAlmacen();
   const { usuario } = useSesion();
   const [aviso, setAviso] = useState("");
   // Cada ventanilla solo ve los expedientes de los municipios que atiende su delegación
@@ -190,6 +192,8 @@ function RutaRecepcion() {
       ...estadoDe(s),
       poligono: s.poligono,
       documentos: s.documentos,
+      limiteTexto: s.limiteSubsanacion ? fechaLarga(s.limiteSubsanacion) : "la fecha que se defina",
+      plazoVencido: Boolean(s.limiteSubsanacion) && hoyISO() > s.limiteSubsanacion,
       detalles: [
         ["Acuse de recepción", <Link key="acuse" to={`/acuse/${s.folio}`}>Ver acuse (PDF)</Link>],
         ["Registrada el", fechaLarga(s.registradaEl)],
@@ -247,6 +251,14 @@ function RutaRecepcion() {
             setAviso(`No se guardó: ${error.message}`);
           }
         }}
+        onDesechar={async (id) => {
+          try {
+            await desecharSolicitud(id);
+            setAviso(`${folioDe(id)}: solicitud desechada por no subsanar en el plazo. Pasó al listado de no factibles.`);
+          } catch (error) {
+            setAviso(`No se guardó: ${error.message}`);
+          }
+        }}
       />
     </>
   );
@@ -254,8 +266,9 @@ function RutaRecepcion() {
 
 // Dictamen de un tipo ya emitido ("TECNICO" o "JURIDICO"), o undefined
 const dictamenDe = (s, tipo) => s.dictamenes?.find((d) => d.tipo === tipo);
-// HU-2.3-01: por ahora solo Manejo Forestal Sustentable tiene dictamen técnico (RO MFS 8.1.1.3)
-const PROGRAMAS_CON_DICTAMEN_TECNICO = ["manejo-forestal"];
+// HU-2.3-01: Manejo Forestal Sustentable (RO MFS 8.1.1.3) y Restauración Hidrológico-Forestal (RO RHF 8.1.1.1)
+// llevan dictamen técnico además del jurídico
+const PROGRAMAS_CON_DICTAMEN_TECNICO = ["manejo-forestal", "restauracion"];
 const llevaTecnico = (s) => PROGRAMAS_CON_DICTAMEN_TECNICO.includes(s.programa);
 // En dictamen y sin el dictamen de ese tipo: está en la bandeja de esa área
 const pendienteDe = (s, tipo) => s.estado === ESTADOS.EN_DICTAMEN && !dictamenDe(s, tipo);
@@ -268,8 +281,32 @@ function RutaDictamenTecnico() {
   const [aviso, setAviso] = useState("");
   const mfs = solicitudes.filter(llevaTecnico);
 
+  // Lo que pidió cada programa, en palabras del formulario
+  const pidioDe = (s) => {
+    const r = s.respuestas;
+    if (s.programa === "restauracion") {
+      const ha = (v) => (Number(v) > 0 ? `${v} ha` : null);
+      return [
+        ["Superficie que declaró", ha(r.superficieTotal) ?? "—"],
+        ["Restauración integral", ha(r.restauracionIntegral) ? `${r.restauracionIntegral} ha · ${r.modalidadRestauracion ?? "sin modalidad"}` : "—"],
+        ["Bosques de agua", ha(r.bosquesAgua) ?? "—"],
+        ["Preservación", [r.preservacionReforestacion2022, r.preservacionReforestacion2023, r.preservacionReforestacion2024]
+          .map((v, i) => (Number(v) > 0 ? `${v} ha (${2022 + i})` : null)).filter(Boolean).join(", ") || "—"],
+        ["Grupos prioritarios", lista(r.gruposPrioritarios) || "—"],
+        ["Otro apoyo con el mismo propósito", r.beneficiadoOtroPrograma === "Sí" ? `Sí: ${r.otroProgramaMismoProposito ?? ""}` : r.beneficiadoOtroPrograma ?? "—"],
+      ];
+    }
+    return [
+      ["Estudios técnicos forestales", lista(r.estudiosTecnicos) || "Ninguno"],
+      ["Certificaciones FSC", lista(r.certificacionesFsc) || "Ninguna"],
+      ["Superficie que declaró", r.superficiePredio ? `${r.superficiePredio} ha` : "—"],
+      ["Grupos prioritarios", lista(r.gruposPrioritarios) || "—"],
+    ];
+  };
+
   const preparar = (s) => {
     const tecnico = dictamenDe(s, "TECNICO");
+    const esRhf = s.programa === "restauracion";
     return {
       id: s.id,
       folio: s.folio,
@@ -279,12 +316,15 @@ function RutaDictamenTecnico() {
       poligono: s.poligono,
       documentos: s.documentos,
       plazo: `Dictaminar a más tardar el ${fechaLarga(s.fechaLimiteDictamen)} (45 días hábiles).`, // N5
-      pidio: [
-        ["Estudios técnicos forestales", lista(s.respuestas.estudiosTecnicos) || "Ninguno"],
-        ["Certificaciones FSC", lista(s.respuestas.certificacionesFsc) || "Ninguna"],
-        ["Superficie que declaró", s.respuestas.superficiePredio ? `${s.respuestas.superficiePredio} ha` : "—"],
-        ["Grupos prioritarios", lista(s.respuestas.gruposPrioritarios) || "—"],
-      ],
+      pidio: pidioDe(s),
+      esRhf,
+      // Documentos en PDF: el Diagnóstico Técnico de campo y el dictamen técnico ya emitido
+      enlaces: esRhf ? (
+        <p className="dt-enlaces">
+          <Link to={`/documento/diagnostico/${s.folio}`}>Diagnóstico Técnico (PDF)</Link>
+          {tecnico && <Link to={`/documento/dictamen-tecnico/${s.folio}`}>Dictamen técnico (PDF)</Link>}
+        </p>
+      ) : null,
       dictamenTecnico: tecnico && { ...tecnico, fechaTexto: fechaLarga(tecnico.fecha) },
       faltaJuridico: s.estado === ESTADOS.EN_DICTAMEN && !dictamenDe(s, "JURIDICO"),
     };
@@ -300,9 +340,10 @@ function RutaDictamenTecnico() {
         onEmitir={async (id, datos) => {
           const dictamen = await dictaminarTecnico(id, datos); // si falla, la vista muestra el error
           const folio = solicitudes.find((s) => s.id === id)?.folio;
+          const rhf = solicitudes.find((s) => s.id === id)?.programa === "restauracion";
           const siguiente = !datos.favorable
             ? "Pasó al listado de no factibles."
-            : dictamen.puntaje !== null ? `Puntaje: ${dictamen.puntaje} de 100.` : "";
+            : dictamen.puntaje !== null ? `${rhf ? "Priorización" : "Puntaje"}: ${dictamen.puntaje}${rhf ? "%" : " de 100"}.` : "";
           setAviso(`${folio}: dictamen técnico ${datos.favorable ? "favorable" : "desfavorable"}. ${siguiente}`);
         }}
       />
@@ -311,7 +352,7 @@ function RutaDictamenTecnico() {
 }
 
 function RutaDictamenes() {
-  const { solicitudes, convocatorias, dictaminar } = useAlmacen();
+  const { solicitudes, convocatorias, dictaminar, evaluacionJuridica } = useAlmacen();
   const [aviso, setAviso] = useState("");
 
   const preparar = (s) => ({
@@ -345,17 +386,18 @@ function RutaDictamenes() {
       <EmisionDictamenes
         solicitudes={enDictamen}
         emitidos={emitidos}
-        onFavorable={async (id, observaciones) => {
+        cargarEvaluacion={evaluacionJuridica}
+        onFavorable={async (id, observaciones, evaluacion) => {
           try {
-            await dictaminar(id, true, observaciones);
+            await dictaminar(id, true, observaciones, evaluacion);
             setAviso(`${folioDe(id)}: dictamen jurídico favorable.`);
           } catch (error) {
             setAviso(`No se guardó: ${error.message}`);
           }
         }}
-        onDesfavorable={async (id, observaciones) => {
+        onDesfavorable={async (id, observaciones, evaluacion) => {
           try {
-            await dictaminar(id, false, observaciones);
+            await dictaminar(id, false, observaciones, evaluacion);
             setAviso(`${folioDe(id)}: dictamen desfavorable. Pasó al listado de no factibles.`);
           } catch (error) {
             setAviso(`No se guardó: ${error.message}`);
@@ -379,6 +421,11 @@ function Navegacion() {
     "/dictamen-tecnico": solicitudes.filter((s) => llevaTecnico(s) && pendienteDe(s, "TECNICO")).length,
     "/dictamenes": solicitudes.filter((s) => pendienteDe(s, "JURIDICO")).length,
     "/listados": solicitudes.filter((s) => s.estado === ESTADOS.JURIDICO_FAVORABLE).length,
+    // Restauración de la delegación del técnico de campo que esperan la visita (sin evento de diagnóstico)
+    "/diagnostico": solicitudes.filter(
+      (s) => s.programa === "restauracion" && s.delegacion === usuario?.delegacion && s.estado === ESTADOS.EN_DICTAMEN &&
+        !(s.historial ?? []).some((h) => h.evento === "DIAGNOSTICO_REGISTRADO")
+    ).length,
   };
 
   return (
@@ -464,7 +511,7 @@ function AvisoConexion() {
 }
 
 export default function App() {
-  const { DIRECCION, DELEGACION, TECNICO, JURIDICO, COMITE, VIVERO, SERVICIOS, FINANZAS } = ROLES;
+  const { DIRECCION, DELEGACION, TECNICO, JURIDICO, COMITE, VIVERO, SERVICIOS, FINANZAS, CAMPO } = ROLES;
   return (
     <ProveedorSesion>
       <ProveedorAlmacen>
@@ -502,6 +549,14 @@ export default function App() {
               <Route path="/pagos" element={<Protegida roles={[FINANZAS]}><Pagos /></Protegida>} />
               <Route path="/pagos-disponibles" element={<Protegida roles={[DELEGACION]}><PagosDisponibles /></Protegida>} />
               <Route path="/reintegros" element={<Protegida roles={[JURIDICO]}><Reintegros /></Protegida>} />
+              {/* Restauración Hidrológico-Forestal · técnico de campo de la Delegación Regional */}
+              <Route path="/diagnostico" element={<Protegida roles={[CAMPO]}><DiagnosticoCampo /></Protegida>} />
+              <Route path="/verificacion-final" element={<Protegida roles={[CAMPO]}><VerificacionFinal /></Protegida>} />
+              {/* Documentos en PDF: diagnostico, dictamen-tecnico y verificacion */}
+              <Route
+                path="/documento/:tipo/:folio"
+                element={<Protegida roles={[CAMPO, TECNICO, JURIDICO, COMITE, DIRECCION]}><Documento /></Protegida>}
+              />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>

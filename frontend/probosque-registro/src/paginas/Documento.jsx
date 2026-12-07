@@ -5,15 +5,29 @@ import { camposDeConvocatoria } from "../datos/camposFormulario";
 import { ROLES } from "../datos/usuarios";
 import { useAlmacen } from "../estado/Almacen";
 import { useSesion } from "../estado/Sesion";
-import { acuseDe, dictamenDe } from "../utilidades/documentos";
+import { actaVerificacionDe, acuseDe, diagnosticoTecnicoDe, dictamenDe, dictamenTecnicoRhfDe } from "../utilidades/documentos";
 import { descargarPdf } from "../utilidades/pdf";
 
-// Página de un documento con folio: "acuse" (comprobante de recepción) o "dictamen" (jurídico).
-// Muestra la hoja en pantalla y la descarga como PDF.
-export default function Documento({ tipo }) {
-  const { folio } = useParams();
+// Página de un documento con folio. Muestra la hoja en pantalla y la descarga como PDF.
+//   "acuse"            comprobante de recepción
+//   "dictamen"         dictamen jurídico (en Restauración, con la lista de requisitos legales)
+//   "diagnostico"      Diagnóstico Técnico de la visita de campo (Restauración, HU-2.2-01)
+//   "dictamen-tecnico" dictamen técnico de Restauración con sus listas (HU-2.3-01)
+//   "verificacion"     acta de verificación de conclusión (Restauración, HU-5.2-01)
+const NOMBRE = {
+  dictamen: "dictamen jurídico",
+  diagnostico: "Diagnóstico Técnico",
+  "dictamen-tecnico": "dictamen técnico",
+  verificacion: "verificación final",
+};
+const REGRESO = { dictamen: "/dictamenes", diagnostico: "/diagnostico", "dictamen-tecnico": "/dictamen-tecnico", verificacion: "/verificacion-final" };
+
+export default function Documento({ tipo: tipoFijo }) {
+  const { folio, tipo: tipoRuta } = useParams();
+  const tipo = tipoFijo ?? tipoRuta;
   const [parametros] = useSearchParams();
-  const { solicitudes, convocatorias, cargando, dictamenJuridicoDe } = useAlmacen();
+  const almacen = useAlmacen();
+  const { solicitudes, convocatorias, cargando } = almacen;
   const { usuario } = useSesion();
   const [dictamen, setDictamen] = useState(undefined); // undefined = cargando, null = no tiene
   const [error, setError] = useState("");
@@ -27,9 +41,10 @@ export default function Documento({ tipo }) {
   const solicitudId = solicitud && !ajena ? solicitud.id : null;
 
   useEffect(() => {
-    if (tipo !== "dictamen" || !solicitudId) return;
+    if (tipo === "acuse" || !solicitudId) return;
     let vigente = true; // evita guardar una respuesta vieja si se cambió de folio
-    dictamenJuridicoDe(solicitudId)
+    setDictamen(undefined);
+    cargarDatos(almacen, tipo, solicitudId)
       .then((d) => vigente && setDictamen(d))
       .catch((e) => vigente && setError(e.message));
     return () => {
@@ -39,7 +54,7 @@ export default function Documento({ tipo }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tipo, solicitudId]);
 
-  const regreso = !usuario || usuario.rol === ROLES.SOLICITANTE ? `/estatus?folio=${folio}` : tipo === "dictamen" ? "/dictamenes" : "/recepcion";
+  const regreso = !usuario || usuario.rol === ROLES.SOLICITANTE ? `/estatus?folio=${folio}` : REGRESO[tipo] ?? "/recepcion";
 
   if (cargando) return <p className="app-aviso app-aviso--suelto" role="status">Cargando documento...</p>;
   if (!solicitud || ajena) {
@@ -55,7 +70,10 @@ export default function Documento({ tipo }) {
 
   let documento = null;
   if (tipo === "acuse") documento = acuseDe({ solicitud, convocatoria, campos });
-  else if (dictamen) documento = dictamenDe({ solicitud, convocatoria, campos, dictamen });
+  else if (dictamen && tipo === "dictamen") documento = dictamenDe({ solicitud, convocatoria, campos, ...dictamen });
+  else if (dictamen && tipo === "diagnostico") documento = diagnosticoTecnicoDe({ solicitud, convocatoria, ...dictamen });
+  else if (dictamen && tipo === "dictamen-tecnico") documento = dictamenTecnicoRhfDe({ solicitud, convocatoria, ...dictamen });
+  else if (dictamen && tipo === "verificacion") documento = actaVerificacionDe({ solicitud, convocatoria, ...dictamen });
 
   const descargar = async () => {
     setDescargando(true);
@@ -94,10 +112,33 @@ export default function Documento({ tipo }) {
       {documento ? (
         <DocumentoOficial documento={documento} />
       ) : dictamen === null ? (
-        <p className="app-vacio">La solicitud {solicitud.folio} todavía no tiene dictamen jurídico.</p>
+        <p className="app-vacio">La solicitud {solicitud.folio} todavía no tiene {NOMBRE[tipo] ?? "este documento"}.</p>
       ) : (
-        !error && <p className="app-aviso" role="status">Cargando dictamen...</p>
+        !error && <p className="app-aviso" role="status">Cargando {NOMBRE[tipo] ?? "documento"}...</p>
       )}
     </div>
   );
+}
+
+// Datos de cada documento. Regresa null si la solicitud todavía no lo tiene.
+async function cargarDatos(almacen, tipo, id) {
+  if (tipo === "dictamen") {
+    const [dictamen, evaluacion] = await Promise.all([almacen.dictamenJuridicoDe(id), almacen.evaluacionJuridica(id)]);
+    return dictamen && { dictamen, tablas: evaluacion.tablas };
+  }
+  if (tipo === "diagnostico") {
+    const { guia, diagnostico } = await almacen.diagnosticoDe(id);
+    return diagnostico && { guia, diagnostico };
+  }
+  if (tipo === "dictamen-tecnico") {
+    const dictamen = await almacen.dictamenTecnicoDe(id);
+    if (!dictamen) return null;
+    const evaluacion = await almacen.evaluacionTecnica(id);
+    return { dictamen, tablas: evaluacion.tablas, diagnostico: evaluacion.diagnostico, apoyo: evaluacion.apoyo };
+  }
+  if (tipo === "verificacion") {
+    const { guia, verificacion } = await almacen.verificacionDe(id);
+    return verificacion && { guia, verificacion };
+  }
+  return null;
 }

@@ -17,7 +17,7 @@ from registro.views import aplicar_regla
 from . import criterios_mfs, criterios_rhf
 from .models import (
     Contrato, CuentaBancaria, DiagnosticoTecnico, Dictamen, Formalizacion, Listado, dictamenes_requeridos, es_rhf,
-    hectareas, registrar_diagnostico, sobreposiciones_de,
+    hectareas, motivo_sin_diagnostico, registrar_diagnostico, sobreposiciones_de,
 )
 from .notificaciones import avisar_alta_beneficiario, avisar_faltantes, enviar_contrato
 from .serializers import (
@@ -261,6 +261,7 @@ class DiagnosticoViewSet(viewsets.ViewSet):
             listas.append(tabla)
         return Response({
             'solicitud': solicitud.id,
+            'bloqueo': motivo_sin_diagnostico(solicitud),
             'conceptos': [{'concepto': c, 'nombre': TARIFAS_RHF[c][1], 'pedidas': ha, 'lleva_planta': TARIFAS_RHF[c][3]}
                           for c, ha in pedidas.items()],
             'listas': listas,

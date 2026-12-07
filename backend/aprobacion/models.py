@@ -114,6 +114,19 @@ class Concepto(models.TextChoices):
     PRESERVACION = 'PRESERVACION', 'Preservación de reforestaciones establecidas'
 
 
+def motivo_sin_diagnostico(s):
+    """Por qué no se puede registrar (o corregir) el Diagnóstico Técnico de una solicitud, o '' si sí se puede.
+    La pantalla lo muestra antes de que se llene el formulario, y clean() lo usa para rechazar."""
+    if not es_rhf(s):
+        return 'El Diagnóstico Técnico en el sistema es, por ahora, del programa Restauración Hidrológico-Forestal.'
+    if s.estado != Solicitud.Estado.EN_DICTAMEN:
+        return (f'La visita se registra cuando la Delegación ya cotejó el expediente completo (RO 10.1 c). '
+                f'La solicitud {s.folio} está "{s.get_estado_display()}".')
+    if s.dictamenes.filter(tipo=Dictamen.Tipo.TECNICO).exists():
+        return 'El Área Técnica ya emitió el dictamen técnico con este diagnóstico: ya no se modifica.'
+    return ''
+
+
 class DiagnosticoTecnico(models.Model):
     """HU-2.2-01 · Lo que el personal técnico de la Delegación Regional levanta en la visita al predio
     (RO RHF, glosario "Diagnóstico Técnico"; 8.1.7 b; 10.1 c y f): la poligonal medida en campo, la cobertura
@@ -200,15 +213,9 @@ class DiagnosticoTecnico(models.Model):
         if not self.solicitud_id:
             return
         s = self.solicitud
-        if not es_rhf(s):
-            raise ValidationError('El Diagnóstico Técnico en el sistema es, por ahora, del programa Restauración Hidrológico-Forestal.')
-        if s.estado != Solicitud.Estado.EN_DICTAMEN:
-            raise ValidationError(
-                f'La visita se registra cuando la Delegación ya cotejó el expediente completo (RO 10.1 c). '
-                f'La solicitud {s.folio} está "{s.get_estado_display()}".'
-            )
-        if s.dictamenes.filter(tipo=Dictamen.Tipo.TECNICO).exists():
-            raise ValidationError('El Área Técnica ya emitió el dictamen técnico con este diagnóstico: ya no se modifica.')
+        motivo = motivo_sin_diagnostico(s)
+        if motivo:
+            raise ValidationError(motivo)
         errores = {}
         if self.fecha_visita:
             if self.fecha_visita > timezone.localdate():

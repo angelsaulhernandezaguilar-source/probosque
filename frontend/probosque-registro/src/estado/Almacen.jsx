@@ -66,8 +66,8 @@ function solicitudDesdeApi(s) {
     fechaLimiteDictamen: s.fecha_limite_dictamen,
     // Dictámenes emitidos: [{ tipo: "TECNICO" | "JURIDICO", resultado, puntaje, fecha }]
     dictamenes: s.dictamenes ?? [],
-    puntajeTecnico: s.dictamenes?.find((d) => d.tipo === "TECNICO")?.puntaje ?? null, // ordena el listado (MFS)
-    // Monto calculado por Django con las RO (por ahora solo MFS): { conceptos, total, primera, segunda } o null
+    puntajeTecnico: s.dictamenes?.find((d) => d.tipo === "TECNICO")?.puntaje ?? null, // ordena el listado (MFS y RHF)
+    // Monto calculado por Django con las RO (por ahora MFS y Restauración): { conceptos, total, primera, segunda } o null
     apoyoCalculado: s.apoyo,
     // HU-2.5-01: datos de la aprobación del Comité (estado BENEFICIARIO); null mientras no sea beneficiaria
     folioProyecto: s.folio_proyecto,
@@ -660,10 +660,11 @@ export function ProveedorAlmacen({ children }) {
     },
 
     // Unidad Jurídica · HU-2.4-01
-    async dictaminar(id, favorable, observaciones = "") {
+    // evaluacion: lista de requisitos legales de Restauración { JURIDICA: { e: true, ... } } (los demás programas: {})
+    async dictaminar(id, favorable, observaciones = "", evaluacion = {}) {
       await pedir("/dictamenes/", {
         metodo: "POST",
-        datos: { solicitud: id, tipo: "JURIDICO", resultado: favorable ? "FAVORABLE" : "DESFAVORABLE", observaciones },
+        datos: { solicitud: id, tipo: "JURIDICO", resultado: favorable ? "FAVORABLE" : "DESFAVORABLE", observaciones, evaluacion },
       });
       actualizar(await pedir(`/solicitudes/${id}/`)); // el dictamen cambió el estado: se pide de nuevo
     },
@@ -693,6 +694,82 @@ export function ProveedorAlmacen({ children }) {
     async dictamenJuridicoDe(id) {
       const dictamenes = await pedir(`/dictamenes/?solicitud=${id}&tipo=JURIDICO`);
       return dictamenes[0] ?? null; // la API los ordena del más reciente al más antiguo
+    },
+    async dictamenTecnicoDe(id) {
+      const dictamenes = await pedir(`/dictamenes/?solicitud=${id}&tipo=TECNICO`);
+      return dictamenes[0] ?? null;
+    },
+
+    // ---------- Restauración Hidrológico-Forestal ----------
+
+    // Ventanilla · HU-2.1-01: venció la subsanación sin respuesta → la solicitud se desecha (RO RHF 8.1.1.2)
+    async desecharSolicitud(id) {
+      return actualizar(await pedir(`/expedientes/${id}/desechar/`, { metodo: "POST" }));
+    },
+
+    // Unidad Jurídica · HU-2.4-01: lista de requisitos legales (vacía en los programas que no la tienen)
+    evaluacionJuridica(id) {
+      return pedir(`/dictamenes/evaluacion-juridica/?solicitud=${id}`);
+    },
+
+    // Técnico de campo · HU-2.2-01: lo que pidió, la lista de campo y el diagnóstico si ya existe
+    async diagnosticoDe(id) {
+      const [guia, registrados] = await Promise.all([
+        pedir(`/diagnosticos/guia/?solicitud=${id}`),
+        pedir(`/diagnosticos/?solicitud=${id}`),
+      ]);
+      return { guia, diagnostico: registrados[0] ?? null };
+    },
+    async leerDiagnosticos() {
+      return pedir("/diagnosticos/");
+    },
+    // datos: { fechaVisita, tecnico, zonaClimatica, tipoVegetacion, coberturaArborea, sobrevivencia,
+    //          observaciones, respuestas, superficies, archivoPoligono: File|null, fotos: [File] }
+    async registrarDiagnostico(id, d) {
+      const datos = new FormData();
+      datos.append("solicitud", id);
+      datos.append("fecha_visita", d.fechaVisita);
+      datos.append("tecnico", d.tecnico);
+      datos.append("zona_climatica", d.zonaClimatica);
+      datos.append("tipo_vegetacion", d.tipoVegetacion);
+      datos.append("cobertura_arborea", d.coberturaArborea);
+      if (d.sobrevivencia !== "" && d.sobrevivencia !== null) datos.append("sobrevivencia", d.sobrevivencia);
+      datos.append("observaciones", d.observaciones ?? "");
+      datos.append("respuestas", JSON.stringify(d.respuestas)); // multipart no manda objetos: va como texto JSON
+      datos.append("superficies", JSON.stringify(d.superficies));
+      if (d.archivoPoligono) datos.append("archivo_poligono", d.archivoPoligono);
+      for (const foto of d.fotos ?? []) datos.append("fotos", foto);
+      const diagnostico = await pedir("/diagnosticos/registrar/", { metodo: "POST", datos });
+      actualizar(await pedir(`/solicitudes/${id}/`)); // cambia el polígono, el monto y el historial
+      return diagnostico;
+    },
+
+    // Técnico de campo · HU-5.2-01: verificación técnica final
+    async verificacionDe(id) {
+      const [guia, registradas] = await Promise.all([
+        pedir(`/verificaciones-finales/guia/?solicitud=${id}`),
+        pedir(`/verificaciones-finales/?solicitud=${id}`),
+      ]);
+      return { guia, verificacion: registradas[0] ?? null };
+    },
+    async leerVerificaciones() {
+      return pedir("/verificaciones-finales/");
+    },
+    // datos: { fechaVisita, tecnico, superficieTrabajada, plantasEstablecidas, sobrevivencia, respuestas, observaciones, fotos }
+    async registrarVerificacion(id, d) {
+      const datos = new FormData();
+      datos.append("solicitud", id);
+      datos.append("fecha_visita", d.fechaVisita);
+      datos.append("tecnico", d.tecnico);
+      datos.append("superficie_trabajada", d.superficieTrabajada);
+      if (d.plantasEstablecidas !== "" && d.plantasEstablecidas != null) datos.append("plantas_establecidas", d.plantasEstablecidas);
+      if (d.sobrevivencia !== "" && d.sobrevivencia != null) datos.append("sobrevivencia", d.sobrevivencia);
+      datos.append("respuestas", JSON.stringify(d.respuestas));
+      datos.append("observaciones", d.observaciones ?? "");
+      for (const foto of d.fotos ?? []) datos.append("fotos", foto);
+      const verificacion = await pedir("/verificaciones-finales/registrar/", { metodo: "POST", datos });
+      actualizar(await pedir(`/solicitudes/${id}/`));
+      return verificacion;
     },
   };
 

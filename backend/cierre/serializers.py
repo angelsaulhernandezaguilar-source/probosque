@@ -1,6 +1,9 @@
 from rest_framework import serializers
 
-from .models import EvidenciaVerificacion, LISTA_VERIFICACION, VerificacionFinal, fecha_limite_actividades, fecha_limite_verificacion
+from .models import (
+    PORCENTAJE_MINIMO, EvidenciaVerificacion, VerificacionFinal, fecha_limite_actividades, fecha_limite_verificacion, lista_de,
+    motivo_sin_verificacion,
+)
 
 
 class EvidenciaVerificacionSerializer(serializers.ModelSerializer):
@@ -40,8 +43,13 @@ class RegistrarVerificacionSerializer(serializers.Serializer):
 
 def guia_de(solicitud):
     """Lista de verificación y plazos de RO RHF 10.1 t) para la pantalla."""
+    contrato = getattr(solicitud, 'contrato', None)
     return {
-        'lista': [{'clave': c, 'texto': t, 'fundamento': f} for c, t, f in LISTA_VERIFICACION],
+        'bloqueo': motivo_sin_verificacion(solicitud),
+        'superficie_contratada': contrato.superficie if contrato else None,
+        'monto_aprobado': solicitud.monto_aprobado,
+        'porcentaje_minimo': PORCENTAJE_MINIMO,
+        'lista': [{'clave': c, 'texto': t, 'fundamento': f} for c, t, f in lista_de(solicitud)],
         'fecha_limite_actividades': fecha_limite_actividades(solicitud),
         'fecha_limite_verificacion': fecha_limite_verificacion(solicitud),
     }

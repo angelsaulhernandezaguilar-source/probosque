@@ -375,10 +375,24 @@ const camposRestauracion = formulario501A(
   [
     numero("superficieTotal", "Superficie total a incorporar (ha)", true, { subseccion: SUB_REEF }),
     numero("restauracionIntegral", "Restauración forestal integral (ha)", false, { subseccion: SUB_REEF_CONCEPTOS }),
+    // RO RHF 7.1: modalidad uno (sin planta, obras de suelo) o dos (con planta). El backend la exige si pide hectáreas
+    opcionUnica("modalidadRestauracion", "Modalidad de la restauración forestal integral", ["Modalidad uno", "Modalidad dos"], true, {
+      subseccion: SUB_REEF_CONCEPTOS,
+      visibleSi: (r) => mayorQueCero(r.restauracionIntegral),
+    }),
     numero("bosquesAgua", "Bosques de Agua (ha)", false, { subseccion: SUB_REEF_CONCEPTOS }),
     numero("preservacionReforestacion2022", "Preservación de reforestaciones 2022 (ha)", false, { subseccion: SUB_REEF_CONCEPTOS, ancho: "tercio" }),
     numero("preservacionReforestacion2023", "Preservación de reforestaciones 2023 (ha)", false, { subseccion: SUB_REEF_CONCEPTOS, ancho: "tercio" }),
     numero("preservacionReforestacion2024", "Preservación de reforestaciones 2024 (ha)", false, { subseccion: SUB_REEF_CONCEPTOS, ancho: "tercio" }),
+    // RO RHF 8.1.9 b) num. 14 y 8.1.1.1 m): no se apoya la misma área con otro programa del mismo propósito.
+    // Lo revisa el Área Técnica en el dictamen (criterio de selección m).
+    opcionUnica("beneficiadoOtroPrograma", "¿El predio recibe otro apoyo con el mismo propósito?", ["Sí", "No"], true, {
+      subseccion: "Otros apoyos",
+    }),
+    texto("otroProgramaMismoProposito", "Indica el otro programa y lugar", true, {
+      subseccion: "Otros apoyos",
+      visibleSi: (r) => r.beneficiadoOtroPrograma === "Sí",
+    }),
   ],
   [
     // 9. Aplica solo si se pide superficie de restauración forestal integral

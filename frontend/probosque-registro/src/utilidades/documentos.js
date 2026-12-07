@@ -1,6 +1,7 @@
 import { nombrePrograma } from "../datos/catalogos";
+import { clausulasDe, clausulasDePrograma } from "../datos/clausulasContrato";
 import { campoVisible, formularioDePrograma } from "../datos/camposFormulario";
-import { apoyoDe, fechaLarga } from "./reglas";
+import { apoyoDe, fechaLarga, pesos } from "./reglas";
 
 // Documentos oficiales que genera el sistema: el acuse de recepción, el dictamen jurídico y el contrato.
 // Cada función arma un "modelo" (título, secciones, firmas) con puro texto. Ese mismo modelo
@@ -173,6 +174,16 @@ export function contratoDe({ solicitud, convocatoria, resultado, contrato, conVa
         ]
       : [];
   const segunda = segundaPersonaDe(r);
+  // Restauración: cláusulas con los numerales de sus RO (datos/clausulasContrato.js). Los demás programas
+  // conservan las cláusulas generales de abajo.
+  const reglasRhf = claveProg === "restauracion" ? clausulasDePrograma(claveProg) : null;
+  const clausulasRhf = reglasRhf && clausulasDe(claveProg, {
+    beneficiario,
+    predio: r.Nombre_predio ? `"${r.Nombre_predio}"` : "registrado en el expediente",
+    superficie: contrato.superficie,
+    monto,
+    ejercicio: resultado.ejercicio,
+  });
 
   return {
     archivo: `Contrato_${contrato.numero}.pdf`,
@@ -211,7 +222,7 @@ export function contratoDe({ solicitud, convocatoria, resultado, contrato, conVa
       { titulo: "Fundamento legal", parrafos: [contrato.fundamento] },
       {
         titulo: "Cláusulas",
-        parrafos: [
+        parrafos: clausulasRhf ?? [
           `PRIMERA. Objeto. PROBOSQUE otorga a ${beneficiario} el apoyo del programa ${programa} para el predio ` +
             `${r.Nombre_predio ? `"${r.Nombre_predio}"` : "registrado en el expediente"}, aprobado por el Comité en ` +
             "el listado definitivo, por la superficie y el monto señalados en este contrato.",
@@ -229,7 +240,11 @@ export function contratoDe({ solicitud, convocatoria, resultado, contrato, conVa
         ],
       },
     ],
-    firmas: ["Persona beneficiaria", ...(segunda ? [`Segunda persona beneficiaria · ${segunda}`] : []), "PROBOSQUE · Instancia Ejecutora"],
+    firmas: [
+      "Persona beneficiaria",
+      ...(segunda ? [`Segunda persona beneficiaria · ${segunda}`] : []),
+      reglasRhf ? reglasRhf.firmas.at(-1) : "PROBOSQUE · Instancia Ejecutora",
+    ],
     pie: "Contrato generado con la plantilla automatizada del sistema. Adquiere validez con las firmas de formalización.",
   };
 }
@@ -282,7 +297,7 @@ export function valePlantaDe({ solicitud, convocatoria, vale, concepto, plazo })
 
 // ---------- Dictamen jurídico (HU-2.4-01) ----------
 
-export function dictamenDe({ solicitud, convocatoria, campos, dictamen }) {
+export function dictamenDe({ solicitud, convocatoria, campos, dictamen, tablas = [] }) {
   const favorable = dictamen.resultado === "FAVORABLE";
   return {
     archivo: `Dictamen_juridico_${solicitud.folio}.pdf`,
@@ -301,6 +316,8 @@ export function dictamenDe({ solicitud, convocatoria, campos, dictamen }) {
       },
       ...seccionExpediente(solicitud, convocatoria),
       { titulo: "Documentación legal revisada", lista: documentosPresentados(solicitud, campos) },
+      // Restauración: requisitos legales contestados uno por uno (RO RHF 8.1.1.2 y 8.1.1.1)
+      ...seccionesDeTablas(tablas, dictamen.evaluacion),
       {
         titulo: "Resultado",
         filas: [
@@ -318,5 +335,193 @@ export function dictamenDe({ solicitud, convocatoria, campos, dictamen }) {
     ],
     firmas: ["Unidad Jurídica, de Igualdad de Género y Erradicación de la Violencia"],
     pie: "Dictamen emitido conforme a las Reglas de Operación y la Convocatoria vigentes del programa.",
+  };
+}
+
+// ---------- Restauración Hidrológico-Forestal ----------
+
+const ha = (valor) =>
+  valor === null || valor === undefined || valor === "" ? "" : `${Number(valor).toLocaleString("es-MX", { maximumFractionDigits: 2 })} ha`;
+const pct = (valor) => (valor === null || valor === undefined || valor === "" ? "" : `${Number(valor)}%`);
+const siNo = (valor) => (valor === true ? "Sí" : valor === false ? "No" : "Sin contestar");
+const ZONA_CLIMATICA = { TEMPLADA: "Templada", CALIDA: "Cálida" };
+
+// Cada tabla de criterios ({ clave, titulo, criterios: [{ numero, texto }] }) como una sección con
+// "inciso) texto: Sí/No". respuestas = { SELECCION: { a: true } }
+export function seccionesDeTablas(tablas, respuestas = {}) {
+  return (tablas ?? []).map((t) => ({
+    titulo: t.titulo,
+    lista: t.criterios.map((c) => `${c.numero}) ${c.texto}: ${siNo(respuestas?.[t.clave]?.[c.numero])}`),
+  }));
+}
+
+// HU-2.2-01 · Diagnóstico Técnico de la visita de campo (RO RHF glosario, 8.1.7 b y 10.1 c y f)
+export function diagnosticoTecnicoDe({ solicitud, convocatoria, diagnostico, guia }) {
+  const factible = diagnostico.resultado === "FACTIBLE";
+  const plantas = diagnostico.plantas;
+  return {
+    archivo: `Diagnostico_tecnico_${solicitud.folio}.pdf`,
+    titulo: "Diagnóstico Técnico",
+    subtitulo: "Visita técnica al predio · Delegación Regional Forestal",
+    folio: solicitud.folio,
+    fecha: fechaLarga(diagnostico.fecha_visita),
+    secciones: [
+      {
+        titulo: "Visita",
+        filas: filas([
+          ["Fecha de la visita", fechaLarga(diagnostico.fecha_visita)],
+          ["Personal técnico", diagnostico.tecnico],
+          ["Registrado en el sistema", fechaLarga(diagnostico.registrado_el)],
+          ["Fotografías de evidencia", `${diagnostico.evidencias?.length ?? 0}`],
+        ]),
+      },
+      ...seccionExpediente(solicitud, convocatoria),
+      {
+        titulo: "Condiciones del predio",
+        filas: filas([
+          ["Zona climática", ZONA_CLIMATICA[diagnostico.zona_climatica]],
+          ["Tipo de vegetación", diagnostico.tipo_vegetacion],
+          ["Cobertura arbórea", pct(diagnostico.cobertura_arborea)],
+          ["Sobrevivencia de la reforestación (Preservación)", pct(diagnostico.sobrevivencia)],
+          ["Superficie de la poligonal levantada en campo", ha(diagnostico.superficie_poligono)],
+        ]),
+      },
+      {
+        titulo: "Superficie verificada por concepto",
+        filas: [
+          ...(diagnostico.superficies ?? []).map((x) => [x.nombre, ha(x.hectareas)]),
+          ["Total verificado", ha(diagnostico.superficie_verificada)],
+        ],
+      },
+      ...(plantas
+        ? [{
+            titulo: "Planta (RO 10.1 s)",
+            filas: [
+              ["Plantas por hectárea", `${plantas.minimo_por_ha} a ${plantas.maximo_por_ha}`],
+              ["Hectáreas que llevan planta", ha(plantas.hectareas)],
+              ["Plantas a entregar", `${Number(plantas.minimo).toLocaleString("es-MX")} a ${Number(plantas.maximo).toLocaleString("es-MX")}`],
+            ],
+          }]
+        : []),
+      ...seccionesDeTablas(guia?.listas, diagnostico.respuestas),
+      {
+        titulo: "Resultado de campo",
+        filas: [["Resultado", factible ? "FACTIBLE" : "NO FACTIBLE"]],
+        lista: diagnostico.motivos ?? [],
+        parrafos: [
+          diagnostico.observaciones || "Sin observaciones.",
+          factible
+            ? "El predio cumple los criterios de selección que se verifican en campo. El expediente pasa al Área " +
+              "Técnica para el dictamen técnico con la superficie verificada."
+            : "El predio no cumple los criterios de selección indicados. El Área Técnica lo tomará en cuenta " +
+              "para emitir el dictamen técnico desfavorable.",
+        ],
+      },
+    ],
+    firmas: ["Personal técnico de la Delegación Regional Forestal", "Persona solicitante o representante"],
+    pie: "Diagnóstico elaborado conforme a las Reglas de Operación vigentes de Restauración Hidrológico-Forestal.",
+  };
+}
+
+// HU-2.3-01 · Dictamen técnico de Restauración con las listas de selección y priorización
+export function dictamenTecnicoRhfDe({ solicitud, convocatoria, dictamen, tablas, diagnostico, apoyo }) {
+  const favorable = dictamen.resultado === "FAVORABLE";
+  return {
+    archivo: `Dictamen_tecnico_${solicitud.folio}.pdf`,
+    titulo: "Dictamen técnico",
+    subtitulo: "Área Técnica del Programa · Restauración Hidrológico-Forestal",
+    folio: solicitud.folio,
+    fecha: fechaLarga(dictamen.fecha),
+    secciones: [
+      {
+        titulo: "Expediente",
+        filas: filas([
+          ["Folio del expediente", solicitud.folio],
+          ["Fecha de recepción", fechaLarga(solicitud.registradaEl)],
+          ["Fecha del dictamen", fechaLarga(dictamen.fecha)],
+          ["Diagnóstico Técnico (visita)", diagnostico ? fechaLarga(diagnostico.fecha_visita) : ""],
+          ["Superficie verificada", diagnostico ? ha(diagnostico.superficie_verificada) : ""],
+          ["Sobreposición con otras solicitudes", (dictamen.sobreposiciones ?? []).join(", ") || "Ninguna"],
+          ["Apoyo con la superficie verificada", apoyo ? pesos(apoyo.total) : ""],
+        ]),
+      },
+      ...seccionExpediente(solicitud, convocatoria),
+      ...seccionesDeTablas(tablas, dictamen.evaluacion),
+      {
+        titulo: "Resultado",
+        filas: filas([
+          ["Dictamen", favorable ? "FAVORABLE (procedente)" : "DESFAVORABLE (no procedente)"],
+          ["Criterios de priorización cumplidos", dictamen.puntaje !== null && dictamen.puntaje !== undefined ? `${dictamen.puntaje}%` : ""],
+          ["Opinión técnica", dictamen.observaciones || "Sin observaciones."],
+        ]),
+        parrafos: [
+          favorable
+            ? "El predio cumple todos los criterios de selección (RO 8.1.1.1). El porcentaje de priorización " +
+              "(RO 8.1.2) ordena la solicitud en el listado que revisa el Comité."
+            : "El predio no cumple uno o más criterios de selección obligatorios (RO 8.1.1.1), por lo que la " +
+              "solicitud se integra al listado de no factibles.",
+        ],
+      },
+    ],
+    firmas: ["Área Técnica del Programa"],
+    pie: "Dictamen emitido conforme a las Reglas de Operación vigentes de Restauración Hidrológico-Forestal.",
+  };
+}
+
+const RESULTADO_VERIFICACION = {
+  CONCLUIDO: "Concluido: trabajó toda la superficie contratada",
+  AJUSTE: "Ajuste de superficie: el apoyo se paga por lo trabajado",
+  INCUMPLIMIENTO: "Incumplimiento: no se paga la segunda ministración",
+};
+
+// HU-5.2-01 · Acta de verificación de conclusión (RO RHF 10.1 t y u, 8.1.9 c num. 4)
+export function actaVerificacionDe({ solicitud, convocatoria, verificacion, guia }) {
+  return {
+    archivo: `Acta_verificacion_${solicitud.folio}.pdf`,
+    titulo: "Acta de verificación de conclusión",
+    subtitulo: "Verificación técnica final en campo · Delegación Regional Forestal",
+    folio: solicitud.folioProyecto || solicitud.folio,
+    fecha: fechaLarga(verificacion.fecha_visita),
+    secciones: [
+      {
+        titulo: "Visita",
+        filas: filas([
+          ["Fecha de la visita", fechaLarga(verificacion.fecha_visita)],
+          ["Personal técnico", verificacion.tecnico],
+          ["Término de actividades (RO 10.1 t)", guia ? fechaLarga(guia.fecha_limite_actividades) : ""],
+          ["Fotografías de evidencia", `${verificacion.evidencias?.length ?? 0}`],
+        ]),
+      },
+      ...seccionExpediente(solicitud, convocatoria),
+      {
+        titulo: "Superficie",
+        filas: filas([
+          ["Superficie contratada", ha(verificacion.superficie_contratada)],
+          ["Superficie trabajada", ha(verificacion.superficie_trabajada)],
+          ["Porcentaje realizado", pct(verificacion.porcentaje)],
+          ["Plantas establecidas", verificacion.plantas_establecidas ?? ""],
+          ["Sobrevivencia", pct(verificacion.sobrevivencia)],
+        ]),
+      },
+      {
+        titulo: "Lista de verificación",
+        lista: (guia?.lista ?? []).map((c) => `${c.texto} (${c.fundamento}): ${siNo(verificacion.respuestas?.[c.clave])}`),
+      },
+      {
+        titulo: "Resultado",
+        filas: [
+          ["Resultado", RESULTADO_VERIFICACION[verificacion.resultado] ?? verificacion.resultado_texto],
+          ["Apoyo final", pesos(verificacion.monto_final)],
+          ["Segunda ministración", pesos(verificacion.segunda_ministracion)],
+        ],
+        parrafos: [
+          verificacion.observaciones || "Sin observaciones.",
+          "No se aceptan ajustes de superficie menores al 70% de lo contratado (RO 8.1.9 c num. 4). Con un " +
+            "ajuste, el apoyo se recalcula con la superficie trabajada y la diferencia se descuenta de la segunda ministración.",
+        ],
+      },
+    ],
+    firmas: ["Personal técnico de la Delegación Regional Forestal", "Persona beneficiaria"],
+    pie: "Acta levantada conforme a las Reglas de Operación vigentes de Restauración Hidrológico-Forestal.",
   };
 }

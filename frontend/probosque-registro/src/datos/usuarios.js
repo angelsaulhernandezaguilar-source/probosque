@@ -8,6 +8,7 @@ export const ROLES = {
   SOLICITANTE: "solicitante",
   DIRECCION: "direccion",
   DELEGACION: "delegacion",
+  CAMPO: "campo", // HU-2.2-01 y HU-5.2-01: personal técnico de la Delegación que visita los predios
   TECNICO: "tecnico",
   JURIDICO: "juridico",
   COMITE: "comite",
@@ -20,6 +21,7 @@ export const NOMBRE_ROL = {
   [ROLES.SOLICITANTE]: "Persona solicitante",
   [ROLES.DIRECCION]: "Dirección General",
   [ROLES.DELEGACION]: "Delegación Regional Forestal",
+  [ROLES.CAMPO]: "Técnico de campo · Delegación Regional",
   [ROLES.TECNICO]: "Área Técnica del Programa",
   [ROLES.JURIDICO]: "Unidad Jurídica",
   [ROLES.COMITE]: "Instancia Ejecutora / Comité",
@@ -33,6 +35,7 @@ export const INICIO_DE_ROL = {
   [ROLES.SOLICITANTE]: "/estatus",
   [ROLES.DIRECCION]: "/publicar",
   [ROLES.DELEGACION]: "/recepcion",
+  [ROLES.CAMPO]: "/diagnostico",
   [ROLES.TECNICO]: "/dictamen-tecnico",
   [ROLES.JURIDICO]: "/dictamenes",
   [ROLES.COMITE]: "/listados",
@@ -48,7 +51,9 @@ export const SECCIONES = [
   { a: "/estatus", texto: "Mis solicitudes", roles: [ROLES.SOLICITANTE] },
   { a: "/publicar", texto: "Publicar", roles: [ROLES.DIRECCION] },
   { a: "/recepcion", texto: "Recepción", roles: [ROLES.DELEGACION] },
-  { a: "/dictamen-tecnico", texto: "Dictamen técnico", roles: [ROLES.TECNICO] }, // HU-2.3-01 (por ahora solo MFS)
+  { a: "/diagnostico", texto: "Visitas de campo", roles: [ROLES.CAMPO] }, // HU-2.2-01 Diagnóstico Técnico (RHF)
+  { a: "/verificacion-final", texto: "Verificación final", roles: [ROLES.CAMPO] }, // HU-5.2-01 (RHF)
+  { a: "/dictamen-tecnico", texto: "Dictamen técnico", roles: [ROLES.TECNICO] }, // HU-2.3-01 (MFS y RHF)
   { a: "/seguimiento", texto: "Seguimiento", roles: [ROLES.TECNICO] }, // HU-3.2-01 bitácora e inspecciones
   { a: "/dictamenes", texto: "Dictámenes", roles: [ROLES.JURIDICO] },
   { a: "/listados", texto: "Listados", roles: [ROLES.COMITE] },
@@ -87,6 +92,13 @@ export const CUENTAS_DEMO = [
     correo: `delegacion.${aCorreo(delegacion)}@probosque.test`,
     nombre: `Ventanilla ${delegacion}`,
     rol: ROLES.DELEGACION,
+    delegacion,
+  })),
+  // Personal técnico de campo: también uno por delegación (solo visita los predios de sus municipios)
+  ...DELEGACIONES.map((delegacion) => ({
+    correo: `campo.${aCorreo(delegacion)}@probosque.test`,
+    nombre: `Técnico de campo ${delegacion}`,
+    rol: ROLES.CAMPO,
     delegacion,
   })),
   { correo: "tecnico@probosque.test", nombre: "Área Técnica del Programa", rol: ROLES.TECNICO },
