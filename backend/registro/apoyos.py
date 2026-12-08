@@ -145,6 +145,10 @@ def calcular_apoyo_mfs(datos):
 
 PROGRAMA_RHF = 'restauracion'
 
+# Guardabosques: monto fijo por Guardabosque y por año, en hasta 4 ministraciones (RO PEG 7.1.1 y 7.2.1)
+PROGRAMA_PEG = 'guardabosques'
+APOYO_PEG = 25550.0
+
 # Clave de cada concepto (la usan el diagnóstico técnico y la verificación final)
 RFI_UNO = 'RFI_UNO'
 RFI_DOS = 'RFI_DOS'

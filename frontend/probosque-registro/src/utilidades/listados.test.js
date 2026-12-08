@@ -72,3 +72,14 @@ describe("ordenPrioridad", () => {
     expect(ordenPrioridad(solicitudes).map((s) => s.id)).toEqual([1, 2]);
   });
 });
+
+describe("desempate por fecha y hora", () => {
+  it("con el mismo puntaje y el mismo día va primero la que llegó antes", () => {
+    const orden = ordenPrioridad([
+      { id: 1, registradaEl: "2026-11-02", recibidaEn: "2026-11-02T13:40:00-06:00", puntajeTecnico: 50 },
+      { id: 2, registradaEl: "2026-11-02", recibidaEn: "2026-11-02T09:15:00-06:00", puntajeTecnico: 50 },
+      { id: 3, registradaEl: "2026-11-03", recibidaEn: "2026-11-03T08:00:00-06:00", puntajeTecnico: 75 },
+    ]);
+    expect(orden.map((s) => s.id)).toEqual([3, 2, 1]);
+  });
+});

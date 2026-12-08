@@ -16,14 +16,14 @@ from registro.views import aplicar_regla
 
 from . import criterios_mfs, criterios_rhf
 from .models import (
-    Contrato, CuentaBancaria, DiagnosticoTecnico, Dictamen, Formalizacion, Listado, dictamenes_requeridos, es_rhf,
-    hectareas, motivo_sin_diagnostico, registrar_diagnostico, sobreposiciones_de,
+    Contrato, CuentaBancaria, DiagnosticoTecnico, Dictamen, FirmaContrato, Formalizacion, Listado, dictamenes_requeridos,
+    es_rhf, estado_contrato, firmar_contrato, hectareas, motivo_sin_diagnostico, registrar_diagnostico, sobreposiciones_de,
 )
 from .notificaciones import avisar_alta_beneficiario, avisar_faltantes, enviar_contrato
 from .serializers import (
     AprobarListadoSerializer, BorradorListadoSerializer, ContratoSerializer, CuentaBancariaSerializer,
     DiagnosticoTecnicoSerializer, RegistrarDiagnosticoSerializer,
-    DatosBancariosSerializer, DictamenSerializer, FormalizacionSerializer, RegistrarFormalizacionSerializer,
+    DatosBancariosSerializer, DictamenSerializer, FirmaContratoSerializer, FirmarContratoSerializer, FormalizacionSerializer, RegistrarFormalizacionSerializer,
     EnvioContratoSerializer, FaltantesSerializer, GenerarContratoSerializer, ImportarListadoSerializer,
     ListadoSerializer, ReabrirListadoSerializer, ValidarContratoSerializer,
 )
@@ -547,6 +547,39 @@ class CuentaBancariaViewSet(viewsets.ViewSet):
         return Response(CuentaBancariaSerializer(cuenta, context={'request': request}).data)
 
 
+class FirmaContratoViewSet(viewsets.ViewSet):
+    """HU-2.8-01 · La persona beneficiaria firma su contrato con un botón (firma electrónica simple).
+      GET  /api/firmas-contrato/mia/ → {estado, firma} de SU contrato (con token)
+      POST /api/firmas-contrato/mia/ → multipart {acepto: true, contrato: PDF}: firma y guarda el PDF
+      GET  /api/firmas-contrato/      → todas las firmas (para el expediente y la formalización)"""
+
+    def get_permissions(self):
+        # Solo "mia" pide token: como un middleware de Express aplicado a una sola ruta
+        return [IsAuthenticated()] if self.action == 'mia' else []
+
+    @extend_schema(responses=FirmaContratoSerializer(many=True))
+    def list(self, request):
+        firmas = FirmaContrato.objects.all()
+        return Response(FirmaContratoSerializer(firmas, many=True, context={'request': request}).data)
+
+    @extend_schema(methods=['POST'], request={'multipart/form-data': FirmarContratoSerializer})
+    @action(detail=False, methods=['get', 'post'])
+    def mia(self, request):
+        solicitud = CuentaBancariaViewSet._solicitud_de(request.user)
+        if request.method == 'POST':
+            datos = FirmarContratoSerializer(data=request.data)
+            datos.is_valid(raise_exception=True)
+            try:
+                firmar_contrato(solicitud, request.user, datos.validated_data['contrato'])
+            except DjangoValidationError as error:
+                raise ValidationError(getattr(error, 'message_dict', {'non_field_errors': error.messages}))
+        firma = FirmaContrato.objects.filter(solicitud=solicitud).first()
+        return Response({
+            'estado': estado_contrato(solicitud),
+            'firma': FirmaContratoSerializer(firma, context={'request': request}).data if firma else None,
+        })
+
+
 class FormalizacionViewSet(viewsets.ViewSet):
     """HU-2.8-01 · La Instancia Ejecutora registra la formalización del contrato de adhesión.
       GET  /api/formalizaciones/                          → todas las formalizaciones registradas
@@ -582,10 +615,17 @@ class FormalizacionViewSet(viewsets.ViewSet):
         formalizacion = Formalizacion.objects.filter(solicitud=solicitud).first()
         correccion = formalizacion is not None
         formalizacion = formalizacion or Formalizacion(solicitud=solicitud)
-        formalizacion.firmado_el = d['firmado_el']
+        firma = FirmaContrato.objects.filter(solicitud=solicitud).first()
+        if firma is not None:
+            # Firmado en el sistema: la fecha y el PDF salen de la firma electrónica, no se capturan
+            formalizacion.firmado_el = timezone.localtime(firma.firmado_en).date()
+            formalizacion.contrato_firmado = firma.contrato_pdf.name
+        else:
+            # Sin firma electrónica (firma en papel): se captura la fecha y se adjunta el PDF escaneado
+            formalizacion.firmado_el = d.get('firmado_el')
+            if d.get('contrato_firmado'):
+                formalizacion.contrato_firmado = d['contrato_firmado']
         formalizacion.fecha_limite_obligaciones = d['fecha_limite_obligaciones']
-        if d.get('contrato_firmado'):
-            formalizacion.contrato_firmado = d['contrato_firmado']
         formalizacion.registrada_el = timezone.localdate()
         try:
             formalizacion.full_clean()  # campos obligatorios + Formalizacion.clean()

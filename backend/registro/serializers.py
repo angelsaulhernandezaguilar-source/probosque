@@ -88,7 +88,7 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
             'tipo_persona', 'nombres', 'primer_apellido', 'segundo_apellido',
             'telefono', 'correo', 'delegacion', 'municipio', 'poligono', 'ubicacion',
             'datos_programa', 'estado', 'fecha_registro', 'limite_subsanacion',
-            'limite_aviso_faltantes', 'fecha_limite_dictamen', 'historial', 'documentos', 'apoyo',
+            'recibida_en', 'limite_aviso_faltantes', 'fecha_limite_dictamen', 'historial', 'documentos', 'apoyo',
             'folio_proyecto', 'monto_aprobado', 'fecha_aprobacion_comite', 'dictamenes',
         ]
         # El estado solo cambia con las acciones (aceptar, rechazar, dictaminar...), nunca editándolo directo.
@@ -99,7 +99,8 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
         """[{tipo, resultado, puntaje, fecha}] · related_name='dictamenes' de aprobacion.Dictamen."""
         return [
             {'tipo': d.tipo, 'resultado': d.resultado, 'fecha': d.fecha,
-             'puntaje': float(d.puntaje) if d.puntaje is not None else None}
+             'puntaje': float(d.puntaje) if d.puntaje is not None else None,
+             'desglose': d.desglose()}  # puntos por criterio: el Comité ve cómo se suma el puntaje
             for d in solicitud.dictamenes.all()
         ]
 

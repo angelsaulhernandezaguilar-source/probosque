@@ -13,7 +13,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .apoyos import (
-    PROGRAMA_MFS, PROGRAMA_RHF, calcular_apoyo_mfs, calcular_apoyo_rhf, hectareas_rhf_del_formulario,
+    APOYO_PEG, PROGRAMA_MFS, PROGRAMA_PEG, PROGRAMA_RHF, calcular_apoyo_mfs, calcular_apoyo_rhf, hectareas_rhf_del_formulario,
     validar_formulario_rhf,
 )
 from .geo import leer_poligono, leer_poligono_subido
@@ -146,6 +146,9 @@ class Solicitud(models.Model):
 
     estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.RECIBIDA)
     fecha_registro = models.DateField(default=timezone.localdate, editable=False)
+    # Fecha y hora exactas de recepción: desempatan el listado cuando dos solicitudes tienen el mismo puntaje
+    # (se atiende primero la que llegó antes, Convocatoria Base QUINTA: orden cronológico)
+    recibida_en = models.DateTimeField(default=timezone.now, editable=False, null=True)
     limite_subsanacion = models.DateField(null=True, blank=True)
     historial = models.JSONField(default=list, blank=True, editable=False)  # [{fecha, estado, nota}]
 
@@ -212,13 +215,17 @@ class Solicitud(models.Model):
     @property
     def apoyo(self):
         """Monto calculado con las RO: {'conceptos', 'total', 'primera', 'segunda'}.
-        None si el programa aún no tiene cálculo en el backend (por ahora MFS y RHF)."""
+        None si el programa aún no tiene cálculo en el backend (por ahora MFS, RHF y Guardabosques)."""
         clave = self.convocatoria.programa.clave
         try:
             if clave == PROGRAMA_MFS:
                 return calcular_apoyo_mfs(self.datos_programa or {})
             if clave == PROGRAMA_RHF:
                 return calcular_apoyo_rhf(self.hectareas_rhf())
+            if clave == PROGRAMA_PEG:
+                # Monto fijo (RO PEG 7.1.1): así el listado del Comité no puede aprobar otro.
+                # Las ministraciones (hasta 4) las reparte el Comité en Ministraciones (HU-4.1-01).
+                return {'conceptos': [], 'total': APOYO_PEG, 'primera': None, 'segunda': None}
         except ValueError:
             return None  # solicitudes registradas antes de esta regla
         return None

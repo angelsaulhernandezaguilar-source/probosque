@@ -5,7 +5,7 @@ from rest_framework import serializers
 from registro.serializers import ReglasDelModeloMixin
 
 from .models import (
-    Concepto, Contrato, CuentaBancaria, DiagnosticoTecnico, Dictamen, EvidenciaDiagnostico, Formalizacion, Listado,
+    Concepto, Contrato, CuentaBancaria, DiagnosticoTecnico, Dictamen, EvidenciaDiagnostico, FirmaContrato, Formalizacion, Listado,
     SuperficieConcepto, ZonaClimatica,
 )
 
@@ -89,11 +89,31 @@ class FormalizacionSerializer(serializers.ModelSerializer):
         fields = ['solicitud', 'firmado_el', 'contrato_firmado', 'fecha_limite_obligaciones', 'registrada_el']
 
 
+class FirmaContratoSerializer(serializers.ModelSerializer):
+    """Firma electrónica del contrato (contrato_pdf es la URL del PDF que se firmó)."""
+    class Meta:
+        model = FirmaContrato
+        fields = ['solicitud', 'firmado_en', 'firmante', 'huella', 'contrato_pdf']
+
+
+class FirmarContratoSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/firmas-contrato/mia/: la casilla "Acepto" y el contrato que se está firmando."""
+    acepto = serializers.BooleanField()
+    contrato = serializers.FileField(help_text='Contrato de adhesión en PDF generado con la plantilla del sistema.')
+
+    def validate_acepto(self, valor):
+        if not valor:
+            raise serializers.ValidationError('Marca la casilla para aceptar los términos del contrato.')
+        return valor
+
+
 class RegistrarFormalizacionSerializer(serializers.Serializer):
     """Cuerpo de POST /api/formalizaciones/registrar/ (multipart). Al corregir una formalización ya
     registrada, el PDF es opcional: si no se manda, se conserva el anterior."""
     solicitud = serializers.IntegerField()
-    firmado_el = serializers.DateField(help_text='Fecha en que se firmó el contrato de adhesión.')
+    firmado_el = serializers.DateField(
+        required=False, help_text='Fecha de firma en papel. Si el beneficiario firmó en el sistema, se toma de su firma.'
+    )
     fecha_limite_obligaciones = serializers.DateField(help_text='Fecha límite para cumplir las obligaciones.')
     contrato_firmado = serializers.FileField(required=False, help_text='Contrato firmado escaneado (PDF).')
 
@@ -137,13 +157,17 @@ class FaltantesSerializer(serializers.Serializer):
 
 class DictamenSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
     folio = serializers.CharField(source='solicitud.folio', read_only=True)
+    desglose = serializers.SerializerMethodField()  # puntos por criterio de priorización (listado del Comité)
+
+    def get_desglose(self, dictamen):
+        return dictamen.desglose() if dictamen.pk else []
 
     class Meta:
         model = Dictamen
         fields = [
             'id', 'solicitud', 'folio', 'tipo', 'resultado', 'observaciones', 'fecha',
             # HU-2.3-01: solo el dictamen técnico. Superficie total, sobreposiciones y puntaje los calcula el sistema.
-            'superficie_arbolada', 'evaluacion', 'superficie_total', 'sobreposiciones', 'puntaje',
+            'superficie_arbolada', 'evaluacion', 'superficie_total', 'sobreposiciones', 'puntaje', 'desglose',
         ]
         read_only_fields = ['superficie_total', 'sobreposiciones', 'puntaje']
 

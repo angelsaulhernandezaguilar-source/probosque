@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { nombrePrograma } from "../datos/catalogos";
 import { useAlmacen } from "../estado/Almacen";
-import { beneficiariosDe, contratoParaEnviar } from "../utilidades/contratos";
-import { contratoDe } from "../utilidades/documentos";
+import { beneficiariosDe, documentoContrato } from "../utilidades/contratos";
 import { descargarPdf, pdfComoArchivo } from "../utilidades/pdf";
 import { fechaLarga, hoyISO, pesos } from "../utilidades/reglas";
 import "./Listados.css"; // misma tabla que los listados del Comité
@@ -21,14 +20,7 @@ export default function ContratosAdhesion() {
   const enviados = filas.filter((f) => f.envio).length;
 
   // El mismo modelo de documento sirve para descargar y para enviar: así lo que se ve es lo que llega
-  const documentoDe = (f) =>
-    contratoDe({
-      solicitud: f.solicitud,
-      convocatoria: convocatorias.find((c) => c.id === f.convocatoriaId),
-      resultado: f,
-      contrato: contratoParaEnviar(f, f.solicitud, contratos[f.id], hoyISO()),
-      conValidacion: false,
-    });
+  const documentoDe = (f) => documentoContrato(f, { convocatorias, contratos, hoy: hoyISO() });
 
   const ejecutar = async (f, accion) => {
     setTrabajando(f.id);

@@ -5,9 +5,11 @@ import {
   asignarPresupuesto,
   ETIQUETA_RESULTADO,
   folioProyecto,
+  motivoDesempate,
   ordenPrioridad,
   RESULTADO,
 } from "../utilidades/listados";
+import { fechaHora } from "../utilidades/documentos";
 import { apoyoDe, fechaLarga, pesos } from "../utilidades/reglas";
 import "./Listados.css";
 
@@ -99,6 +101,9 @@ export default function Listados() {
       nombre: nombreDe(s),
       municipio: s.Municipio_predio,
       registradaEl: s.registradaEl,
+      recibidaEn: s.recibidaEn,
+      puntajeTecnico: s.puntajeTecnico,
+      desglose: s.desglosePuntaje,
       montoCalculado: Boolean(apoyo),
       monto: apoyo ? apoyo.total : listado.montos[s.id] ?? "",
     };
@@ -251,6 +256,7 @@ export default function Listados() {
                     <th scope="col">#</th>
                     <th scope="col">Folio</th>
                     <th scope="col">Solicitante</th>
+                    <th scope="col">Puntaje de priorización</th>
                     <th scope="col">Recibida</th>
                     <th scope="col" className="li-numero">Monto del apoyo</th>
                     <th scope="col">Resultado</th>
@@ -267,10 +273,39 @@ export default function Listados() {
                         {f.nombre}
                         {f.municipio && <small>{f.municipio}</small>}
                       </td>
-                      <td>{fechaLarga(f.registradaEl)}</td>
+                      <td>
+                        {f.puntajeTecnico === null || f.puntajeTecnico === undefined ? (
+                          <small>Sin puntaje: orden de llegada</small>
+                        ) : (
+                          <details className="li-desglose">
+                            <summary>
+                              <strong>{Number(f.puntajeTecnico)}</strong> de 100
+                            </summary>
+                            <ol>
+                              {(f.desglose ?? []).map((c) => (
+                                <li key={c.criterio} className={c.cumple ? "li-cumple" : undefined}>
+                                  <span>{c.criterio}</span> {c.texto} <b>+{c.puntos}</b>
+                                </li>
+                              ))}
+                            </ol>
+                            <small>
+                              Suma: {(f.desglose ?? []).reduce((t, c) => t + Number(c.puntos), 0)} punto(s)
+                              {(f.desglose ?? []).length ? ` de ${(f.desglose ?? []).length} criterios` : ""}
+                            </small>
+                          </details>
+                        )}
+                        {motivoDesempate(filas, i) && <small className="li-empate">{motivoDesempate(filas, i)}</small>}
+                      </td>
+                      <td>
+                        {fechaLarga(f.registradaEl)}
+                        {f.recibidaEn && <small>{fechaHora(f.recibidaEn).split(", ").at(-1)}</small>}
+                      </td>
                       <td className="li-numero">
                         {aprobado || f.montoCalculado ? (
-                          Number(f.monto) > 0 ? pesos(Number(f.monto)) : "Solo planta"
+                          <>
+                            {Number(f.monto) > 0 ? pesos(Number(f.monto)) : "Solo planta"}
+                            {f.montoCalculado && <small className="li-concuerda">Concuerda con las RO y el dictamen</small>}
+                          </>
                         ) : (
                           <input
                             type="number"
@@ -337,8 +372,9 @@ export default function Listados() {
             </p>
           )}
           <p className="li-nota">
-            Prototipo: el techo y el listado aprobado se guardan en este navegador mientras el backend no tenga
-            los modelos de presupuesto y listados.
+            Orden del listado: primero el puntaje de priorización más alto; si dos empatan, va primero la que llegó
+            antes (fecha y hora de recepción). El monto lo fijan las Reglas de Operación cuando el programa tiene
+            cálculo (Guardabosques, Manejo Forestal, Restauración y Plantaciones): el Comité no puede aprobar otro.
           </p>
         </>
       )}

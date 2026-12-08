@@ -28,6 +28,15 @@ export function segundaPersonaDe(r) {
 }
 
 // Quita las filas sin valor para no imprimir renglones vacíos
+// "2026-12-08T10:15:00-06:00" → "8 de diciembre de 2026, 10:15 h" (hora de la Ciudad de México)
+export const fechaHora = (iso) =>
+  iso
+    ? new Date(iso).toLocaleString("es-MX", {
+        timeZone: "America/Mexico_City", day: "numeric", month: "long", year: "numeric",
+        hour: "2-digit", minute: "2-digit", hour12: false,
+      }) + " h"
+    : "";
+
 const filas = (pares) => pares.filter(([, valor]) => valor !== undefined && valor !== null && valor !== "");
 
 const seccionExpediente = (solicitud, convocatoria) => {
@@ -126,8 +135,23 @@ function entregableMfs(conceptos = []) {
 }
 
 // Obligaciones que se transcriben en el contrato. Todas las RO las reúnen en el numeral 8.1.7;
-// aquí van las que aplican a la ejecución del apoyo. MFS lleva además sus entregables propios.
-function obligacionesDe(programa) {
+// aquí van las que aplican a la ejecución del apoyo, y cada programa agrega las suyas.
+// La persona beneficiaria las ve antes de firmar (componentes/FirmaContrato.jsx).
+const OBLIGACIONES_PROPIAS = {
+  guardabosques: [
+    "Realizar los recorridos de vigilancia en el predio y entregar el reporte mensual de actividades; cada " +
+      "ministración se paga previa entrega de los reportes mensuales (RO PEG 7.2.1).",
+  ],
+  plantaciones: [
+    "Recoger la planta en el vivero dentro de los 30 días naturales del vale de salida (RO PS 8.1.7).",
+  ],
+  restauracion: [
+    "Ejecutar las obras de restauración en la superficie contratada y dar aviso de término con el informe final " +
+      "para la verificación en campo (RO RHF 10.1 t).",
+  ],
+};
+
+export function obligacionesDe(programa) {
   const comunes = [
     "Suscribir en tiempo y forma este contrato, en apego a los tiempos establecidos en la Convocatoria.",
     "Cumplir con el clausulado de este contrato y realizar las actividades especificadas en él.",
@@ -135,7 +159,7 @@ function obligacionesDe(programa) {
     "Aceptar y otorgar todas las facilidades al personal de PROBOSQUE para las visitas de verificación en campo.",
     "Reintegrar a la cuenta bancaria de PROBOSQUE los recursos recibidos y no aplicados, una vez que se le notifique.",
   ];
-  if (programa !== "manejo-forestal") return comunes;
+  if (programa !== "manejo-forestal") return [...comunes, ...(OBLIGACIONES_PROPIAS[programa] ?? [])];
   return [
     ...comunes,
     "Cuidar el desarrollo del proyecto hasta su finalización y cumplir las condiciones que dieron origen a su elegibilidad.",
@@ -151,7 +175,8 @@ function obligacionesDe(programa) {
 //   resultado: fila aprobada del listado definitivo ({ folioProyecto, monto, ejercicio })
 //   contrato: { numero, superficie, fundamento, generadoEl, validadoEl }
 //   conValidacion: false en el contrato que se envía al beneficiario (no lleva el estado interno de Jurídico)
-export function contratoDe({ solicitud, convocatoria, resultado, contrato, conValidacion = true }) {
+//   firma: firma electrónica de la persona beneficiaria ({ firmadoEn, firmante, huella }) si ya firmó
+export function contratoDe({ solicitud, convocatoria, resultado, contrato, conValidacion = true, firma = null }) {
   const r = solicitud.respuestas;
   const claveProg = convocatoria?.programa ?? solicitud.programa;
   const programa = nombrePrograma(claveProg);
@@ -164,7 +189,7 @@ export function contratoDe({ solicitud, convocatoria, resultado, contrato, conVa
     (c) => `Modalidad ${c.numero} · ${c.modalidad}: ${moneda(c.monto)}`
   );
   const ministraciones =
-    calculo && calculo.total === monto
+    calculo && calculo.total === monto && calculo.primera != null
       ? [
           ["Primera ministración", `${moneda(calculo.primera)}, posterior a la firma de este contrato`],
           [
@@ -239,13 +264,31 @@ export function contratoDe({ solicitud, convocatoria, resultado, contrato, conVa
             "de la fecha de su firma.",
         ],
       },
+      ...(firma
+        ? [
+            {
+              titulo: "Firma electrónica de la persona beneficiaria",
+              filas: [
+                ["Firmó", firma.firmante],
+                ["Fecha y hora", fechaHora(firma.firmadoEn)],
+                ["Huella SHA-256", firma.huella],
+              ],
+              parrafos: [
+                "La persona beneficiaria aceptó los términos de este contrato en el portal de PROBOSQUE. La huella " +
+                  "identifica el documento que firmó: si el PDF guardado cambia, la huella deja de coincidir.",
+              ],
+            },
+          ]
+        : []),
     ],
     firmas: [
-      "Persona beneficiaria",
+      firma ? `Persona beneficiaria · firmado electrónicamente` : "Persona beneficiaria",
       ...(segunda ? [`Segunda persona beneficiaria · ${segunda}`] : []),
       reglasRhf ? reglasRhf.firmas.at(-1) : "PROBOSQUE · Instancia Ejecutora",
     ],
-    pie: "Contrato generado con la plantilla automatizada del sistema. Adquiere validez con las firmas de formalización.",
+    pie: firma
+      ? `Firmado electrónicamente · huella ${firma.huella.slice(0, 16)}…`
+      : "Contrato generado con la plantilla automatizada del sistema. Adquiere validez con las firmas de formalización.",
   };
 }
 

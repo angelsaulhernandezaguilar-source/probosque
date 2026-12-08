@@ -67,6 +67,8 @@ function solicitudDesdeApi(s) {
     // Dictámenes emitidos: [{ tipo: "TECNICO" | "JURIDICO", resultado, puntaje, fecha }]
     dictamenes: s.dictamenes ?? [],
     puntajeTecnico: s.dictamenes?.find((d) => d.tipo === "TECNICO")?.puntaje ?? null, // ordena el listado (MFS y RHF)
+    desglosePuntaje: s.dictamenes?.find((d) => d.tipo === "TECNICO")?.desglose ?? [], // puntos por criterio
+    recibidaEn: s.recibida_en ?? null, // fecha y hora exactas: desempatan el listado
     // Monto calculado por Django con las RO (por ahora MFS y Restauración): { conceptos, total, primera, segunda } o null
     apoyoCalculado: s.apoyo,
     // HU-2.5-01: datos de la aprobación del Comité (estado BENEFICIARIO); null mientras no sea beneficiaria
@@ -98,6 +100,17 @@ const formalizacionDesdeApi = (f) => ({
   fechaLimite: f.fecha_limite_obligaciones,
   registradaEl: f.registrada_el,
 });
+
+// Firma electrónica del contrato (botón "Firmar" del beneficiario)
+const firmaDesdeApi = (f) =>
+  f && {
+    solicitud: f.solicitud,
+    firmadoEn: f.firmado_en,
+    firmante: f.firmante,
+    huella: f.huella,
+    contratoUrl: f.contrato_pdf,
+    contratoNombre: nombreDeArchivo(f.contrato_pdf),
+  };
 
 // ---------- Módulo 3 · Seguimiento ----------
 
@@ -422,6 +435,26 @@ export function ProveedorAlmacen({ children }) {
       return cuentaBancariaDesdeApi(await pedir("/cuentas-bancarias/mia/", { metodo: "POST", datos, conToken: true }));
     },
 
+    // Beneficiario · firma de su contrato: { estado: PENDIENTE | EN_FIRMA | FIRMADO | FORMALIZADO, firma }
+    async leerFirmaContrato() {
+      const r = await pedir("/firmas-contrato/mia/", { conToken: true });
+      return { estado: r.estado, firma: firmaDesdeApi(r.firma) };
+    },
+    // Marca "Acepto" + el PDF del contrato: Django guarda el PDF y calcula la huella SHA-256
+    async firmarContrato(solicitudId, contrato) {
+      const datos = new FormData();
+      datos.append("acepto", "true");
+      datos.append("contrato", contrato);
+      const r = await pedir("/firmas-contrato/mia/", { metodo: "POST", datos, conToken: true });
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`)); // la firma queda en el historial
+      return { estado: r.estado, firma: firmaDesdeApi(r.firma) };
+    },
+    // Todas las firmas (Formalización y expediente): { [idSolicitud]: firma }
+    async leerFirmas() {
+      const lista = await pedir("/firmas-contrato/");
+      return Object.fromEntries(lista.map((f) => [f.solicitud, firmaDesdeApi(f)]));
+    },
+
     // Instancia Ejecutora · HU-2.8-01: formalización del contrato.
     // { [idSolicitud]: { firmadoEl, contratoFirmadoUrl, contratoFirmadoNombre, fechaLimite, registradaEl } }
     async leerFormalizaciones() {
@@ -437,7 +470,7 @@ export function ProveedorAlmacen({ children }) {
     async registrarFormalizacion(id, { firmadoEl, fechaLimite, contratoFirmado }) {
       const datos = new FormData();
       datos.append("solicitud", id);
-      datos.append("firmado_el", firmadoEl);
+      if (firmadoEl) datos.append("firmado_el", firmadoEl); // con firma electrónica la pone Django
       datos.append("fecha_limite_obligaciones", fechaLimite);
       if (contratoFirmado) datos.append("contrato_firmado", contratoFirmado);
       const formalizacion = formalizacionDesdeApi(await pedir("/formalizaciones/registrar/", { metodo: "POST", datos }));

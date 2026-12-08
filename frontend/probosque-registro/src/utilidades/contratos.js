@@ -1,5 +1,6 @@
 import { fundamentoDePrograma } from "../datos/clausulasContrato";
 import { ESTADOS, nombrePrograma } from "../datos/catalogos";
+import { contratoDe } from "./documentos";
 import { nombreSolicitante, RESULTADO_FINAL, superficieSolicitada } from "./resultados";
 
 // HU-2.7-01 · Estructuración y validación de contratos (Unidad Jurídica).
@@ -105,6 +106,18 @@ export const contratoParaEnviar = (resultado, solicitud, guardado, hoy) => ({
   fundamento: guardado?.fundamento ?? fundamentoPorOmision(resultado.programa, resultado.ejercicio),
   generadoEl: hoy,
 });
+
+// El contrato de una fila de beneficiariosDe(), tal como se envía, se firma y se descarga.
+// Un solo lugar para armarlo: así el PDF que llega por correo y el que se firma dicen lo mismo.
+export const documentoContrato = (fila, { convocatorias, contratos, hoy, firma = null }) =>
+  contratoDe({
+    solicitud: fila.solicitud,
+    convocatoria: convocatorias.find((c) => c.id === fila.convocatoriaId),
+    resultado: fila,
+    contrato: contratoParaEnviar(fila, fila.solicitud, contratos[fila.id], fila.envio?.fecha ?? hoy), // fecha del envío: el mismo PDF que llegó
+    conValidacion: false,
+    firma,
+  });
 
 // ---------- HU-2.8-01 · Formalización del contrato (Instancia Ejecutora) ----------
 
