@@ -45,3 +45,54 @@
   border-radius: 3px;
   flex: none;
 }
+
+/* HU-2.3-01 · Medir un área en el mapa del dictamen técnico (MedirArea.jsx) */
+.ma-barra {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ma-fondos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ma-fondos .app-boton[aria-pressed="true"] {
+  background: var(--tinta);
+  color: #fff;
+}
+
+.ma-mapa {
+  cursor: crosshair;
+}
+
+.ma-resultado {
+  margin-top: 10px;
+}
+
+.ma-resultado p {
+  margin: 0 0 8px;
+  color: var(--tinta-suave);
+}
+
+.ma-medidas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 0 0 10px;
+}
+
+.ma-medidas dt {
+  font-size: 0.85rem;
+  color: var(--tinta-suave);
+}
+
+.ma-medidas dd {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}

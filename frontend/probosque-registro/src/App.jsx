@@ -268,7 +268,7 @@ const pendienteDe = (s, tipo) => s.estado === ESTADOS.EN_DICTAMEN && !dictamenDe
 const lista = (valor) => [].concat(valor ?? []).filter(Boolean).join(", ");
 
 function RutaDictamenTecnico() {
-  const { solicitudes, convocatorias, evaluacionTecnica, dictaminarTecnico } = useAlmacen();
+  const { solicitudes, convocatorias, evaluacionTecnica, dictaminarTecnico, medirArea } = useAlmacen();
   const [aviso, setAviso] = useState("");
   const mfs = solicitudes.filter(llevaTecnico);
 
@@ -301,6 +301,7 @@ function RutaDictamenTecnico() {
         solicitudes={mfs.filter((s) => pendienteDe(s, "TECNICO")).map(preparar)}
         emitidos={mfs.filter((s) => dictamenDe(s, "TECNICO")).map(preparar)}
         cargarEvaluacion={evaluacionTecnica}
+        medirArea={medirArea}
         onEmitir={async (id, datos) => {
           const dictamen = await dictaminarTecnico(id, datos); // si falla, la vista muestra el error
           const folio = solicitudes.find((s) => s.id === id)?.folio;

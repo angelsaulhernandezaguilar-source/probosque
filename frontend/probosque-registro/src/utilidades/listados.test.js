@@ -54,6 +54,24 @@ describe("ordenCronologico y folioProyecto", () => {
 });
 
 describe("ordenPrioridad", () => {
+  it("usa el puntaje de los criterios de priorización (RO 8.1.2); sin puntaje va al final", () => {
+    const orden = ordenPrioridad([
+      { id: 1, registradaEl: "2026-02-01", prioridad: { regla: "CRITERIOS", puntaje: null } },
+      { id: 2, registradaEl: "2026-02-03", prioridad: { regla: "CRITERIOS", puntaje: 15 } },
+      { id: 3, registradaEl: "2026-02-02", prioridad: { regla: "CRITERIOS", puntaje: 15 } },
+      { id: 4, registradaEl: "2026-02-04", prioridad: { regla: "CRITERIOS", puntaje: 22 } },
+    ]).map((s) => s.id);
+    expect(orden).toEqual([4, 3, 2, 1]); // 22, luego el empate de 15 por fecha, y al final el que falta evaluar
+  });
+
+  it("con la regla de fecha (Restauración) queda el orden en que llegaron", () => {
+    const orden = ordenPrioridad([
+      { id: 1, registradaEl: "2026-03-01", prioridad: { regla: "FECHA", puntaje: null } },
+      { id: 2, registradaEl: "2026-02-01", prioridad: { regla: "FECHA", puntaje: null } },
+    ]).map((s) => s.id);
+    expect(orden).toEqual([2, 1]);
+  });
+
   it("primero el puntaje técnico más alto; si empatan, la que se registró antes (RO MFS 8.1.1.3)", () => {
     const orden = ordenPrioridad([
       { id: 1, registradaEl: "2026-02-10", puntajeTecnico: 80 },

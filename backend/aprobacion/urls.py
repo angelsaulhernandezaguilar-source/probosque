@@ -3,6 +3,7 @@ from rest_framework.routers import SimpleRouter
 
 from .views import (
     ContratoViewSet, CuentaBancariaViewSet, DictamenViewSet, ExpedienteViewSet, FormalizacionViewSet, ListadoViewSet,
+    PriorizacionViewSet,
 )
 
 router = SimpleRouter()
@@ -12,5 +13,7 @@ router.register('listados', ListadoViewSet, basename='listados')  # /api/listado
 router.register('contratos', ContratoViewSet, basename='contratos')  # /api/contratos/generar/ y /validar/
 router.register('cuentas-bancarias', CuentaBancariaViewSet, basename='cuentas-bancarias')  # HU-2.9-01 /mia/
 router.register('formalizaciones', FormalizacionViewSet, basename='formalizaciones')  # HU-2.8-01
+
+router.register('priorizaciones', PriorizacionViewSet, basename='priorizaciones')  # HU-2.5-01 RO 8.1.2
 
 urlpatterns = router.urls

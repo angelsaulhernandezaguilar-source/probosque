@@ -110,6 +110,26 @@ class FlujoAprobacionTests(APITestCase):
         self.assertEqual(r.status_code, 200, r.data)
         return r
 
+    def test_folio_de_proyecto_sigue_entre_convocatorias_del_mismo_programa_y_anio(self):
+        self.llevar_a_beneficiario()  # primera convocatoria: PEG-2026-P001
+        otra = Convocatoria.objects.create(
+            programa=self.convocatoria.programa, texto='Segunda convocatoria del año',
+            fecha_apertura=self.convocatoria.fecha_apertura, fecha_clausura=self.convocatoria.fecha_clausura,
+        )
+        segunda = Solicitud.objects.create(convocatoria=otra, tipo_persona='Núcleo Agrario', nombres='Ejido',
+                                           primer_apellido='Dos', telefono='7221234567', correo='dos@correo.mx', delegacion='Toluca')
+        Solicitud.objects.filter(pk=segunda.pk).update(estado=Solicitud.Estado.JURIDICO_FAVORABLE)
+        # El navegador manda P001 (su consecutivo empieza en 1), pero Django asigna el siguiente libre
+        r = self.client.post('/api/listados/aprobar/', {
+            'convocatoria': otra.id, 'techo': '100000.00', 'comprometido': '25550.00', 'disponible': '74450.00',
+            'filas': [{'id': segunda.id, 'resultado': 'APROBADA', 'monto': '25550.00', 'folioProyecto': 'PEG-2026-P001'}],
+            'aprobadas': [{'solicitud': segunda.id, 'folio_proyecto': 'PEG-2026-P001', 'monto': '25550.00'}],
+        }, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        ejercicio = otra.fecha_apertura.year
+        self.assertEqual(r.data['solicitudes'][0]['folio_proyecto'], f'PEG-{ejercicio}-P002')
+        self.assertEqual(r.data['listado']['filas'][0]['folioProyecto'], f'PEG-{ejercicio}-P002')  # la foto también
+
     def test_aprobar_listado_la_vuelve_beneficiaria(self):
         r = self.llevar_a_beneficiario()
         self.assertEqual(r.data['sin_correo'], [])

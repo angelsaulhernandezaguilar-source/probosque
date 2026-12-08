@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Contrato, Dictamen, Listado
+from .models import Contrato, Dictamen, Listado, Priorizacion
 
 
 @admin.register(Dictamen)
@@ -18,3 +18,8 @@ class ListadoAdmin(admin.ModelAdmin):
 @admin.register(Contrato)
 class ContratoAdmin(admin.ModelAdmin):
     list_display = ['solicitud', 'superficie', 'generado_el', 'validado_el']
+
+
+@admin.register(Priorizacion)
+class PriorizacionAdmin(admin.ModelAdmin):
+    list_display = ['solicitud', 'puntaje', 'evaluada_el']

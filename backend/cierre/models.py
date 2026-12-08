@@ -9,6 +9,7 @@
 import hashlib
 import hmac
 import json
+from datetime import timezone as dt_timezone
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -65,7 +66,9 @@ class VerificacionFinal(models.Model):
 
     def _contenido(self):
         datos = [self.solicitud.folio, str(self.fecha), self.compromisos, self.resultado, self.observaciones.strip(),
-                 self.firmante.strip(), self.cargo.strip(), self.firmada_el.isoformat() if self.firmada_el else '']
+                 self.firmante.strip(), self.cargo.strip(),
+                 # En UTC: Postgres la regresa así, y el texto sellado debe ser idéntico al releerla
+                 self.firmada_el.astimezone(dt_timezone.utc).isoformat() if self.firmada_el else '']
         return json.dumps(datos, ensure_ascii=False, sort_keys=True).encode()
 
     def firmar(self):

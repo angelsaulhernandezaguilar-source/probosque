@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import MapaPredio from "../componentes/MapaPredio";
+import MedirArea from "../componentes/MedirArea";
 import { mostrarEnCelular } from "../utilidades/pantalla";
 import { GrupoExpedientes } from "./RecepcionSolicitudes";
 import "./PanelSolicitudes.css";
@@ -37,7 +38,7 @@ function respuestasIniciales(tablas) {
 const hectareas = (valor) =>
   valor === null || valor === undefined ? "—" : `${Number(valor).toLocaleString("es-MX", { maximumFractionDigits: 2 })} ha`;
 
-export default function DictamenTecnico({ solicitudes = [], emitidos = [], cargarEvaluacion, onEmitir }) {
+export default function DictamenTecnico({ solicitudes = [], emitidos = [], cargarEvaluacion, onEmitir, medirArea }) {
   const [seleccionadaId, setSeleccionadaId] = useState(null);
   const [evaluacion, setEvaluacion] = useState(null); // respuesta de /dictamenes/evaluacion-tecnica/
   const [error, setError] = useState("");
@@ -161,7 +162,16 @@ export default function DictamenTecnico({ solicitudes = [], emitidos = [], carga
               </dl>
 
               <h3 className="ps-subtitulo">Polígono del predio</h3>
-              <MapaPredio poligono={seleccionada.poligono} alto={320} />
+              {/* Mientras se dictamina, el mapa deja dibujar un área y medir sus hectáreas */}
+              {pendiente && evaluacion && medirArea ? (
+                <MedirArea
+                  poligono={seleccionada.poligono}
+                  medir={(area) => medirArea(seleccionada.id, area)}
+                  onUsar={(ha) => setArbolada(String(Number(ha)))}
+                />
+              ) : (
+                <MapaPredio poligono={seleccionada.poligono} alto={320} />
+              )}
 
               {/* Ya dictaminada: solo el resultado */}
               {!pendiente && seleccionada.dictamenTecnico && (
@@ -223,7 +233,7 @@ export default function DictamenTecnico({ solicitudes = [], emitidos = [], carga
                       aria-describedby="dt-arbolada-ayuda"
                     />
                     <p id="dt-arbolada-ayuda" className="dt-ayuda">
-                      Mídela en el SIG con la cobertura forestal.
+                      Mídela en el SIG con la cobertura forestal, o dibújala en el mapa de arriba.
                       {evaluacion.superficie_minima != null &&
                         ` El Programa de Manejo Forestal pide más de ${evaluacion.superficie_minima} ha (RO 7.2).`}
                     </p>

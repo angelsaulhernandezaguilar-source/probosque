@@ -62,6 +62,8 @@ class VerificacionFinalTests(BaseCierre):
         self.assertEqual(len(r.data['sello']), 64)
         self.assertTrue(r.data['sello_valido'])
         self.assertIn('VERIFICACION_FINAL', self.eventos())
+        # Leída otra vez de la base (Postgres la regresa en UTC), el sello sigue coincidiendo
+        self.assertTrue(VerificacionFinal.objects.get(pk=self.solicitud.pk).sello_valido)
         # Si alguien cambia el contenido después de firmar, el sello ya no coincide
         VerificacionFinal.objects.filter(pk=self.solicitud.pk).update(firmante='Otra persona')
         self.assertFalse(VerificacionFinal.objects.get(pk=self.solicitud.pk).sello_valido)

@@ -66,7 +66,9 @@ function solicitudDesdeApi(s) {
     fechaLimiteDictamen: s.fecha_limite_dictamen,
     // Dictámenes emitidos: [{ tipo: "TECNICO" | "JURIDICO", resultado, puntaje, fecha }]
     dictamenes: s.dictamenes ?? [],
-    puntajeTecnico: s.dictamenes?.find((d) => d.tipo === "TECNICO")?.puntaje ?? null, // ordena el listado (MFS)
+    puntajeTecnico: s.dictamenes?.find((d) => d.tipo === "TECNICO")?.puntaje ?? null,
+    // HU-2.5-01: puntaje que ordena el listado (RO 8.1.2) · regla: DICTAMEN_TECNICO (MFS), CRITERIOS o FECHA
+    prioridad: s.prioridad ?? { regla: "FECHA", puntaje: null },
     // Monto calculado por Django con las RO (por ahora solo MFS): { conceptos, total, primera, segunda } o null
     apoyoCalculado: s.apoyo,
     // HU-2.5-01: datos de la aprobación del Comité (estado BENEFICIARIO); null mientras no sea beneficiaria
@@ -718,6 +720,10 @@ export function ProveedorAlmacen({ children }) {
     evaluacionTecnica(id) {
       return pedir(`/dictamenes/evaluacion-tecnica/?solicitud=${id}`);
     },
+    // HU-2.3-01: hectáreas de un área dibujada en el mapa (PostGIS, EPSG 6372) → { hectareas, dentro_del_predio }
+    medirArea(id, area) {
+      return pedir("/dictamenes/medir-area/", { metodo: "POST", datos: { solicitud: id, area } });
+    },
     // Emite el dictamen técnico. evaluacion: { ETF: { "1": true, "2": false, ... } }
     async dictaminarTecnico(id, { favorable, superficieArbolada, evaluacion, observaciones = "" }) {
       const dictamen = await pedir("/dictamenes/", {
@@ -739,6 +745,18 @@ export function ProveedorAlmacen({ children }) {
     async dictamenJuridicoDe(id) {
       const dictamenes = await pedir(`/dictamenes/?solicitud=${id}&tipo=JURIDICO`);
       return dictamenes[0] ?? null; // la API los ordena del más reciente al más antiguo
+    },
+
+    // Comité · HU-2.5-01: criterios de priorización de una solicitud (RO 8.1.2)
+    // → { regla, explicacion, criterios: [{ clave, texto, opciones: [{ valor, etiqueta, puntos }] }],
+    //     respuestas, sugeridas, puntaje, maximo }
+    async criteriosDePrioridad(solicitudId) {
+      return pedir(`/priorizaciones/criterios/?solicitud=${solicitudId}`);
+    },
+    async evaluarPrioridad(solicitudId, respuestas) {
+      const detalle = await pedir("/priorizaciones/evaluar/", { metodo: "POST", datos: { solicitud: solicitudId, respuestas } });
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`)); // trae el puntaje nuevo: el listado se reordena solo
+      return detalle;
     },
 
     // ---------- Módulo 5 · Cierre ----------

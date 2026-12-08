@@ -321,6 +321,16 @@ class Solicitud(models.Model):
             self.cambiar_estado(self.Estado.RECIBIDA, nota)
 
 
+def folios_de_proyecto(convocatoria, cuantos):
+    """HU-2.5-01: los siguientes `cuantos` folios de proyecto del programa y ejercicio: ['MFS-2026-P013', ...].
+    El consecutivo sigue desde el más alto que ya exista, aunque sea de otra convocatoria del mismo programa y
+    año: así dos convocatorias de MFS 2026 nunca reparten el mismo P001 (el folio es único en la base)."""
+    prefijo = f'{convocatoria.programa.siglas}-{convocatoria.ejercicio}-P'
+    usados = Solicitud.objects.filter(folio_proyecto__startswith=prefijo).values_list('folio_proyecto', flat=True)
+    ultimo = max((int(f[len(prefijo):]) for f in usados if f[len(prefijo):].isdigit()), default=0)
+    return [f'{prefijo}{n:03d}' for n in range(ultimo + 1, ultimo + 1 + cuantos)]
+
+
 class Documento(models.Model):
     """HU-1.2-01 y HU-1.3-01: archivos de la solicitud (requisitos y polígono SIG en KML o Shapefile)."""
 
