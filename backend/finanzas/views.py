@@ -11,7 +11,9 @@ from rest_framework.response import Response
 
 from registro.models import Solicitud
 
-from .models import Ministracion, Reintegro, SoporteMinistracion, SoporteReintegro, asignar_esquema, esquemas_de
+from .models import (
+    Ministracion, Reintegro, SoporteMinistracion, SoporteReintegro, ajustar_segunda_ps, asignar_esquema, esquemas_de,
+)
 from .notificaciones import avisar_pago_disponible, avisar_reintegro
 from .serializers import (
     AsignarEsquemaSerializer, MinistracionSerializer, RegistrarPagoSerializer, RegistrarReintegroSerializer,
@@ -99,12 +101,14 @@ class MinistracionViewSet(viewsets.ReadOnlyModelViewSet):
         if motivos:
             raise error_400(motivos)
         with transaction.atomic():
+            ajuste = ajustar_segunda_ps(ministracion)  # Plantaciones: parte proporcional a lo ejecutado (RO PS 7.2)
             ministracion.estado = Ministracion.Estado.EN_TRAMITE
             ministracion.turnada_el = timezone.localdate()
             ministracion.save(update_fields=['estado', 'turnada_el'])
             ministracion.solicitud.anotar(
                 f'Servicios Ambientales integró los soportes de la solicitud de cheque de la ministración '
-                f'{ministracion.numero} (${ministracion.monto:,.2f}) y la turnó a la Dirección de Administración y Finanzas.',
+                f'{ministracion.numero} (${ministracion.monto:,.2f}) y la turnó a la Dirección de Administración y Finanzas.'
+                f'{ajuste}',
                 evento='SOLICITUD_CHEQUE_TURNADA',
             )
         return self.respuesta(ministracion)

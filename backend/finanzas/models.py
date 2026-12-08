@@ -14,7 +14,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from aprobacion.models import CuentaBancaria, superficie_solicitada
-from registro.apoyos import PROGRAMA_MFS, PROGRAMA_RHF
+from registro.apoyos import MINIMO_EJECUCION_PS, PROGRAMA_MFS, PROGRAMA_PS, PROGRAMA_RHF, ajuste_ps
 from registro.models import Solicitud
 from registro.validadores import clabe_valida
 from seguimiento.models import Inspeccion, Reporte, es_pdf, formalizacion_de
@@ -141,6 +141,8 @@ class Ministracion(models.Model):
             motivos.append('La persona Guardabosque todavía no entrega reportes mensuales (RO PEG 7.2.1).')
         if self.es_ultima and self.numero > 1 and clave == PROGRAMA_RHF:
             motivos += motivos_segunda_rhf(self)
+        elif self.es_ultima and self.numero > 1 and clave == PROGRAMA_PS:
+            motivos += motivos_segunda_ps(self)
         elif (self.es_ultima and self.numero > 1 and clave not in (PROGRAMA_PEG, PROGRAMA_MFS)
                 and not solicitud.inspecciones.filter(obligacion=Inspeccion.Obligacion.FINAL,
                                                       resultado=Inspeccion.Resultado.CUMPLE).exists()):
@@ -188,6 +190,65 @@ def motivos_segunda_rhf(ministracion):
     return []
 
 
+def verificacion_ps(solicitud):
+    """Plantaciones: la verificación final en campo más reciente (evaluación final de HU-3.2-01), o None."""
+    return solicitud.inspecciones.filter(obligacion=Inspeccion.Obligacion.FINAL).order_by('-fecha', '-id').first()
+
+
+def segunda_ajustada_ps(ministracion):
+    """Plantaciones: monto de la segunda ministración según lo ejecutado en campo (RO PS 7.2: "el 30% o en su
+    caso la parte proporcional del porcentaje realizado"). Apoyo final = monto aprobado × porcentaje ejecutado;
+    la segunda es lo que falta después de lo ya pagado. None si todavía no hay verificación que cumple."""
+    solicitud = ministracion.solicitud
+    verificacion = verificacion_ps(solicitud)
+    if (verificacion is None or verificacion.resultado != Inspeccion.Resultado.CUMPLE
+            or verificacion.porcentaje_ejecutado is None):
+        return None
+    final = ajuste_ps(solicitud.monto_aprobado, verificacion.porcentaje_ejecutado)
+    if final is None:
+        return None
+    return min(ministracion.monto, max(Decimal(0), final - total_pagado(solicitud)))
+
+
+def motivos_segunda_ps(ministracion):
+    """Plantaciones: la segunda ministración se tramita con la verificación en campo de la Delegación
+    (RO PS 10.1 m y n). Con menos del 70% ejecutado o la planta concentrada no se paga: procede el reintegro
+    (RO 7.2 criterios generales 9 y 10, y 8.1.9 c)."""
+    verificacion = verificacion_ps(ministracion.solicitud)
+    if verificacion is None:
+        return ['Falta la verificación final en campo de la Delegación (evaluación final, HU-3.2-01; RO PS 10.1 m).']
+    if verificacion.resultado != Inspeccion.Resultado.CUMPLE:
+        ejecutado = verificacion.porcentaje_ejecutado
+        if ejecutado is not None and ejecutado < MINIMO_EJECUCION_PS:
+            causa = f'se ejecutó el {float(ejecutado):g}% de la superficie (menos del {float(MINIMO_EJECUCION_PS):g}%)'
+        elif verificacion.planta_distribuida is False:
+            causa = 'la planta no se distribuyó en el total de la superficie asignada'
+        else:
+            causa = 'la verificación final no cumple'
+        return [f'No procede la segunda ministración: {causa}. Corresponde el reintegro que notifica '
+                'la Unidad Jurídica (RO PS 8.1.9 c; HU-4.2-01).']
+    if segunda_ajustada_ps(ministracion) == 0:
+        return [f'Se ejecutó el {float(verificacion.porcentaje_ejecutado):g}% de la superficie: el apoyo ajustado ya se '
+                'cubrió con la primera ministración; no hay segunda ministración que tramitar (RO PS 7.2).']
+    return []
+
+
+def ajustar_segunda_ps(ministracion):
+    """Al turnar la segunda ministración de Plantaciones, su monto se ajusta a lo ejecutado en campo.
+    Regresa el texto para el historial, o '' si no hubo ajuste (otro programa, o se ejecutó el 100%)."""
+    if not (ministracion.es_ultima and ministracion.numero > 1
+            and ministracion.solicitud.convocatoria.programa.clave == PROGRAMA_PS):
+        return ''
+    ajustado = segunda_ajustada_ps(ministracion)
+    if ajustado is None or ajustado == ministracion.monto:
+        return ''
+    anterior, ministracion.monto = ministracion.monto, ajustado
+    ministracion.save(update_fields=['monto'])
+    ejecutado = verificacion_ps(ministracion.solicitud).porcentaje_ejecutado
+    return (f' El monto se ajustó de ${anterior:,.2f} a ${ajustado:,.2f} porque se ejecutó el {float(ejecutado):g}% '
+            'de la superficie (parte proporcional, RO PS 7.2).')
+
+
 def asignar_esquema(solicitud, clave):
     """HU-4.1-01: crea las ministraciones del esquema elegido. Si ya tenía uno y ninguna ministración ha
     avanzado (sin soportes ni trámite), lo reemplaza. Regresa la lista de ministraciones creadas."""
@@ -195,6 +256,10 @@ def asignar_esquema(solicitud, clave):
         raise ValidationError('Las ministraciones se asignan a personas beneficiarias con monto aprobado por el Comité.')
     if formalizacion_de(solicitud) is None:
         raise ValidationError('Primero se formaliza el contrato de adhesión (HU-2.8-01): el pago empieza después de la firma.')
+    if solicitud.convocatoria.programa.clave == PROGRAMA_PS and solicitud.monto_aprobado == 0:
+        # RO PS 7.2, concepto III: "No se otorgará recurso económico"; solo planta y acompañamiento técnico
+        raise ValidationError('El Mantenimiento de Plantaciones Navideñas no recibe recurso económico (RO PS 7.2, '
+                              'concepto III): no hay ministraciones que asignar; el apoyo es la planta.')
     esquema = next((e for e in esquemas_de(solicitud) if e['clave'] == clave), None)
     if esquema is None:
         raise ValidationError({'esquema': 'Ese esquema no aplica a este programa.'})

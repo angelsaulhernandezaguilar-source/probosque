@@ -13,11 +13,12 @@ from django.db import transaction
 from django.utils import timezone
 
 from registro.apoyos import (
-    PRESERVACION, PROGRAMA_MFS, PROGRAMA_RHF, POLIGONO_MINIMO_RHF, SUPERFICIE_MINIMA_RHF, TARIFAS_RHF,
+    PRESERVACION, PROGRAMA_MFS, PROGRAMA_PS, PROGRAMA_RHF, POLIGONO_MINIMO_RHF, SUPERFICIE_MINIMA_RHF, TARIFAS_RHF,
     hectareas_rhf_del_formulario,
 )
 from registro.geo import leer_poligono_subido
 from registro.models import Convocatoria, Solicitud
+from registro.plazos import ultimo_dia_habil_de_septiembre
 from registro.validadores import clabe_valida
 
 from . import criterios_mfs, criterios_rhf
@@ -886,6 +887,15 @@ class Formalizacion(models.Model):
                 errores['firmado_el'] = f'La fecha de firma no puede ser anterior al envío del contrato ({envio:%d/%m/%Y}).'
         if self.firmado_el and self.fecha_limite_obligaciones and self.fecha_limite_obligaciones <= self.firmado_el:
             errores['fecha_limite_obligaciones'] = 'La fecha límite de las obligaciones debe ser posterior a la firma.'
+        elif (self.firmado_el and self.fecha_limite_obligaciones
+              and solicitud.convocatoria.programa.clave == PROGRAMA_PS):
+            # RO PS 7.2, criterio general 5: las actividades concluyen a más tardar el último día hábil de septiembre
+            tope = ultimo_dia_habil_de_septiembre(self.firmado_el)
+            if self.fecha_limite_obligaciones > tope:
+                errores['fecha_limite_obligaciones'] = (
+                    f'En Plantaciones Sustentables las actividades concluyen a más tardar el último día hábil '
+                    f'de septiembre ({tope:%d/%m/%Y}), RO 7.2 criterio general 5.'
+                )
         if self.contrato_firmado and not self.contrato_firmado.name.lower().endswith('.pdf'):
             errores['contrato_firmado'] = 'El contrato firmado debe ser un PDF.'
         if errores:

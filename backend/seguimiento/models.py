@@ -10,6 +10,7 @@ from django.db import models
 from django.utils import timezone
 
 from aprobacion.models import Formalizacion
+from registro.apoyos import MINIMO_EJECUCION_PS, PROGRAMA_PS
 from registro.models import Solicitud
 from registro.plazos import sumar_dias_habiles
 
@@ -141,6 +142,16 @@ class Inspeccion(models.Model):
     observaciones = models.TextField(blank=True)
     formato = models.FileField(upload_to='inspecciones/%Y/', blank=True)  # FO-PB-509-A o minuta de la visita (PDF)
     registrada_el = models.DateField(default=timezone.localdate)
+    # Solo la evaluación final de Plantaciones Sustentables (verificación en campo, RO PS 7.2 criterios generales
+    # 7, 9 y 10): con estos dos datos el sistema decide si cumple y cuánto se paga en la segunda ministración.
+    porcentaje_ejecutado = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True,
+        help_text='Porcentaje de la superficie asignada en que se realizaron las actividades (0 a 100).',
+    )
+    planta_distribuida = models.BooleanField(
+        null=True, blank=True,
+        help_text='¿La planta se distribuyó en el total de la superficie asignada (no concentrada en una fracción)?',
+    )
 
     class Meta:
         ordering = ['-fecha', '-id']
@@ -177,8 +188,47 @@ class Inspeccion(models.Model):
                 errores['obligacion'] = 'La persona beneficiaria todavía no envía su informe final de actividades.'
             elif not self.formato:
                 errores['formato'] = 'Adjunta el FO-PB-509-A (Informe final de actividades) firmado.'
+        if self.es_verificacion_ps:
+            errores.update(self.revisar_verificacion_ps())
+        else:
+            self.porcentaje_ejecutado = self.planta_distribuida = None  # no aplican: no se guardan
         if errores:
             raise ValidationError(errores)
+
+    @property
+    def es_verificacion_ps(self):
+        """La evaluación final de Plantaciones es la verificación en campo que manda la Delegación (RO PS 10.1 m)."""
+        return (self.obligacion == self.Obligacion.FINAL
+                and self.solicitud.convocatoria.programa.clave == PROGRAMA_PS)
+
+    def revisar_verificacion_ps(self):
+        """Plantaciones: la verificación final mide cuánto se ejecutó y cómo quedó repartida la planta.
+          RO 7.2 criterio general 9: la planta va en el 100% de la superficie; concentrada en una fracción no cumple.
+          RO 7.2 criterio general 10 y 8.1.9 c) inciso c): con menos del 70% no hay ajuste, procede el reintegro.
+        Regresa {campo: error} o {}."""
+        errores = {}
+        if self.modalidad != self.Modalidad.CAMPO:
+            errores['modalidad'] = 'La verificación final de Plantaciones se hace en campo, con la persona beneficiaria (RO 7.2 y 8.1.10).'
+        if self.porcentaje_ejecutado is None:
+            errores['porcentaje_ejecutado'] = 'Captura el porcentaje de la superficie en que se realizaron las actividades.'
+        elif not 0 <= self.porcentaje_ejecutado <= 100:
+            errores['porcentaje_ejecutado'] = 'El porcentaje ejecutado va de 0 a 100.'
+        if self.planta_distribuida is None:
+            errores['planta_distribuida'] = 'Indica si la planta se distribuyó en el total de la superficie asignada.'
+        if errores or self.resultado != self.Resultado.CUMPLE:
+            return errores
+        if self.porcentaje_ejecutado < MINIMO_EJECUCION_PS:
+            errores['resultado'] = (
+                f'Se ejecutó el {float(self.porcentaje_ejecutado):g}% de la superficie: con menos del '
+                f'{float(MINIMO_EJECUCION_PS):g}% el resultado es "no cumple" y procede el reintegro (RO 8.1.9 c).'
+            )
+        elif not self.planta_distribuida:
+            errores['resultado'] = (
+                'La planta se concentró en una fracción de la superficie: no se considera cumplimiento '
+                '(RO 7.2, criterio general 9). El resultado es "no cumple".'
+            )
+        return errores
+
 
 
 # ---------- HU-3.3-01 · Vale y entrega de planta ----------
@@ -244,6 +294,8 @@ class ValePlanta(models.Model):
             errores['cantidad'] = 'Escribe cuántas plantas ampara el vale.'
         elif solicitud.convocatoria.programa.clave == 'restauracion':
             errores.update(self.revisar_planta_rhf())
+        elif solicitud.convocatoria.programa.clave == PROGRAMA_PS:
+            errores.update(self.revisar_planta_ps())
         if self.carta_compromiso and not es_pdf(self.carta_compromiso):
             errores['carta_compromiso'] = 'La carta compromiso debe ser un PDF.'
         if self.entregado_el:
@@ -280,6 +332,22 @@ class ValePlanta(models.Model):
                 f'Con {float(plantas["hectareas"]):g} ha y la cobertura medida en campo el máximo es de {plantas["maximo"]:,} '
                 f'plantas ({plantas["por_ha"][1]} por ha, RO 10.1 s). Ya se entregaron {otras:,}: '
                 f'este vale puede amparar hasta {disponibles:,}.'
+            )}
+        return {}
+
+    def revisar_planta_ps(self):
+        """Plantaciones: los vales no pueden amparar más planta que la de la tabla "Apoyos por hectárea"
+        (RO PS 7.2): 1,100 piezas por ha en maderables, hasta 2,500 en navideños y no maderables, y hasta
+        1,250 de reposición en los conceptos de mantenimiento. Regresa {campo: error} o {}."""
+        planta = self.solicitud.planta
+        if planta is None:
+            return {}  # solicitud anterior a la regla del concepto: no se puede saber, no se bloquea
+        otras = sum(v.cantidad for v in self.solicitud.vales_planta.exclude(pk=self.pk) if v.estado != 'VENCIDO')
+        if otras + self.cantidad > planta['maximo']:
+            disponibles = max(0, planta['maximo'] - otras)
+            return {'cantidad': (
+                f'A esta solicitud le corresponden como máximo {planta["maximo"]:,} plantas (RO 7.2, apoyos por hectárea). '
+                f'Otros vales ya amparan {otras:,}: este puede amparar hasta {disponibles:,}.'
             )}
         return {}
 

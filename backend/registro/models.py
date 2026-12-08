@@ -13,8 +13,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from .apoyos import (
-    PROGRAMA_MFS, PROGRAMA_RHF, calcular_apoyo_mfs, calcular_apoyo_rhf, hectareas_rhf_del_formulario,
-    validar_formulario_rhf,
+    PROGRAMA_MFS, PROGRAMA_PS, PROGRAMA_RHF, calcular_apoyo_mfs, calcular_apoyo_ps, calcular_apoyo_rhf,
+    hectareas_rhf_del_formulario, plantas_ps, validar_formulario_ps, validar_formulario_rhf,
 )
 from .geo import leer_poligono, leer_poligono_subido
 from .plazos import sumar_dias_habiles
@@ -202,6 +202,13 @@ class Solicitud(models.Model):
                 validar_formulario_rhf(self.datos_programa or {})
             except ValueError as error:
                 raise ValidationError({'datos_programa': str(error)})
+        # RO PS 7.2: concepto de apoyo y superficie mínima y máxima de cada concepto.
+        # Solo al registrar: las solicitudes anteriores a esta regla no se bloquean.
+        if self._state.adding and self.convocatoria_id and self.convocatoria.programa.clave == PROGRAMA_PS:
+            try:
+                validar_formulario_ps(self.datos_programa or {})
+            except ValueError as error:
+                raise ValidationError({'datos_programa': str(error)})
 
     def save(self, *args, **kwargs):
         if self._state.adding and not self.historial:
@@ -222,16 +229,29 @@ class Solicitud(models.Model):
     @property
     def apoyo(self):
         """Monto calculado con las RO: {'conceptos', 'total', 'primera', 'segunda'}.
-        None si el programa aún no tiene cálculo en el backend (por ahora MFS y RHF)."""
+        None si el programa aún no tiene cálculo en el backend (por ahora MFS, RHF y Plantaciones)."""
         clave = self.convocatoria.programa.clave
         try:
             if clave == PROGRAMA_MFS:
                 return calcular_apoyo_mfs(self.datos_programa or {})
             if clave == PROGRAMA_RHF:
                 return calcular_apoyo_rhf(self.hectareas_rhf())
+            if clave == PROGRAMA_PS:
+                return calcular_apoyo_ps(self.datos_programa or {})
         except ValueError:
             return None  # solicitudes registradas antes de esta regla
         return None
+
+    @property
+    def planta(self):
+        """Plantaciones: piezas de planta que corresponden según la tabla del 7.2 de sus RO
+        ({'minimo', 'maximo', 'detalle'}). None en los demás programas o si la solicitud es anterior a la regla."""
+        if self.convocatoria.programa.clave != PROGRAMA_PS:
+            return None
+        try:
+            return plantas_ps(self.datos_programa or {})
+        except ValueError:
+            return None
 
     def hectareas_rhf(self):
         """RHF: hectáreas por concepto. Si la Delegación ya hizo la visita de campo (HU-2.2-01), cuentan las
@@ -280,7 +300,7 @@ class Solicitud(models.Model):
         """El Comité la aprueba en el listado definitivo: pasa a BENEFICIARIO con su folio de proyecto y monto."""
         if monto is None or monto < 0:
             raise ValidationError(f'{self.folio}: el monto aprobado no puede ser negativo.')
-        # En MFS el monto lo fija la tabla de las RO (num. 7.2): el Comité no puede aprobar otro
+        # En MFS, RHF y Plantaciones el monto lo fijan las RO (num. 7.2): el Comité no puede aprobar otro
         calculado = self.apoyo
         if calculado is not None and Decimal(str(calculado['total'])) != Decimal(monto):
             raise ValidationError(

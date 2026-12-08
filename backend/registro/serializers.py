@@ -78,6 +78,8 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
     fecha_limite_dictamen = serializers.DateField(read_only=True)
     # Monto del apoyo calculado con las RO (por ahora solo Manejo Forestal Sustentable). No se captura.
     apoyo = serializers.JSONField(read_only=True)
+    # Plantaciones: piezas de planta que corresponden según la tabla del 7.2 de sus RO (tope de los vales)
+    planta = serializers.JSONField(read_only=True)
     # Dictámenes ya emitidos (técnico y jurídico), para saber cuál falta y mostrar el puntaje técnico
     dictamenes = serializers.SerializerMethodField()
     # Hectáreas que mide el polígono que subió el solicitante. Sirve para compararlas con las declaradas
@@ -93,6 +95,7 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
             'datos_programa', 'origen', 'estado', 'fecha_registro', 'limite_subsanacion',
             'recibida_en', 'limite_aviso_faltantes', 'fecha_limite_dictamen', 'historial', 'documentos', 'apoyo',
             'folio_proyecto', 'monto_aprobado', 'fecha_aprobacion_comite', 'dictamenes', 'superficie_poligono',
+            'planta',
         ]
         # El estado solo cambia con las acciones (aceptar, rechazar, dictaminar...), nunca editándolo directo.
         # El polígono se llena al subir el archivo SIG.
