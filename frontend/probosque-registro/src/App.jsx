@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ESTADOS, ESTADO_CORTO, ETIQUETA_ESTADO, TONO_ESTADO, nombrePrograma, normalizarProgramaId } from "./datos/catalogos";
+import { CONCEPTOS, ESTADOS, ESTADO_CORTO, ETIQUETA_ESTADO, TONO_ESTADO, nombrePrograma, normalizarProgramaId } from "./datos/catalogos";
 import { camposDeConvocatoria, etiquetaCompleta, formatearRespuesta, formularioDePrograma } from "./datos/camposFormulario";
 import { ROLES, descripcionDeUsuario, seccionesDe } from "./datos/usuarios";
 import { ProveedorAlmacen, useAlmacen } from "./estado/Almacen";
@@ -313,9 +313,12 @@ function RutaRecepcion() {
 
 // Dictamen de un tipo ya emitido ("TECNICO" o "JURIDICO"), o undefined
 const dictamenDe = (s, tipo) => s.dictamenes?.find((d) => d.tipo === tipo);
-// HU-2.3-01: Manejo Forestal Sustentable (RO MFS 8.1.1.3) y Restauración Hidrológico-Forestal (RO RHF 8.1.1.1)
-// llevan dictamen técnico además del jurídico
-const PROGRAMAS_CON_DICTAMEN_TECNICO = ["manejo-forestal", "restauracion"];
+// HU-2.3-01: Manejo Forestal Sustentable (RO MFS 8.1.1.3), Restauración Hidrológico-Forestal (RO RHF 8.1.1.1)
+// y Plantaciones Sustentables (RO PS 10.1 f) llevan dictamen técnico además del jurídico
+const PROGRAMAS_CON_DICTAMEN_TECNICO = ["manejo-forestal", "restauracion", "plantaciones"];
+// HU-2.2-02: programas cuyo dictamen técnico parte de la visita de campo de la Delegación (Diagnóstico Técnico)
+const PROGRAMAS_CON_VISITA = ["restauracion", "plantaciones"];
+const conVisita = (s) => PROGRAMAS_CON_VISITA.includes(s?.programa);
 const llevaTecnico = (s) => PROGRAMAS_CON_DICTAMEN_TECNICO.includes(s.programa);
 // En dictamen y sin el dictamen de ese tipo: está en la bandeja de esa área
 const pendienteDe = (s, tipo) => s.estado === ESTADOS.EN_DICTAMEN && !dictamenDe(s, tipo);
@@ -331,6 +334,19 @@ function RutaDictamenTecnico() {
   // Lo que pidió cada programa, en palabras del formulario
   const pidioDe = (s) => {
     const r = s.respuestas;
+    if (s.programa === "plantaciones") {
+      // "plantacionMaderable" → "maderable 2 ha"
+      const tipos = Object.entries(r)
+        .filter(([campo, valor]) => /^(plantacion[A-Z]|sistemasAgroforestales)/.test(campo) && Number(valor) > 0)
+        .map(([campo, valor]) => `${campo.replace(/^plantacion/, "").replace(/([A-Z])/g, " $1").trim().toLowerCase()} ${valor} ha`);
+      return [
+        ["Concepto de apoyo", CONCEPTOS.find((c) => c.id === r.concepto)?.nombre ?? "—"],
+        ["Superficie que solicitó", Number(r.superficie) > 0 ? `${r.superficie} ha` : "—"],
+        ["Tipos de plantación", tipos.join(", ") || "—"],
+        ["Grupos prioritarios", lista(r.gruposPrioritarios) || "—"],
+        ["Otro apoyo con el mismo propósito", r.beneficiadoOtroPrograma === "Sí" ? `Sí: ${r.otroProgramaMismoProposito ?? ""}` : r.beneficiadoOtroPrograma ?? "—"],
+      ];
+    }
     if (s.programa === "restauracion") {
       const ha = (v) => (Number(v) > 0 ? `${v} ha` : null);
       return [
@@ -353,7 +369,7 @@ function RutaDictamenTecnico() {
 
   const preparar = (s) => {
     const tecnico = dictamenDe(s, "TECNICO");
-    const esRhf = s.programa === "restauracion";
+    const esRhf = conVisita(s); // mismas pantallas y PDF para Restauración y Plantaciones
     return {
       id: s.id,
       folio: s.folio,
@@ -387,7 +403,7 @@ function RutaDictamenTecnico() {
         onEmitir={async (id, datos) => {
           const dictamen = await dictaminarTecnico(id, datos); // si falla, la vista muestra el error
           const folio = solicitudes.find((s) => s.id === id)?.folio;
-          const rhf = solicitudes.find((s) => s.id === id)?.programa === "restauracion";
+          const rhf = conVisita(solicitudes.find((s) => s.id === id));
           const siguiente = !datos.favorable
             ? "Pasó al listado de no factibles."
             : dictamen.puntaje !== null ? `${rhf ? "Priorización" : "Puntaje"}: ${dictamen.puntaje}${rhf ? "%" : " de 100"}.` : "";
@@ -474,9 +490,9 @@ function Navegacion() {
     "/dictamen-tecnico": solicitudes.filter((s) => llevaTecnico(s) && pendienteDe(s, "TECNICO")).length,
     "/dictamenes": solicitudes.filter((s) => pendienteDe(s, "JURIDICO")).length,
     "/listados": solicitudes.filter((s) => s.estado === ESTADOS.JURIDICO_FAVORABLE).length,
-    // Restauración de la delegación del técnico de campo que esperan la visita (sin evento de diagnóstico)
+    // Restauración y Plantaciones de la delegación del técnico de campo que esperan la visita (sin diagnóstico)
     "/diagnostico": solicitudes.filter(
-      (s) => s.programa === "restauracion" && s.delegacion === usuario?.delegacion && s.estado === ESTADOS.EN_DICTAMEN &&
+      (s) => conVisita(s) && s.delegacion === usuario?.delegacion && s.estado === ESTADOS.EN_DICTAMEN &&
         !(s.historial ?? []).some((h) => h.evento === "DIAGNOSTICO_REGISTRADO")
     ).length,
     // Contrato enviado que todavía no se formaliza (HU-2.8-01)

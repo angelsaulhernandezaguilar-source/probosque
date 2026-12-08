@@ -192,9 +192,9 @@ export function contratoDe({ solicitud, convocatoria, resultado, contrato, conVa
         ]
       : [];
   const segunda = segundaPersonaDe(r);
-  // Restauración: cláusulas con los numerales de sus RO (datos/clausulasContrato.js). Los demás programas
-  // conservan las cláusulas generales de abajo.
-  const reglasRhf = claveProg === "restauracion" ? clausulasDePrograma(claveProg) : null;
+  // Restauración y Plantaciones: cláusulas con los numerales de sus RO (datos/clausulasContrato.js). Los demás
+  // programas conservan las cláusulas generales de abajo.
+  const reglasRhf = ["restauracion", "plantaciones"].includes(claveProg) ? clausulasDePrograma(claveProg) : null;
   const clausulasRhf = reglasRhf && clausulasDe(claveProg, {
     beneficiario,
     predio: r.Nombre_predio ? `"${r.Nombre_predio}"` : "registrado en el expediente",
@@ -459,7 +459,7 @@ export function diagnosticoTecnicoDe({ solicitud, convocatoria, diagnostico, gui
       },
     ],
     firmas: ["Personal técnico de la Delegación Regional Forestal", "Persona solicitante o representante"],
-    pie: "Diagnóstico elaborado conforme a las Reglas de Operación vigentes de Restauración Hidrológico-Forestal.",
+    pie: `Diagnóstico elaborado conforme a las Reglas de Operación vigentes de ${nombrePrograma(convocatoria?.programa ?? solicitud.programa)}.`,
   };
 }
 
@@ -469,7 +469,7 @@ export function dictamenTecnicoRhfDe({ solicitud, convocatoria, dictamen, tablas
   return {
     archivo: `Dictamen_tecnico_${solicitud.folio}.pdf`,
     titulo: "Dictamen técnico",
-    subtitulo: "Área Técnica del Programa · Restauración Hidrológico-Forestal",
+    subtitulo: `Área responsable del Programa · ${nombrePrograma(convocatoria?.programa ?? solicitud.programa)}`,
     folio: solicitud.folio,
     fecha: fechaLarga(dictamen.fecha),
     secciones: [
@@ -504,7 +504,7 @@ export function dictamenTecnicoRhfDe({ solicitud, convocatoria, dictamen, tablas
       },
     ],
     firmas: ["Área Técnica del Programa"],
-    pie: "Dictamen emitido conforme a las Reglas de Operación vigentes de Restauración Hidrológico-Forestal.",
+    pie: `Dictamen emitido conforme a las Reglas de Operación vigentes de ${nombrePrograma(convocatoria?.programa ?? solicitud.programa)}.`,
   };
 }
 

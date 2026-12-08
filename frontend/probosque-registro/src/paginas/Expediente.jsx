@@ -119,7 +119,7 @@ export default function Expediente() {
                   </tbody>
                 </table>
               )}
-              {(d.tipo === "JURIDICO" || solicitud.programa === "restauracion") && (
+              {(d.tipo === "JURIDICO" || ["restauracion", "plantaciones"].includes(solicitud.programa)) && (
                 <p>
                   <Link to={d.tipo === "TECNICO" ? `/documento/dictamen-tecnico/${solicitud.folio}` : `/dictamen/${solicitud.folio}`}>
                     Ver el dictamen en PDF

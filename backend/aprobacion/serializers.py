@@ -8,7 +8,7 @@ from registro.serializers import ReglasDelModeloMixin
 
 from .models import (
     Concepto, Contrato, CuentaBancaria, DiagnosticoTecnico, Dictamen, EvidenciaDiagnostico, FirmaContrato, Formalizacion, Listado,
-    SuperficieConcepto, ZonaClimatica,
+    SuperficieConcepto, ZonaClimatica, nombre_concepto,
 )
 
 
@@ -177,11 +177,14 @@ class DictamenSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
 # ---------- HU-2.2-01 · Diagnóstico Técnico (Restauración) ----------
 
 class SuperficieConceptoSerializer(serializers.ModelSerializer):
-    nombre = serializers.CharField(source='get_concepto_display', read_only=True)
+    nombre = serializers.SerializerMethodField()
 
     class Meta:
         model = SuperficieConcepto
         fields = ['concepto', 'nombre', 'hectareas']
+
+    def get_nombre(self, superficie):
+        return nombre_concepto(superficie.concepto)  # conceptos de Restauración o de Plantaciones
 
 
 class EvidenciaDiagnosticoSerializer(serializers.ModelSerializer):

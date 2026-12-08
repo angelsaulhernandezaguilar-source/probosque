@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ESTADOS, ETIQUETA_ESTADO, TONO_ESTADO } from "../datos/catalogos";
+import { ESTADOS, ETIQUETA_ESTADO, TONO_ESTADO, nombrePrograma } from "../datos/catalogos";
 import MapaPredio from "../componentes/MapaPredio";
 import ZonaArchivo from "../componentes/ZonaArchivo";
 import EditorPoligono from "../componentes/EditorPoligono";
@@ -48,9 +48,9 @@ export default function DiagnosticoCampo() {
     return <p className="app-aviso app-aviso--suelto" role="status">Cargando visitas de campo...</p>;
   }
 
-  // Restauración de la delegación: las que esperan visita (en dictamen) y las que ya tienen diagnóstico
+  // Restauración y Plantaciones de la delegación: las que esperan visita (en dictamen) y las que ya tienen diagnóstico
   const filas = solicitudes
-    .filter((s) => s.programa === "restauracion" && s.delegacion === usuario.delegacion)
+    .filter((s) => PROGRAMAS_CON_VISITA.includes(s.programa) && s.delegacion === usuario.delegacion)
     .map((s) => ({ s, diagnostico: diagnosticos.find((d) => d.solicitud === s.id) }))
     .filter(({ s, diagnostico }) => s.estado === ESTADOS.EN_DICTAMEN || diagnostico);
   const abierta = filas.find((f) => f.s.id === abiertaId);
@@ -68,8 +68,8 @@ export default function DiagnosticoCampo() {
     <div className="app-pagina">
       <h1 className="app-titulo">Visitas de campo</h1>
       <p className="app-entrada">
-        Registra el Diagnóstico Técnico de cada predio de Restauración Hidrológico-Forestal de la Delegación
-        Regional {usuario.delegacion}: la poligonal medida en campo, las condiciones del predio, las hectáreas aptas
+        Registra el Diagnóstico Técnico de cada predio de Restauración Hidrológico-Forestal y de Plantaciones
+        Sustentables de la Delegación Regional {usuario.delegacion}: la poligonal medida en campo, las condiciones del predio, las hectáreas aptas
         por concepto, la lista de criterios y las fotografías. Sin este diagnóstico el Área Técnica no puede emitir el
         dictamen técnico.
       </p>
@@ -88,7 +88,7 @@ export default function DiagnosticoCampo() {
 
       {filas.length === 0 ? (
         <p className="app-vacio">
-          No hay predios de Restauración por visitar en tu delegación. Aparecen aquí cuando la ventanilla acepta el
+          No hay predios de Restauración ni de Plantaciones por visitar en tu delegación. Aparecen aquí cuando la ventanilla acepta el
           expediente completo y pasa a dictaminación.
         </p>
       ) : (
@@ -112,7 +112,7 @@ export default function DiagnosticoCampo() {
               <tbody>
                 {filas.map(({ s, diagnostico }) => (
                   <tr key={s.id} className={s.id === abiertaId ? "fo-fila--abierta" : undefined}>
-                    <td className="li-folio">{s.folio}<small>Dictaminar a más tardar el {fechaLarga(s.fechaLimiteDictamen)}</small></td>
+                    <td className="li-folio">{s.folio}<small>{nombrePrograma(s.programa)}</small><small>Dictaminar a más tardar el {fechaLarga(s.fechaLimiteDictamen)}</small></td>
                     <td>{nombreSolicitante(s)}<small>{s.respuestas.Nombre_predio} · {s.respuestas.Municipio_predio}</small></td>
                     <td><span className={`app-etiqueta ${TONO_ESTADO[s.estado] ?? ""}`}>{ETIQUETA_ESTADO[s.estado]}</span></td>
                     <td>
@@ -153,6 +153,9 @@ export default function DiagnosticoCampo() {
     </div>
   );
 }
+
+// HU-2.2-02: programas con visita de campo (los mismos de criterios_de() en Django)
+const PROGRAMAS_CON_VISITA = ["restauracion", "plantaciones"];
 
 const VACIO = {
   fechaVisita: "",
@@ -223,6 +226,7 @@ function FormularioDiagnostico({ solicitud, onCerrar, onGuardado }) {
   }
 
   const conPreservacion = guia.conceptos.some((c) => c.concepto === "PRESERVACION");
+  const esPlantaciones = guia.programa === "plantaciones";
   const bloqueado = Boolean(guia.bloqueo);
   const estimado = planta(guia, datos, superficies);
 
@@ -357,14 +361,14 @@ function FormularioDiagnostico({ solicitud, onCerrar, onGuardado }) {
               <Error de="zonaClimatica" />
             </div>
             <div className="app-campo">
-              <label htmlFor="dc-tipoVegetacion">Tipo de vegetación</label>
-              <input placeholder="Ej. bosque de pino-encino" {...campo("tipoVegetacion")} />
+              <label htmlFor="dc-tipoVegetacion">{esPlantaciones ? "Uso actual del terreno y vegetación" : "Tipo de vegetación"}</label>
+              <input placeholder={esPlantaciones ? "Ej. terreno agrícola en descanso" : "Ej. bosque de pino-encino"} {...campo("tipoVegetacion")} />
               <Error de="tipoVegetacion" />
             </div>
             <div className="app-campo">
               <label htmlFor="dc-coberturaArborea">Cobertura arbórea (%)</label>
               <input type="number" min="0" max="100" step="0.01" {...campo("coberturaArborea")} />
-              <small className="dt-ayuda">Más de 49% no es elegible (RO 8.1.1.1 a).</small>
+              {!esPlantaciones && <small className="dt-ayuda">Más de 49% no es elegible (RO 8.1.1.1 a).</small>}
               <Error de="coberturaArborea" />
             </div>
             {conPreservacion && (
@@ -384,7 +388,14 @@ function FormularioDiagnostico({ solicitud, onCerrar, onGuardado }) {
           <p className="fo-nota">
             Escribe lo que sí es apto en campo. No puede pasar de lo que pidió; si queda en 0 ese concepto no se apoya.
             La suma tampoco puede pasar de la poligonal levantada.
+            {esPlantaciones && " En Plantaciones el monto y la planta se calculan con esta superficie (RO 7.2)."}
           </p>
+          {esPlantaciones && guia.maximo_poligonos && (
+            <p className="fo-nota">
+              La poligonal puede tener como máximo {guia.maximo_poligonos} polígonos (RO 7.2, criterio general 2: dos hasta
+              1 ha y cinco en superficies mayores).
+            </p>
+          )}
           <div className="fo-campos">
             {guia.conceptos.map((c) => (
               <div key={c.concepto} className="app-campo">
