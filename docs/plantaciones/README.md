@@ -99,10 +99,14 @@ Son lecturas de las RO que el equipo tomó para poder programar; si PROBOSQUE di
 
 ## 4. Lo que falta de Plantaciones
 
+> **Orden de fusión:** esta rama está montada sobre `restauracion-hidrologico` (PR de Restauración) para no chocar
+> con ella. Ese PR entra primero a `main`; después entra este, ya sin conflictos entre los dos. Las cláusulas del
+> contrato y la visita de campo de esa rama ya están disponibles aquí.
+
 | Pendiente | Por qué no entró | Depende de |
 |---|---|---|
 | Dictamen técnico de Plantaciones y diagnóstico de campo (RO 10.1 c y f; causales VII y X de 8.1.2) | Hoy el dictamen técnico solo existe para Manejo Forestal. La rama de Restauración trae la visita de campo y el cruce con capas; conviene reutilizarla en vez de hacer otra | PR de Restauración |
-| Cláusulas del contrato según las RO de Plantaciones | Ya están escritas en `clausulasContrato.js` de la rama de Restauración | PR de Restauración |
+| Cláusulas del contrato según las RO de Plantaciones | Ya están en `clausulasContrato.js` (vienen de la rama de Restauración); no hubo que escribirlas | Listo al fusionar el PR de Restauración |
 | Puntaje de priorización (RO 8.1.2) | Los criterios de Plantaciones ya vienen en la rama del cierre | PR del módulo 5 |
 | Firma y sello de la verificación final, cierre y padrón | Es el módulo 5. La verificación final de ese módulo deberá leer el porcentaje que aquí se captura | PR del módulo 5 |
 | Plazo de 10 días hábiles para firmar el contrato (RO 8.1.9 b, inciso d) | Bloquear la firma tardía deja el expediente sin salida mientras no exista la baja de la persona | Definir la baja |
