@@ -1,0 +1,131 @@
+# Flujo del sistema, reglas de operación y concordancia con las historias de usuario
+
+Este documento sirve para revisar el sistema contra `docs/analisis/Historias_de_usuario.pdf`.
+Dice **qué hace cada rol**, **qué regla de las RO se convirtió en validación** y, para cada historia,
+**si está completa, a medias o pendiente**, con la pantalla y la ruta de la API donde se ve.
+
+---
+
+## 1. Flujo de principio a fin
+
+| # | Paso | Quién | Pantalla (React) | API | HU |
+|---|---|---|---|---|---|
+| 1 | Publica la convocatoria con sus RO | Dirección General | Publicar | `/api/convocatorias/` | 1.1-01 |
+| 2 | Consulta convocatorias y requisitos | Público | Convocatorias | `/api/convocatorias/` | 1.1-02 |
+| 3 | Registra la solicitud, documentos y polígono | Solicitante | Registro | `/api/solicitudes/`, `/api/documentos/` | 1.2-01, 1.3-01 |
+| 4 | Coteja y acepta o pide subsanar | Ventanilla (Delegación) | Recepción | `/api/expedientes/<id>/aceptar/`, `/rechazar/` | 2.1-01 |
+| 5 | Visita de campo: mapa con dos capas (declarado y campo), lista Sí/No, desviaciones | Técnico de campo (RHF) | Visitas de campo | `/api/diagnosticos/registrar/` | 2.2-01 |
+| 6 | Dictamen técnico con puntaje por criterio | Área Técnica (MFS y RHF) | Dictamen técnico | `/api/dictamenes/` | 2.3-01 |
+| 7 | Dictamen jurídico | Unidad Jurídica | Dictámenes | `/api/dictamenes/` | 2.4-01 |
+| 8 | Cola de atención: a cada integrante del Comité le toca un número parejo de expedientes y vota | Secretaría Técnica y Vocales | Mi cola | `/api/comite/cola/`, `/cola/<id>/revisar/` | 2.5-01 |
+| 9 | Listado con puntaje, desempate por fecha y hora, techo presupuestal y monto de las RO | Comité | Listados | `/api/listados/aprobar/` | 2.5-01 |
+| 10 | Lista oficial pública (sin datos personales) y resultado en el portal de cada quien | Público / solicitante | Lista oficial, Mis solicitudes | `/api/publico/resultados/` | 2.6-01 |
+| 11 | Genera y valida el contrato | Unidad Jurídica | Contratos | `/api/contratos/generar/`, `/validar/` | 2.7-01 |
+| 12 | Envía el contrato al beneficiario | Comité | Contratos de adhesión | `/api/expedientes/<id>/enviar-contrato/` | 2.7-01 |
+| 13 | Firma con un botón ("He leído y acepto") → fecha, hora y huella SHA-256; se guarda el PDF | Beneficiario | Mis solicitudes | `/api/firmas-contrato/mia/` | 2.8-01 |
+| 14 | Captura su CLABE | Beneficiario | Mis solicitudes | `/api/cuentas-bancarias/mia/` | 2.9-01 |
+| 15 | Formaliza (toma la fecha de la firma) y fija la fecha límite de obligaciones | Comité | Formalización | `/api/formalizaciones/registrar/` | 2.8-01 |
+| 16 | Reporte mensual con formato simple: llena campos y el sistema genera el PDF | Beneficiario | Mis solicitudes | `/api/reportes/mios/` | 3.1-01 |
+| 17 | Inspecciones (campo o gabinete) | Área Técnica | Seguimiento | `/api/inspecciones/` | 3.2-01 |
+| 18 | Vale y entrega de planta | Viveros | Entrega de planta | `/api/vales-planta/` | 3.3-01 |
+| 19 | Esquema de ministraciones según las RO | Comité | Ministraciones | `/api/ministraciones/asignar/` | 4.1-01 |
+| 20 | Soportes y turno (solicitud de cheque y recibo se generan en PDF) | Servicios Ambientales | Solicitudes de cheque | `/api/ministraciones/<id>/soportes/`, `/turnar/` | 4.1-02 |
+| 21 | Pago con comprobante | Finanzas | Pagos, **Nómina** | `/api/ministraciones/<id>/pagar/` | 4.1-03 |
+| 22 | Aviso de pago disponible (uno o "Avisar a todos") con el comprobante a la vista | Ventanilla | Pagos disponibles | `/api/ministraciones/<id>/notificar/` | 4.1-04 |
+| 23 | Reintegros y bloqueo | Unidad Jurídica / beneficiario | Reintegros, Mis solicitudes | `/api/reintegros/` | 4.2-01, 4.2-02 |
+| 24 | Verificación técnica final | Técnico de campo (RHF) | Verificación final | `/api/verificaciones-finales/registrar/` | 5.2-01 |
+| 25 | Cierre del expediente, informe final e informe estadístico | Presidencia del Comité | Cierre | `/api/cierres/cerrar/`, `/estadisticas/` | 5.1-01 |
+| 26 | Exportar el padrón de quienes concluyeron | Presidencia del Comité | Cierre → Cerrados | `/api/cierres/padron/` (CSV) | 5.3-01 |
+| 27 | Certificado de graduación en PDF | Presidencia del Comité | Cierre → Cerrados | (se genera en el navegador) | 5.4-01 |
+
+**Todo lo generado se revisa en un solo lugar:** `/#/expediente/<folio>` es el expediente como una carpeta
+con pestañas (Solicitud, Dictámenes, Contrato, Pagos, Seguimiento, Historial y cierre). Cada documento,
+comprobante, foto, reporte y firma tiene su enlace ahí.
+
+---
+
+## 2. Reglas de operación convertidas en validaciones
+
+| Regla | Dónde se valida | Qué pasa si no se cumple |
+|---|---|---|
+| Solo se registra con la convocatoria abierta | `Solicitud.clean()` | 400 con las fechas del periodo |
+| CLABE de 18 dígitos con dígito de control (N22) | `clabe_valida()` | 400 |
+| Aviso de faltantes en 10 días naturales (RO PEG 10.1 VII) | `Solicitud.limite_aviso_faltantes` | Se muestra el plazo |
+| Dictaminación en 45 días hábiles (Convocatoria PEG, Base QUINTA) | `Solicitud.fecha_limite_dictamen` | Alerta de plazo |
+| Un dictamen desfavorable → no factible; todos favorables → factible | `aprobacion.models` | Cambio de estado automático |
+| Polígonos que se enciman con otra solicitud vigente (RO RHF 8.1.9 b) | PostGIS `__intersects` | El dictamen técnico no puede ser favorable |
+| Monto del listado igual al de las RO (PEG $25,550; MFS y RHF con sus tablas) | `ListadoViewSet.aprobar` | 400 |
+| Empate de puntaje → primero quien llegó antes (fecha **y hora**) | `ordenCronologico()` y `Solicitud.recibida_en` | El listado muestra "Desempate" |
+| El listado no se aprueba con revisiones del Comité pendientes | `pendientes_de_revision()` | 400 "Faltan revisiones del Comité" |
+| La firma exige contrato enviado; no se firma dos veces | `firmar_contrato()` | 400 |
+| Ministraciones en orden; la anterior pagada; soportes completos; PEG con reporte mensual (RO PEG 7.2.1) | `Ministracion.revisar_turno()` | 400 con lo que falta |
+| Pago = importe de la ministración, con comprobante | `Ministracion.clean()` | 400 |
+| Cierre solo con todo pagado y la evaluación/verificación final que cumple (RO 8.2) | `motivo_sin_cierre()` | La pantalla dice qué falta |
+| La lista pública no lleva nombres, correos, CURP ni CLABE | `PublicoViewSet.resultados` | (prueba automática) |
+
+---
+
+## 3. Concordancia historia por historia
+
+✅ completa · 🟡 a medias (se dice qué falta) · ⬜ no aplica a Restauración ni Guardabosques
+
+| HU | Estado | Dónde se ve | Qué falta |
+|---|---|---|---|
+| 1.1-01 Emisión y publicación de convocatorias | ✅ | Publicar | Guardabosques y MFS sin formulario propio en React |
+| 1.1-02 Consulta de convocatorias y requisitos | ✅ | Convocatorias | |
+| 1.2-01 Integración de la solicitud y documentación | ✅ | Registro, Mi estatus | |
+| 1.2-02 Registro de solicitudes en ventanilla | 🟡 | Recepción (consulta) y admin | La ventanilla aún no captura una solicitud en React |
+| 1.3-01 Carga de información geográfica | ✅ | Registro (KML, KMZ, GeoJSON, Shapefile) | |
+| 2.1-01 Recepción y validación de expedientes | ✅ | Recepción | |
+| 2.2-01 Visita técnica y evaluación espacial | 🟡 | Visitas de campo (RHF): dos capas, coincidencia %, lista Sí/No, desviaciones | Cruce con capas oficiales de ANP y zonas críticas (no tenemos los shapefiles) |
+| 2.3-01 Dictamen técnico | ✅ | Dictamen técnico (MFS y RHF) | Los otros 4 programas no tienen tabla técnica en sus RO |
+| 2.4-01 Dictamen jurídico | ✅ | Dictámenes | |
+| 2.5-01 Consolidación y aprobación de listados | ✅ | Mi cola, Cola del Comité, Listados | |
+| 2.6-01 Publicación y notificación de resultados | ✅ | Lista oficial (pública) y Mis solicitudes | |
+| 2.7-01 Estructuración y validación de contratos | ✅ | Contratos, Contratos de adhesión | |
+| 2.8-01 Formalización de contratos y fechas | ✅ | Firma con botón (beneficiario) + Formalización | La firma es "electrónica simple" (botón + huella); no es e.firma del SAT |
+| 2.9-01 Recepción de datos bancarios | ✅ | Mis solicitudes | |
+| 3.1-01 Reportes de cumplimiento | ✅ | Mis solicitudes (formato simple que genera el PDF) | |
+| 3.2-01 Seguimiento e inspecciones | ✅ | Seguimiento | |
+| 3.3-01 Vale y entrega de planta | ✅ | Entrega de planta | |
+| 4.1-01 Gestión de ministraciones | ✅ | Ministraciones, Nómina | |
+| 4.1-02 Soportes de la solicitud de cheque | ✅ | Solicitudes de cheque | |
+| 4.1-03 Emisión de cheques o depósitos | ✅ | Pagos, Nómina | |
+| 4.1-04 Notificación de pago disponible | ✅ | Pagos disponibles | |
+| 4.2-01 Gestión y notificación de reintegros | ✅ | Reintegros | Registrar que ya se devolvió (hoy se quita el bloqueo en el admin) |
+| 4.2-02 Consulta del requerimiento de reintegro | ✅ | Mis solicitudes | |
+| 5.1-01 Cierre de expediente e informe final | ✅ | Cierre (Presidencia) + expediente con pestañas | |
+| 5.2-01 Verificación técnica final | ✅ | Verificación final (RHF) | |
+| 5.3-01 Envío de datos al Padrón Único | 🟡 | Cierre → Exportar padrón (CSV) | El "formato institucional" del Padrón Único no está en las RO: se exporta CSV |
+| 5.4-01 Certificado de graduación | ✅ | Cierre → Certificado (PDF) | |
+| 5.5-01 Formalización y distribución del certificado | 🟡 | | Falta registrar la firma y la entrega del certificado; el plazo no está en las RO |
+
+**Fuera de alcance (decisión del equipo):** N10, protección de datos personales. La API sigue abierta;
+el personal entra con cuentas de demostración.
+
+---
+
+## 4. Cómo comprobarlo
+
+```bash
+docker compose exec backend python manage.py escenario_completo
+```
+
+Recorre **los 6 programas** de principio a fin por la API (registro → cotejo → visita de campo →
+dictámenes → cola del Comité → listado → contrato → firma → CLABE → formalización → reportes →
+ministraciones → evaluación final → cierre) y al final imprime una tabla con lo aprobado y lo pagado.
+Si una regla detiene un paso, dice cuál y por qué. Con `--programa restauracion` corre solo uno.
+
+```bash
+docker compose exec backend python manage.py estadisticas
+```
+
+Muestra por programa las solicitudes, beneficiarias, monto aprobado, pagado y por pagar, y cuántos
+expedientes revisó cada integrante del Comité. Es el mismo cálculo de la pantalla Cierre → Informe estadístico.
+
+**Cuentas nuevas** (contraseña `probosque2026`): `presidente@probosque.test` (Cola del Comité, Cierre,
+Nómina), `vocal.conafor@`, `vocal.semarnat@` y `vocal.uach@probosque.test` (Mi cola). Las cuentas de
+beneficiario que crea el escenario son `escenario-<programa>-<n>@datos-prueba.mx`.
+
+**Por definir:** en Plantaciones, Capturando Carbono y PSAH el backend todavía no calcula el monto
+(lo captura el Comité en pantalla); el escenario usa $100,000 para esos tres.

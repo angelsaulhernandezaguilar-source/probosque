@@ -187,11 +187,22 @@ Primero aplica la migración nueva: `docker compose exec backend python manage.p
 
 **Deberías ver** cada paso anotado en el historial. La segunda ministración no se turna hasta que la primera está pagada.
 
+### Escenario completo y estadísticas (los 6 programas)
+
+```bash
+docker compose exec backend python manage.py escenario_completo
+docker compose exec backend python manage.py estadisticas
+```
+
+El primero lleva un expediente de cada programa de principio a fin por la API y lo cierra; el segundo
+muestra cómo se suman los montos y el avance del Comité. El detalle y la tabla de concordancia con las
+historias de usuario están en `docs/FLUJO_Y_HISTORIAS.md`.
+
 ### Entrar al portal con cada rol
 
 El portal pide iniciar sesión y muestra solo las pantallas del rol (el detalle está en `frontend/probosque-registro/README.md`):
 
-- **Personal de PROBOSQUE:** en **Ingresar** están las cuentas de demostración (Dirección General, una ventanilla por delegación, Área Técnica, Unidad Jurídica, Comité, Viveros, Servicios Ambientales y Finanzas). Todas usan la contraseña `probosque2026`. Cada ventanilla solo ve los expedientes de su delegación.
+- **Personal de PROBOSQUE:** en **Ingresar** están las cuentas de demostración (Dirección General, una ventanilla por delegación, Área Técnica, Unidad Jurídica, Comité, Presidencia del Comité, tres Vocales, Viveros, Servicios Ambientales y Finanzas). Todas usan la contraseña `probosque2026`. Cada ventanilla solo ve los expedientes de su delegación.
 - **Solicitante de prueba:** en **Ingresar → Crea tu cuenta** usa el correo de la solicitud que quieras ver, de `solicitante1@datos-prueba.mx` a `solicitante7@datos-prueba.mx` (en el orden de la tabla), y entra a **Mis solicitudes**. Ahí están el estatus, el polígono en el mapa y el acuse en PDF.
 
 ### Volver a empezar desde cero

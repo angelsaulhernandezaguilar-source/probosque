@@ -755,3 +755,28 @@ export function reporteCumplimientoDe({ solicitud, tipo, periodoTexto, actividad
     pie: "Reporte generado por el sistema con lo que capturó la persona beneficiaria. Las fotos van como soportes.",
   };
 }
+
+// HU-5.4-01 · Certificado de graduación: plantilla fija que se llena con el cierre del expediente
+// (persona beneficiaria, programa, folio y acuerdo). Solo existe para expedientes cerrados (RO 8.2).
+export function certificadoGraduacionDe(cierre) {
+  return {
+    archivo: `Certificado_graduacion_${cierre.folioProyecto}.pdf`,
+    titulo: "Certificado de graduación",
+    subtitulo: cierre.programa,
+    folio: cierre.folioProyecto,
+    fecha: fechaLarga(cierre.cerradoEl),
+    secciones: [
+      {
+        titulo: "Se otorga a",
+        parrafos: [
+          `${cierre.nombre}, persona beneficiaria del programa ${cierre.programa} con folio de proyecto ` +
+            `${cierre.folioProyecto}, por haber concluido satisfactoriamente las actividades comprometidas en su ` +
+            `contrato de adhesión, conforme al acuerdo ${cierre.acuerdo} del Comité de Admisión y Seguimiento ` +
+            `(RO 8.2, graduación de las personas beneficiarias).`,
+        ],
+      },
+    ],
+    firmas: ["Presidencia del Comité", "Instancia Ejecutora"],
+    pie: "Certificado generado por el sistema a partir del cierre del expediente.",
+  };
+}
