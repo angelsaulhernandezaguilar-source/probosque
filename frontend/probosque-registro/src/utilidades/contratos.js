@@ -124,13 +124,17 @@ export const documentoContrato = (fila, { convocatorias, contratos, hoy, firma =
 // Revisa lo que captura la Instancia Ejecutora; son las mismas reglas que Formalizacion.clean() en Django.
 //   envio: fecha (AAAA-MM-DD) en que se mandó el contrato · hoy: fecha de hoy · yaTieneArchivo: corrección
 // Devuelve { campo: mensaje }; vacío = todo bien. Las fechas ISO se comparan como texto sin problema.
-export function validarFormalizacion({ firmadoEl, fechaLimite, contratoFirmado }, { envio, hoy, yaTieneArchivo = false }) {
+// tope: último día permitido para la fecha límite (Plantaciones: último día hábil de septiembre, RO PS 7.2)
+export function validarFormalizacion({ firmadoEl, fechaLimite, contratoFirmado }, { envio, hoy, yaTieneArchivo = false, tope = "" }) {
   const errores = {};
   if (!firmadoEl) errores.firmadoEl = "Captura la fecha en que se firmó el contrato.";
   else if (firmadoEl > hoy) errores.firmadoEl = "La fecha de firma no puede ser posterior a hoy.";
   else if (envio && firmadoEl < envio) errores.firmadoEl = "La fecha de firma no puede ser anterior al envío del contrato.";
   if (!fechaLimite) errores.fechaLimite = "Asigna la fecha límite para cumplir las obligaciones.";
   else if (firmadoEl && fechaLimite <= firmadoEl) errores.fechaLimite = "Debe ser posterior a la fecha de firma.";
+  else if (tope && fechaLimite > tope) {
+    errores.fechaLimite = "En Plantaciones Sustentables las actividades concluyen a más tardar el último día hábil de septiembre.";
+  }
   if (!contratoFirmado && !yaTieneArchivo) errores.contratoFirmado = "Adjunta el contrato firmado en PDF.";
   return errores;
 }

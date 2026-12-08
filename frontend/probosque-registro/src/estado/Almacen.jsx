@@ -73,6 +73,8 @@ function solicitudDesdeApi(s) {
     recibidaEn: s.recibida_en ?? null, // fecha y hora exactas: desempatan el listado
     // Monto calculado por Django con las RO (por ahora MFS y Restauración): { conceptos, total, primera, segunda } o null
     apoyoCalculado: s.apoyo,
+    // Plantaciones: piezas de planta que corresponden según las RO (7.2): { minimo, maximo, detalle } o null
+    planta: s.planta ?? null,
     // HU-2.5-01: datos de la aprobación del Comité (estado BENEFICIARIO); null mientras no sea beneficiaria
     folioProyecto: s.folio_proyecto,
     montoAprobado: s.monto_aprobado === null || s.monto_aprobado === undefined ? null : Number(s.monto_aprobado),
@@ -149,6 +151,9 @@ const inspeccionDesdeApi = (i) => ({
   observaciones: i.observaciones,
   formatoUrl: i.formato,
   formatoNombre: nombreDeArchivo(i.formato),
+  // Solo la verificación final de Plantaciones (RO PS 7.2): null en las demás evaluaciones
+  porcentajeEjecutado: i.porcentaje_ejecutado === null || i.porcentaje_ejecutado === undefined ? null : Number(i.porcentaje_ejecutado),
+  plantaDistribuida: i.planta_distribuida ?? null,
 });
 
 // HU-3.3-01 · Vale de salida de planta
@@ -546,7 +551,8 @@ export function ProveedorAlmacen({ children }) {
       return resumen;
     },
     // { modalidad, obligacion, fecha, resultado, observaciones, formato: File | null }
-    async registrarInspeccion(solicitudId, { modalidad, obligacion, fecha, resultado, observaciones, formato }) {
+    // Plantaciones (verificación final): además porcentajeEjecutado y plantaDistribuida ("true" | "false")
+    async registrarInspeccion(solicitudId, { modalidad, obligacion, fecha, resultado, observaciones, formato, porcentajeEjecutado, plantaDistribuida }) {
       const datos = new FormData();
       datos.append("solicitud", solicitudId);
       datos.append("modalidad", modalidad);
@@ -555,6 +561,8 @@ export function ProveedorAlmacen({ children }) {
       datos.append("resultado", resultado);
       datos.append("observaciones", observaciones ?? "");
       if (formato) datos.append("formato", formato);
+      if (porcentajeEjecutado !== undefined && porcentajeEjecutado !== "") datos.append("porcentaje_ejecutado", porcentajeEjecutado);
+      if (plantaDistribuida) datos.append("planta_distribuida", plantaDistribuida);
       const inspeccion = inspeccionDesdeApi(await pedir("/inspecciones/", { metodo: "POST", datos }));
       actualizar(await pedir(`/solicitudes/${solicitudId}/`));
       return inspeccion;

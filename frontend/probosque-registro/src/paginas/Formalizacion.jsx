@@ -4,6 +4,7 @@ import ZonaArchivo from "../componentes/ZonaArchivo";
 import { useAlmacen } from "../estado/Almacen";
 import { beneficiariosDe, numeroContrato, validarFormalizacion } from "../utilidades/contratos";
 import { fechaHora } from "../utilidades/documentos";
+import { PROGRAMA_PS, ultimoDiaHabilDeSeptiembre } from "../utilidades/plantaciones";
 import { fechaLarga, hoyISO } from "../utilidades/reglas";
 import "../componentes/FirmaContrato.css"; // .fc-huella
 import "./Listados.css"; // misma tabla y resumen que los listados del Comité
@@ -190,6 +191,10 @@ function EditorFormalizacion({ fila, formalizacion, firma, onCancelar, onGuardad
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fila.id]);
 
+  // RO PS 7.2, criterio general 5: en Plantaciones las actividades concluyen el último día hábil de septiembre
+  const firmadoEl = firma?.firmadoEn.slice(0, 10) || datos.firmadoEl;
+  const tope = fila.programa === PROGRAMA_PS && firmadoEl ? ultimoDiaHabilDeSeptiembre(firmadoEl) : "";
+
   const guardar = async (e) => {
     e.preventDefault();
     // Con firma electrónica la fecha y el PDF salen de la firma: solo se revisa la fecha límite
@@ -197,7 +202,7 @@ function EditorFormalizacion({ fila, formalizacion, firma, onCancelar, onGuardad
       firma
         ? { ...datos, firmadoEl: firma.firmadoEn.slice(0, 10), contratoFirmado: true }
         : { ...datos, contratoFirmado: archivo[0] },
-      { envio: fila.envio.fecha, hoy, yaTieneArchivo: Boolean(formalizacion) }
+      { envio: fila.envio.fecha, hoy, yaTieneArchivo: Boolean(formalizacion), tope }
     );
     setErrores(nuevos);
     if (Object.keys(nuevos).length) return;
@@ -311,10 +316,12 @@ function EditorFormalizacion({ fila, formalizacion, firma, onCancelar, onGuardad
               id="fo-limite"
               type="date"
               min={firma?.firmadoEn.slice(0, 10) || datos.firmadoEl || fila.envio.fecha}
+              max={tope || undefined}
               value={datos.fechaLimite}
               onChange={(e) => setDatos({ ...datos, fechaLimite: e.target.value })}
               aria-invalid={Boolean(errores.fechaLimite)}
             />
+            {tope && <small>A más tardar el {fechaLarga(tope)}: último día hábil de septiembre (RO 7.2).</small>}
             {errores.fechaLimite && <small className="fo-error">{errores.fechaLimite}</small>}
           </div>
           {!firma && (
