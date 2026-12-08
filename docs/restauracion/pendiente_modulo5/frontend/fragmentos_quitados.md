@@ -362,3 +362,29 @@ describe("firma del acta de verificación (HU-5.2-01)", () => {
   });
 });
 ```
+
+## `paginas/Expediente.jsx` (verificación final y cierre en el expediente)
+
+Además: la pestaña se llamaba "Historial y cierre" y el contador de Seguimiento sumaba `(e?.verificacion ? 1 : 0)`.
+
+```jsx
+      almacen.verificacionDe(id),
+      almacen.leerCierres(),
+        verificacion: valor(6, {})?.verificacion ?? null,
+        cierre: valor(7, []).find((c) => c.solicitud === id) ?? null,
+ + (e?.bitacora.inspecciones.length ?? 0) + (e?.verificacion ? 1 : 0),
+          {e.verificacion && (
+            <>
+              <h2 className="app-subtitulo">Verificación técnica final</h2>
+              <p>
+                Visita del {fechaLarga(e.verificacion.fecha_visita)} · {e.verificacion.resultado_texto} ·{" "}
+                {e.verificacion.porcentaje}% de lo contratado ·{" "}
+                <Link to={`/documento/verificacion/${solicitud.folio}`}>ver en PDF</Link>
+              </p>
+              {e.verificacion.observaciones && <p>Desviaciones u observaciones: {e.verificacion.observaciones}</p>}
+            </>
+          )}
+          {e?.cierre && (
+            <p className="app-aviso">Expediente cerrado el {fechaLarga(e.cierre.cerradoEl)} con el acuerdo {e.cierre.acuerdo}.</p>
+          )}
+```

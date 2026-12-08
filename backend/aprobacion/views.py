@@ -16,7 +16,6 @@ from registro.views import aplicar_regla
 
 from . import criterios_mfs, criterios_rhf
 from .models import (
-    MIEMBROS_COMITE, PRESIDENCIA, RevisionComite, pendientes_de_revision, repartir_cola,
     Contrato, CuentaBancaria, DiagnosticoTecnico, Dictamen, FirmaContrato, Formalizacion, Listado, dictamenes_requeridos,
     en_area_elegible, zonas_de, es_rhf, estado_contrato, firmar_contrato, hectareas, motivo_sin_diagnostico, registrar_diagnostico, sobreposiciones_de,
 )
@@ -370,12 +369,6 @@ class ListadoViewSet(viewsets.ViewSet):
         faltan = [i for i in ids if i not in encontradas]
         if faltan:
             raise ValidationError({'aprobadas': [f'Las solicitudes {faltan} no son de la convocatoria {convocatoria.pk}.']})
-        # Cola de atención: cada expediente asignado a un integrante del Comité debe estar revisado
-        sin_revisar = pendientes_de_revision(list(encontradas.values()))
-        if sin_revisar:
-            raise ValidationError({'non_field_errors': [
-                f'Faltan revisiones del Comité: {", ".join(sin_revisar)}. Cada integrante las vota en "Mi cola".'
-            ]})
         try:
             with transaction.atomic():
                 listado, _ = Listado.objects.select_for_update().get_or_create(convocatoria=convocatoria)
@@ -659,67 +652,6 @@ class FormalizacionViewSet(viewsets.ViewSet):
                 evento='CONTRATO_FORMALIZADO',
             )
         return Response(FormalizacionSerializer(formalizacion, context={'request': request}).data)
-
-
-# ---------- Comité: cola de atención (HU-2.5-01) ----------
-
-def _fila_revision(r):
-    s = r.solicitud
-    tecnico = next((d for d in s.dictamenes.all() if d.tipo == 'TECNICO'), None)
-    miembro = next((m for m in MIEMBROS_COMITE if m['correo'] == r.miembro), {'nombre': r.miembro})
-    return {
-        'id': r.pk, 'solicitud': s.pk, 'folio': s.folio, 'programa': s.convocatoria.programa.nombre,
-        'nombre': ' '.join(filter(None, [s.nombres, s.primer_apellido, s.segundo_apellido])),
-        'municipio': s.municipio, 'estado': s.estado,
-        'puntaje': float(tecnico.puntaje) if tecnico and tecnico.puntaje is not None else None,
-        'monto': (s.apoyo or {}).get('total'),
-        'miembro': r.miembro, 'miembro_nombre': miembro['nombre'],
-        'asignada_el': r.asignada_el, 'voto': r.voto, 'comentario': r.comentario, 'revisada_el': r.revisada_el,
-    }
-
-
-class ComiteViewSet(viewsets.ViewSet):
-    """Cola de atención del Comité: cada integrante revisa los expedientes que le tocaron.
-      GET  /api/comite/miembros/              → integrantes con voz y voto y la Presidencia
-      GET  /api/comite/cola/?miembro=<correo> → reparte lo nuevo y regresa la cola (sin ?miembro, todas)
-      POST /api/comite/cola/<id>/revisar/     → {voto: A_FAVOR | EN_CONTRA, comentario}"""
-
-    @action(detail=False, methods=['get'])
-    def miembros(self, request):
-        return Response({'miembros': MIEMBROS_COMITE, 'presidencia': PRESIDENCIA})
-
-    @action(detail=False, methods=['get'])
-    def cola(self, request):
-        repartir_cola()  # lo nuevo se asigna en cuanto alguien abre su cola
-        revisiones = RevisionComite.objects.select_related('solicitud__convocatoria__programa').prefetch_related(
-            'solicitud__dictamenes')
-        if request.query_params.get('miembro'):
-            revisiones = revisiones.filter(miembro=request.query_params['miembro'])
-        return Response([_fila_revision(r) for r in revisiones])
-
-    @action(detail=False, methods=['post'], url_path=r'cola/(?P<pk>\d+)/revisar')
-    def revisar(self, request, pk=None):
-        revision = RevisionComite.objects.filter(pk=pk).select_related('solicitud').first()
-        if revision is None:
-            raise ValidationError({'id': ['No existe esa revisión.']})
-        if revision.solicitud.estado != Solicitud.Estado.JURIDICO_FAVORABLE:
-            raise ValidationError({'non_field_errors': ['El listado de este expediente ya se aprobó: ya no se vota.']})
-        revision.voto = request.data.get('voto', '')
-        revision.comentario = request.data.get('comentario', '')
-        if revision.voto not in RevisionComite.Voto.values:
-            raise ValidationError({'voto': ['Elige "A favor" o "En contra".']})
-        try:
-            revision.full_clean()
-        except DjangoValidationError as error:
-            raise ValidationError(getattr(error, 'message_dict', {'non_field_errors': error.messages}))
-        revision.revisada_el = timezone.localdate()
-        revision.save()
-        revision.solicitud.anotar(
-            f'{_fila_revision(revision)["miembro_nombre"]} revisó el expediente en el Comité: '
-            f'{revision.get_voto_display().lower()}.{" " + revision.comentario if revision.comentario else ""}',
-            evento='REVISION_COMITE',
-        )
-        return Response(_fila_revision(revision))
 
 
 # ---------- HU-2.6-01 · Lista oficial pública (sin datos personales) ----------

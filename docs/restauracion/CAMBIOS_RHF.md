@@ -154,9 +154,10 @@ predios.
 - El PDF incluye los requisitos no cumplidos.
 
 ### HU-2.5-01 · Comité y listados
-- **Cola del Comité:** cada expediente con dictamen jurídico favorable se asigna a un integrante. El reparto es
-  parejo (nadie lleva más de uno de diferencia) y nunca se reasigna. Cada integrante vota a favor o en contra; en
-  contra exige comentario. Cuentas: Secretaría Técnica, **Presidencia** y tres **Vocales** (CONAFOR, SEMARNAT, UACh).
+- **Comité con dos cuentas:** Secretaría Técnica (`comite@`, arma y aprueba el listado) y **Presidencia**
+  (`presidente@`, consulta resultados, beneficiarios y nómina). Hubo una cola de votos con tres Vocales, pero **se
+  quitó** (migración `aprobacion/0013_sin_cola_del_comite.py`): las HU no piden vocales y la cola atoraba el listado
+  mientras faltara un voto.
 - **Listado:**
   - desglose del puntaje por criterio;
   - orden por puntaje y, si hay empate, por **fecha y hora** de recepción (etiqueta "Desempate");
@@ -232,7 +233,7 @@ predios.
 | `aprobacion` | `FirmaContrato` | Firma electrónica del contrato |
 | `aprobacion` | `ZonaEspecial` | Capas del SIG (HU-2.2-01) |
 | `cierre` (**app nueva**) | `VerificacionFinal`, `EvidenciaVerificacion` | Verificación final con firma (HU-5.2-01) |
-| `cierre` | `RevisionComite` | Cola del Comité |
+| ~~`RevisionComite`~~ | — | Cola del Comité (se quitó) |
 | `cierre` | `CierreExpediente` | Cierre e informe (HU-5.1-01) |
 
 Campos nuevos en `Solicitud`: `recibida_en` (hora de recepción) y `origen` (en línea o ventanilla).
@@ -251,7 +252,7 @@ Campos nuevos en `Solicitud`: `recibida_en` (hora de recepción) y `origen` (en 
 | `/api/dictamenes/evaluacion-tecnica/`, `/evaluacion-juridica/` | Listas de criterios de RHF ya contestadas en lo automático |
 | `/api/firmas-contrato/mia/` | Firma del contrato por el beneficiario |
 | `/api/verificaciones-finales/` | Verificación final y firma del acta |
-| `/api/comite/cola/`, `/cola/<id>/revisar/` | Cola y voto del Comité |
+| ~~`/api/comite/cola/`~~ | Cola del Comité (se quitó) |
 | `/api/cierres/cerrar/`, `/pendientes/`, `/padron/`, `/estadisticas/` | Cierre, padrón CSV y estadísticas |
 | `/api/publico/resultados/` | Lista oficial pública |
 
@@ -276,7 +277,6 @@ Formalización, Pagos y Estatus.
 | `juridico@` | Unidad Jurídica |
 | `comite@` | Secretaría Técnica del Comité |
 | `presidente@` | Presidencia del Comité |
-| `vocal.conafor@`, `vocal.semarnat@`, `vocal.uach@` | Vocales del Comité |
 | `servicios@` | Servicios Ambientales |
 | `finanzas@` | Finanzas |
 | `vivero@` | Viveros |

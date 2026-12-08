@@ -100,14 +100,13 @@ describe("pantallas por rol", () => {
     expect(rutas({ rol: ROLES.SOLICITANTE })).toEqual(["/", "/estatus"]);
     expect(rutas({ rol: ROLES.DELEGACION })).toEqual(["/", "/recepcion", "/pagos-disponibles"]);
     expect(rutas({ rol: ROLES.JURIDICO })).toEqual(["/", "/dictamenes", "/resultados", "/contratos", "/reintegros"]);
-    expect(rutas({ rol: ROLES.COMITE })).toEqual(["/", "/mi-cola", "/listados", "/resultados", "/adhesion", "/formalizacion", "/beneficiarios", "/ministraciones"]);
+    expect(rutas({ rol: ROLES.COMITE })).toEqual(["/", "/listados", "/resultados", "/adhesion", "/formalizacion", "/beneficiarios", "/ministraciones"]);
     expect(rutas({ rol: ROLES.DIRECCION })).toEqual(["/", "/publicar", "/beneficiarios"]);
     expect(rutas({ rol: ROLES.TECNICO })).toEqual(["/", "/dictamen-tecnico", "/seguimiento"]);
     expect(rutas({ rol: ROLES.VIVERO })).toEqual(["/", "/planta"]);
     expect(rutas({ rol: ROLES.SERVICIOS })).toEqual(["/", "/solicitudes-cheque"]);
     expect(rutas({ rol: ROLES.FINANZAS })).toEqual(["/", "/pagos", "/nomina"]);
-    expect(rutas({ rol: ROLES.VOCAL })).toEqual(["/", "/mi-cola"]);
-    expect(rutas({ rol: ROLES.PRESIDENTE })).toEqual(["/", "/cola-comite", "/beneficiarios", "/nomina"]);
+    expect(rutas({ rol: ROLES.PRESIDENTE })).toEqual(["/", "/resultados", "/beneficiarios", "/nomina"]);
   });
 
   it("hay una cuenta de ventanilla por cada delegación", () => {

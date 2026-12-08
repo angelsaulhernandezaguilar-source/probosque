@@ -203,7 +203,7 @@ historias de usuario están en `docs/FLUJO_Y_HISTORIAS.md` y `docs/restauracion/
 
 El portal pide iniciar sesión y muestra solo las pantallas del rol (el detalle está en `frontend/probosque-registro/README.md`):
 
-- **Personal de PROBOSQUE:** en **Ingresar** están las cuentas de demostración (Dirección General, una ventanilla y un técnico de campo por delegación, Área Técnica, Unidad Jurídica, Comité, Presidencia del Comité, tres Vocales, Viveros, Servicios Ambientales y Finanzas). Todas usan la contraseña `probosque2026`. Cada ventanilla solo ve los expedientes de su delegación.
+- **Personal de PROBOSQUE:** en **Ingresar** están las cuentas de demostración (Dirección General, una ventanilla y un técnico de campo por delegación, Área Técnica, Unidad Jurídica, Comité (Secretaría Técnica), Presidencia del Comité, Viveros, Servicios Ambientales y Finanzas). Todas usan la contraseña `probosque2026`. Cada ventanilla solo ve los expedientes de su delegación.
 - **Solicitante de prueba:** en **Ingresar → Crea tu cuenta** usa el correo de la solicitud que quieras ver, de `solicitante1@datos-prueba.mx` a `solicitante7@datos-prueba.mx` (en el orden de la tabla), y entra a **Mis solicitudes**. Ahí están el estatus, el polígono en el mapa y el acuse en PDF.
 
 ### Volver a empezar desde cero

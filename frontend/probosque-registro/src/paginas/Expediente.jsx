@@ -11,7 +11,7 @@ import "./Pestanas.css";
 
 // Expediente completo como una carpeta con pestañas. Junta en un solo lugar TODO lo que el sistema generó
 // para una solicitud, para revisarlo como evidencia: documentos, dictámenes, contrato y firma, pagos con sus
-// comprobantes, reportes, inspecciones, visitas de campo, historial y cierre. Solo lectura.
+// comprobantes, reportes, inspecciones, visitas de campo, historial. Solo lectura.
 // Analogía con Express: es una ruta GET /expediente/:folio que hace varios fetch en paralelo y los pinta.
 const PESTANAS = [
   ["solicitud", "Solicitud"],
@@ -19,7 +19,7 @@ const PESTANAS = [
   ["contrato", "Contrato"],
   ["pagos", "Pagos"],
   ["seguimiento", "Seguimiento"],
-  ["historial", "Historial y cierre"],
+  ["historial", "Historial"],
 ];
 
 const Archivo = ({ url, nombre, children }) =>
@@ -44,8 +44,6 @@ export default function Expediente() {
       almacen.bitacoraDe(id),
       almacen.leerReintegros(),
       almacen.diagnosticoDe(id),
-      almacen.verificacionDe(id),
-      almacen.leerCierres(),
     ]).then((r) => {
       if (!vigente) return;
       const valor = (i, otro) => (r[i].status === "fulfilled" ? r[i].value : otro);
@@ -56,8 +54,6 @@ export default function Expediente() {
         bitacora: valor(3, { reportes: [], inspecciones: [] }),
         reintegros: valor(4, []).filter((x) => x.solicitud === id),
         diagnostico: valor(5, {})?.diagnostico ?? null,
-        verificacion: valor(6, {})?.verificacion ?? null,
-        cierre: valor(7, []).find((c) => c.solicitud === id) ?? null,
       });
     });
     return () => {
@@ -75,7 +71,7 @@ export default function Expediente() {
     dictamenes: solicitud.dictamenes.length + (e?.diagnostico ? 1 : 0),
     contrato: (e?.firma ? 1 : 0) + (e?.formalizacion ? 1 : 0),
     pagos: pagadas.length,
-    seguimiento: (e?.bitacora.reportes.length ?? 0) + (e?.bitacora.inspecciones.length ?? 0) + (e?.verificacion ? 1 : 0),
+    seguimiento: (e?.bitacora.reportes.length ?? 0) + (e?.bitacora.inspecciones.length ?? 0),
   };
 
   return (
@@ -232,25 +228,11 @@ export default function Expediente() {
               ))}
             </ul>
           )}
-          {e.verificacion && (
-            <>
-              <h2 className="app-subtitulo">Verificación técnica final</h2>
-              <p>
-                Visita del {fechaLarga(e.verificacion.fecha_visita)} · {e.verificacion.resultado_texto} ·{" "}
-                {e.verificacion.porcentaje}% de lo contratado ·{" "}
-                <Link to={`/documento/verificacion/${solicitud.folio}`}>ver en PDF</Link>
-              </p>
-              {e.verificacion.observaciones && <p>Desviaciones u observaciones: {e.verificacion.observaciones}</p>}
-            </>
-          )}
         </section>
       )}
 
       {pestana === "historial" && (
         <section className="app-panel">
-          {e?.cierre && (
-            <p className="app-aviso">Expediente cerrado el {fechaLarga(e.cierre.cerradoEl)} con el acuerdo {e.cierre.acuerdo}.</p>
-          )}
           <ol className="app-historial">
             {solicitud.historial.map((h, i) => (
               <li key={i}>

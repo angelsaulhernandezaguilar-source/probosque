@@ -85,11 +85,11 @@ Hoy, en `finanzas/models.py`, la segunda ministración de RHF solo pide el infor
 
 Estaba dentro de la app `cierre` de RHF, pero es del módulo 2, así que se pasó a `aprobacion` y sigue funcionando:
 
-- Cola de atención del Comité (`RevisionComite`, `/api/comite/`, HU-2.5-01) → `aprobacion/models.py`, migración
-  `aprobacion/0012_cola_del_comite.py`.
+- La cola de votos del Comité (`RevisionComite`) se pasó a `aprobacion` (migración `0012`), pero después **se quitó**
+  (migración `0013`) porque las HU no piden vocales. Esa **no** hay que volver a ponerla.
 - Lista oficial pública sin datos personales (`/api/publico/resultados/`, HU-2.6-01).
 - Comando `escenario_completo` → `aprobacion/management/commands/` (ahora termina en la segunda ministración).
-- Pruebas de Restauración → `aprobacion/tests_restauracion.py` y `aprobacion/tests_comite.py`.
+- Pruebas de Restauración → `aprobacion/tests_restauracion.py` y `aprobacion/tests_lista_oficial.py`.
 
 ## Al actualizar una base que ya tenía la app `cierre` de RHF
 

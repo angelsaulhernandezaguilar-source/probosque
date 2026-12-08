@@ -26,7 +26,6 @@ import Pagos from "./paginas/Pagos";
 import PagosDisponibles from "./paginas/PagosDisponibles";
 import Reintegros from "./paginas/Reintegros";
 import DiagnosticoCampo from "./paginas/DiagnosticoCampo";
-import ColaComite from "./paginas/ColaComite";
 import ListaOficial from "./paginas/ListaOficial";
 import Nomina from "./paginas/Nomina";
 import Expediente from "./paginas/Expediente";
@@ -579,7 +578,7 @@ function AvisoConexion() {
 }
 
 export default function App() {
-  const { DIRECCION, DELEGACION, TECNICO, JURIDICO, COMITE, VIVERO, SERVICIOS, FINANZAS, CAMPO, PRESIDENTE, VOCAL } = ROLES;
+  const { DIRECCION, DELEGACION, TECNICO, JURIDICO, COMITE, VIVERO, SERVICIOS, FINANZAS, CAMPO, PRESIDENTE } = ROLES;
   return (
     <ProveedorSesion>
       <ProveedorAlmacen>
@@ -603,20 +602,17 @@ export default function App() {
               <Route path="/recepcion/registrar/:id" element={<Protegida roles={[DELEGACION]}><RutaRegistro ventanilla /></Protegida>} />
               <Route path="/dictamen-tecnico" element={<Protegida roles={[TECNICO]}><RutaDictamenTecnico /></Protegida>} />
               <Route path="/dictamenes" element={<Protegida roles={[JURIDICO]}><RutaDictamenes /></Protegida>} />
-              <Route path="/dictamen/:folio" element={<Protegida roles={[JURIDICO, COMITE, PRESIDENTE, VOCAL, DIRECCION, TECNICO]}><Documento tipo="dictamen" /></Protegida>} />
+              <Route path="/dictamen/:folio" element={<Protegida roles={[JURIDICO, COMITE, PRESIDENTE, DIRECCION, TECNICO]}><Documento tipo="dictamen" /></Protegida>} />
               <Route path="/listados" element={<Protegida roles={[COMITE]}><Listados /></Protegida>} />
-              <Route path="/resultados" element={<Protegida roles={[COMITE, JURIDICO]}><Resultados /></Protegida>} />
+              <Route path="/resultados" element={<Protegida roles={[COMITE, JURIDICO, PRESIDENTE]}><Resultados /></Protegida>} />
               <Route path="/contratos" element={<Protegida roles={[JURIDICO]}><Contratos /></Protegida>} />
               <Route path="/adhesion" element={<Protegida roles={[COMITE]}><ContratosAdhesion /></Protegida>} />
               <Route path="/formalizacion" element={<Protegida roles={[COMITE]}><Formalizacion /></Protegida>} />
               <Route path="/beneficiarios" element={<Protegida roles={[COMITE, DIRECCION, PRESIDENTE]}><Beneficiarios /></Protegida>} />
-              {/* Comité: cola de revisión por integrante (el cierre, HU-5.1-01, llega con el módulo 5) */}
-              <Route path="/mi-cola" element={<Protegida roles={[COMITE, VOCAL]}><ColaComite /></Protegida>} />
-              <Route path="/cola-comite" element={<Protegida roles={[PRESIDENTE]}><ColaComite todos /></Protegida>} />
               {/* Expediente completo con pestañas: todo lo generado como evidencia */}
               <Route
                 path="/expediente/:folio"
-                element={<Protegida roles={[DELEGACION, TECNICO, JURIDICO, COMITE, DIRECCION, CAMPO, SERVICIOS, FINANZAS, PRESIDENTE, VOCAL]}><Expediente /></Protegida>}
+                element={<Protegida roles={[DELEGACION, TECNICO, JURIDICO, COMITE, DIRECCION, CAMPO, SERVICIOS, FINANZAS, PRESIDENTE]}><Expediente /></Protegida>}
               />
               {/* Módulo 3 · Seguimiento (el beneficiario envía sus reportes en "Mis solicitudes") */}
               <Route path="/seguimiento" element={<Protegida roles={[TECNICO]}><Seguimiento /></Protegida>} />
@@ -633,7 +629,7 @@ export default function App() {
               {/* Documentos en PDF: diagnostico y dictamen-tecnico */}
               <Route
                 path="/documento/:tipo/:folio"
-                element={<Protegida roles={[CAMPO, TECNICO, JURIDICO, COMITE, DIRECCION, PRESIDENTE, VOCAL]}><Documento /></Protegida>}
+                element={<Protegida roles={[CAMPO, TECNICO, JURIDICO, COMITE, DIRECCION, PRESIDENTE]}><Documento /></Protegida>}
               />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
