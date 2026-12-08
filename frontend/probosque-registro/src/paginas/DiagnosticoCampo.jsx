@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ESTADOS, ETIQUETA_ESTADO, TONO_ESTADO } from "../datos/catalogos";
 import MapaPredio from "../componentes/MapaPredio";
 import ZonaArchivo from "../componentes/ZonaArchivo";
+import EditorPoligono from "../componentes/EditorPoligono";
 import { useAlmacen } from "../estado/Almacen";
 import { useSesion } from "../estado/Sesion";
 import { nombreSolicitante } from "../utilidades/resultados";
@@ -173,6 +174,10 @@ function FormularioDiagnostico({ solicitud, onCerrar, onGuardado }) {
   const [superficies, setSuperficies] = useState({});
   const [respuestas, setRespuestas] = useState({});
   const [poligono, setPoligono] = useState([]);
+  // HU-2.2-02: la poligonal se traza en el mapa (opción inicial) o se sube como archivo del GPS
+  const [modoPoligono, setModoPoligono] = useState("mapa");
+  const [trazo, setTrazo] = useState(null); // File GeoJSON que arma EditorPoligono
+  const archivoPoligono = modoPoligono === "mapa" ? trazo : poligono[0] ?? null;
   const [fotos, setFotos] = useState([]);
   const [errores, setErrores] = useState({});
   const [error, setError] = useState("");
@@ -228,7 +233,7 @@ function FormularioDiagnostico({ solicitud, onCerrar, onGuardado }) {
     e.preventDefault();
     const nuevos = validarDiagnostico({
       datos, superficies, respuestas, guia, hoy: hoyISO(), registradaEl: solicitud.registradaEl,
-      conPoligono: poligono.length > 0 || Boolean(existente), conFotos: fotos.length > 0 || Boolean(existente),
+      conPoligono: Boolean(archivoPoligono) || Boolean(existente), conFotos: fotos.length > 0 || Boolean(existente),
     });
     setErrores(nuevos);
     if (Object.keys(nuevos).length) return;
@@ -240,7 +245,7 @@ function FormularioDiagnostico({ solicitud, onCerrar, onGuardado }) {
         sobrevivencia: conPreservacion ? datos.sobrevivencia : "",
         respuestas,
         superficies,
-        archivoPoligono: poligono[0] ?? null,
+        archivoPoligono,
         fotos,
       });
       setExistente(diagnostico);
@@ -433,11 +438,23 @@ function FormularioDiagnostico({ solicitud, onCerrar, onGuardado }) {
           <h3 className="app-subtitulo">Evidencia</h3>
           <div className="fo-campos">
             <div className="app-campo fo-ancho">
-              <label htmlFor="dc-poligono">
-                Poligonal levantada en campo (KML, KMZ, GeoJSON o Shapefile en .zip){existente ? ", opcional al corregir" : ""}
-              </label>
-              <ZonaArchivo id="dc-poligono" archivos={poligono} accept=".kml,.kmz,.geojson,.json,.zip" onCambiar={setPoligono}
-                invalida={Boolean(errores.poligono)} />
+              <span className="dc-etiqueta">Poligonal levantada en campo{existente ? " (opcional al corregir)" : ""}</span>
+              <div className="dc-modos" role="radiogroup" aria-label="Cómo se entrega la poligonal">
+                <label><input type="radio" checked={modoPoligono === "mapa"} onChange={() => setModoPoligono("mapa")} />
+                  Trazarla en el mapa</label>
+                <label><input type="radio" checked={modoPoligono === "archivo"} onChange={() => setModoPoligono("archivo")} />
+                  Subir el archivo del GPS (KML, KMZ, GeoJSON o Shapefile .zip)</label>
+              </div>
+              {modoPoligono === "mapa" ? (
+                <EditorPoligono
+                  key={existente ? `campo-${existente.id}` : "registro"}
+                  base={existente?.poligono ?? solicitud.poligono}
+                  onCambiar={setTrazo}
+                />
+              ) : (
+                <ZonaArchivo id="dc-poligono" archivos={poligono} accept=".kml,.kmz,.geojson,.json,.zip" onCambiar={setPoligono}
+                  invalida={Boolean(errores.poligono)} />
+              )}
               <Error de="poligono" />
             </div>
             <div className="app-campo fo-ancho">

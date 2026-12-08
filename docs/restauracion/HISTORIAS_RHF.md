@@ -38,7 +38,7 @@ dictamen técnico.
 **Criterios de aceptación**
 
 1. Solo ve los predios de **su** delegación (RO 10.1 c: no se reciben solicitudes de otra delegación) y solo los que ya pasaron el cotejo (HU-2.1-01).
-2. La poligonal de campo (KML, KMZ, GeoJSON o Shapefile en .zip) es obligatoria la primera vez y **sustituye** a la del registro. El mapa muestra las dos capas y el porcentaje que coinciden. Si coinciden menos de 90 %, pide anotar la desviación.
+2. La poligonal de campo es obligatoria la primera vez y **sustituye** a la del registro. Se entrega de dos formas: **trazándola en el mapa satelital**, a partir del polígono del solicitante (arrastrar puntos, agregar con un clic o con el GPS del celular parado en cada esquina, quitar con un clic), o subiendo el archivo del GPS (KML, KMZ, GeoJSON o Shapefile en .zip). El mapa muestra las dos capas y el porcentaje que coinciden. Si coinciden menos de 90 %, pide anotar la desviación.
 3. Cobertura arbórea mayor a 49 % o sobrevivencia menor al mínimo de su zona climática → el diagnóstico sale **No factible** con el motivo escrito.
 4. Las hectáreas aptas de un concepto no pasan de lo que se pidió, y la suma no pasa de la superficie de la poligonal.
 5. Todos los criterios de campo se contestan con Sí o No y se adjunta al menos una fotografía.

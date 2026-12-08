@@ -38,7 +38,7 @@ La visita es física. En el sistema se vuelve un formulario con:
 
 | Qué se captura | Por qué (RO) | Qué valida el sistema |
 |---|---|---|
-| Poligonal levantada en campo (KML, KMZ, GeoJSON o Shapefile .zip) | RO 8.1.7 b | Obligatoria la primera vez. **Sustituye** al polígono del registro: desde aquí PostGIS usa lo medido |
+| Poligonal levantada en campo: **trazada en el mapa satelital** (parte del polígono del solicitante; puntos arrastrables, clic o GPS para agregar) o archivo del GPS (KML, KMZ, GeoJSON o Shapefile .zip) | RO 8.1.7 b y 10.1 c | Obligatoria la primera vez. **Sustituye** al polígono del registro: desde aquí PostGIS usa lo medido |
 | Cobertura arbórea % | RO 8.1.1.1 a | Más de 49% → **No factible** (motivo escrito) |
 | Zona climática (templada o cálida) | RO 10.1 s | Define las plantas por hectárea |
 | Sobrevivencia % (solo Preservación) | RO 8.1.1.1 d | Debajo de 70% (templada) o 40% (cálida) → No factible |

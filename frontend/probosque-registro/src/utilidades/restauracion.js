@@ -63,7 +63,7 @@ export function validarDiagnostico({ datos, superficies, respuestas, guia, hoy, 
 
   const faltan = sinContestar(guia?.listas, respuestas);
   if (faltan.length) errores.respuestas = `Contesta Sí o No en todos los criterios de campo (faltan ${faltan.length}).`;
-  if (!conPoligono) errores.poligono = "Sube la poligonal levantada en campo.";
+  if (!conPoligono) errores.poligono = "Traza la poligonal en el mapa (al menos 3 puntos) o sube el archivo del GPS.";
   if (!conFotos) errores.fotos = "Adjunta al menos una fotografía de la visita como evidencia.";
   return errores;
 }
