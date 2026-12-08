@@ -62,12 +62,16 @@ ministración baja de $6,000 a $3,000. Con 55% no hay segunda y la Unidad Juríd
 | `backend/aprobacion/models.py` | `Formalizacion.clean()`: tope de la fecha límite |
 | `backend/seguimiento/models.py` | `Inspeccion.porcentaje_ejecutado` y `planta_distribuida` (migración `0002_verificacion_plantaciones`), `revisar_verificacion_ps` y `ValePlanta.revisar_planta_ps` |
 | `backend/finanzas/models.py` | `motivos_segunda_ps`, `segunda_ajustada_ps`, `ajustar_segunda_ps` y la regla del concepto III en `asignar_esquema` |
-| `backend/finanzas/tests_plantaciones.py` | 18 pruebas; cada una cita la regla que revisa |
+| `backend/finanzas/tests_plantaciones.py` | Las pruebas de Plantaciones; cada una cita la regla que revisa |
+| `backend/aprobacion/criterios_ps.py` | Criterios de selección, priorización y jurídicos de Plantaciones, con su numeral |
+| `backend/aprobacion/management/commands/estadisticas_plantaciones.py` | Estadísticas y suma de montos |
+| `frontend/.../paginas/SeguimientoReintegros.jsx` | Devolución y salida del Listado de Incumplidas |
 | `backend/aprobacion/management/commands/escenario_plantaciones.py` | El escenario completo (sección 4) |
 | `frontend/.../utilidades/plantaciones.js` | Las mismas reglas en el navegador, para avisar antes de enviar (con sus pruebas) |
 | `frontend/.../paginas/Seguimiento.jsx`, `EntregaPlanta.jsx`, `Formalizacion.jsx` | Los campos y avisos nuevos |
 
-**Base de datos:** solo se agregan dos columnas opcionales a `seguimiento_inspeccion`. Se quedan vacías en los
+**Base de datos:** se agregan dos columnas opcionales a `seguimiento_inspeccion` y las del seguimiento del
+reintegro en `finanzas_reintegro` (migración `finanzas/0002`). Se quedan vacías en los
 demás programas y en las evaluaciones intermedias. El monto, la planta y el ajuste no se guardan: se calculan cada
 vez con los datos de la solicitud, así que no pueden quedar desfasados.
 
@@ -95,6 +99,10 @@ Son lecturas de las RO que el equipo tomó para poder programar; si PROBOSQUE di
 | Tipos que no son maderable ni navideño (agave, celulósico, follaje, agroforestal...) | Usan el rango de "no maderables", 800 a 2,500 por ha | `TIPOS_PLANTACION_PS` |
 | Septiembre de qué año | El septiembre siguiente a la firma del contrato | `ultimo_dia_habil_de_septiembre` |
 | Concepto II sin presupuesto ("solo planta") | El monto es siempre $5,000/ha; el caso sin recurso no está modelado | `calcular_apoyo_ps` |
+| Peso de los criterios de priorización | Las RO no dan puntos: todos pesan igual (puntaje = % de criterios cumplidos) | `puntaje_priorizacion` en `criterios_ps.py` |
+| Datos de campo (zona climática, cobertura) | Se reutilizan los de Restauración; el FO de Plantaciones podría pedir otros | `DiagnosticoTecnico` |
+| Sobreposición con ANP u otras capas | Solo se informa, no hace inelegible | `evaluacion_tecnica_ps` |
+| Firma después de los 10 días hábiles | Se anota, no se da de baja a la persona | `firmar_contrato` |
 
 ---
 
@@ -132,43 +140,59 @@ programa) · ⏳ falta para Plantaciones
 | Que la historia de usuario concuerde con la implementación | ✅ | [`HISTORIAS_PS.md`](HISTORIAS_PS.md): las 38 necesidades con su historia y su estado |
 | Escenario completo de principio a fin | ✅ | `escenario_plantaciones` |
 | Script para ver cómo se suman los montos | ✅ | El mismo comando, con `--ejecutado` (tabla de arriba) |
-| Script de estadísticas | ⏳ | El comando `estadisticas` se quitó junto con el módulo 5; regresa con esa rama |
+| Script de estadísticas | ✅ | `estadisticas_plantaciones`: estados, conceptos, suma de montos (solicitado, aprobado, pagado, final, reintegros), nómina, planta, puntajes y cola del Comité. Las estadísticas generales del portal regresan con el módulo 5 |
 | Revisar escenarios de cada programa | ✅ | Plantaciones tiene el suyo; Restauración usa `escenario_completo` |
 | Cola de atención del Comité | ✅ | El expediente se asigna a un integrante y el listado no se aprueba sin su voto |
 | Dictámenes aprobados y que el monto concuerde | ✅ | El listado rechaza un monto distinto a tarifa × superficie |
-| Número del criterio de priorización para ir sumando | ⏳ | Plantaciones aún no tiene dictamen técnico, así que no hay puntaje que sumar (RO 8.1.2) |
-| Desempate por fecha y hora de la solicitud | 🟢 | El listado ordena por `recibida_en`; sin puntaje, en Plantaciones ese es hoy el único orden |
-| Rol Presidencia y cierre de acciones del Comité | ⏳ | La cuenta `presidente@` existe; el cierre es del módulo 5 |
+| Número del criterio de priorización para ir sumando | ✅ | El dictamen técnico de Plantaciones contesta los criterios del RO 8.1.2 por inciso y suma el puntaje (en el escenario: 4 de 6 = 66.67) |
+| Desempate por fecha y hora de la solicitud | ✅ | El listado ordena por puntaje y, si empatan, por `recibida_en` (inciso g del RO 8.1.2) |
+| Rol Presidencia y cierre de acciones del Comité | ⏳ | La cuenta `presidente@` existe; el cierre es del módulo 5 (PR #14), no se duplica aquí |
 | Flujo y reglas de operación | ✅ | Secciones 1 y 3 de este documento |
-| Todo lo generado se revisa en el expediente | 🟢 | `/#/expediente/<folio>`, la carpeta con pestañas |
-| Ministraciones como una nómina | 🟢 | Pantalla Nómina; el escenario paga las dos ministraciones con comprobante |
+| Todo lo generado se revisa en el expediente | ✅ | `/#/expediente/<folio>`, la carpeta con pestañas (revisada con un expediente PS) |
+| Ministraciones como una nómina | ✅ | Pantalla Nómina; el escenario paga las dos ministraciones con comprobante |
 | Avisar que hay dinero, listado de pagados y comprobante | ✅ | Paso "Ventanilla avisa que hay dinero" del escenario |
-| Contrato: obligaciones según el programa | ✅ | Cláusulas de Plantaciones y tope de septiembre en la formalización |
+| Contrato: obligaciones según el programa | ✅ | El contrato y su PDF usan las 8 cláusulas propias de Plantaciones; tope de septiembre en la formalización |
 | Firma con botón e identificador; en firma, firmado y PDF guardado | ✅ | Paso "Beneficiario firma con el botón" (huella SHA-256) |
-| Formato de reporte simple | 🟢 | En Plantaciones solo se usa el informe final (aviso de término) |
-| Solicitudes como un folder con pestañas | 🟢 | El mismo expediente con pestañas |
-| Anotar desviaciones de la parte técnica | ⏳ | La verificación final ya guarda observaciones y el porcentaje; el campo de desviaciones está en la visita de campo, que es solo de Restauración |
-| Visita de campo con mapa, checklist y otra capa | ⏳ | Existe para Restauración; falta abrirla a Plantaciones (necesidades 11, 16 y 22) |
+| Formato de reporte simple | ✅ | En Plantaciones solo se usa el informe final (aviso de término) |
+| Solicitudes como un folder con pestañas | ✅ | El mismo expediente con pestañas |
+| Anotar desviaciones de la parte técnica | ✅ | La visita de campo tiene el campo "Desviaciones"; se ve en el dictamen técnico y en el expediente |
+| Visita de campo con mapa, checklist y otra capa | ✅ | La pantalla Visitas de campo ya atiende Plantaciones: poligonal en el mapa, lista de criterios PS, fotos y cruce con capas (informativo) |
 
-Las pantallas marcadas 🟢 no se revisaron una por una en el navegador con un expediente de Plantaciones; el
-escenario deja uno listo para hacerlo (`PS-...`, cuenta `escenario-plantaciones-N@datos-prueba.mx`).
+Las pantallas se revisaron en el navegador con un expediente de Plantaciones (visita de campo, dictamen técnico,
+dictamen jurídico, listados, expediente con pestañas, contrato, nómina y reintegros). En la revisión se corrigieron
+tres detalles: el expediente no abría sin el módulo 5, la planta se calculaba con hectáreas redondeadas y el texto
+del listado decía un orden distinto al real.
 
 ---
 
-## 5. Lo que falta de Plantaciones
+## 5. Lo que entró después y lo que falta
 
 > **Orden de fusión:** esta rama está montada sobre `restauracion-hidrologico` (PR de Restauración) para no chocar
 > con ella. Ese PR entra primero a `main`; después entra este, ya sin conflictos entre los dos. Las cláusulas del
 > contrato y la visita de campo de esa rama ya están disponibles aquí.
 
+### Lo que entró en la segunda parte
+
+| Regla | Cómo quedó |
+|---|---|
+| Visita de campo y diagnóstico (RO 10.1 c) | La misma pantalla de Restauración, con los criterios de Plantaciones (`criterios_ps.py`). Sin visita no hay dictamen técnico |
+| Dictamen técnico (RO 10.1 f, 8.1.1.1, 7.2) | Criterios de selección (obligatorios) y de priorización (puntaje). El sistema contesta el rango de superficie y el máximo de polígonos |
+| Dictamen jurídico (RO 8.1.1.2 y "Serán inelegibles") | Lista de requisitos y causales; el sistema contesta el Listado de Incumplidas |
+| Superficie verificada | El apoyo y la planta se calculan con lo verificado en campo, no con lo declarado |
+| Máximo de polígonos (RO 7.2, criterio general 2) | 2 hasta 1 ha y 5 en superficies mayores; sin límite para núcleos agrarios y sociedades |
+| Aviso a no factibles | Al emitir un dictamen desfavorable se avisa a la persona con el motivo |
+| 10 días hábiles para firmar (RO 8.1.9) | Se calcula el límite y la firma tardía queda anotada en el historial (no se bloquea) |
+| 30 días hábiles para la verificación (RO 7.2, criterio 6) | La verificación tardía queda anotada "fuera de plazo" |
+| Listado de Incumplidas (RO 8.1.9) | Devolución con comprobante, escrito de la persona y acuerdo del Comité para salir; pantalla de seguimiento en Reintegros (migración `finanzas/0002`) |
+| Cláusulas del contrato | El contrato y los PDF usan las cláusulas propias de Plantaciones |
+| Estadísticas | `manage.py estadisticas_plantaciones [--ejercicio 2026]` |
+
+### Lo que sigue pendiente
+
 | Pendiente | Por qué no entró | Depende de |
 |---|---|---|
-| Dictamen técnico de Plantaciones y diagnóstico de campo (RO 10.1 c y f; causales VII y X de 8.1.2) | Hoy el dictamen técnico solo existe para Manejo Forestal. La rama de Restauración trae la visita de campo y el cruce con capas; conviene reutilizarla en vez de hacer otra | PR de Restauración |
-| Cláusulas del contrato según las RO de Plantaciones | Ya están en `clausulasContrato.js` (vienen de la rama de Restauración); no hubo que escribirlas | Listo al fusionar el PR de Restauración |
-| Puntaje de priorización (RO 8.1.2) | Los criterios de Plantaciones ya vienen en la rama del cierre | PR del módulo 5 |
-| Firma y sello de la verificación final, cierre y padrón | Es el módulo 5. La verificación final de ese módulo deberá leer el porcentaje que aquí se captura | PR del módulo 5 |
-| Plazo de 10 días hábiles para firmar el contrato (RO 8.1.9 b, inciso d) | Bloquear la firma tardía deja el expediente sin salida mientras no exista la baja de la persona | Definir la baja |
-| Salir del Listado de Personas Beneficiarias Incumplidas con acuerdo del Comité (RO 8.1.9, últimos párrafos) | El bloqueo existe, pero hoy solo se quita en el admin | HU-4.2-01 |
-| Máximo de polígonos por superficie (RO 7.2, criterio general 2) | No se cuenta cuántos polígonos trae el archivo | HU-1.3-01 |
-| Plazo de 30 días hábiles para enviar la verificación (RO 7.2, criterio general 6) | Es un plazo interno de la Delegación; no se avisa | HU-3.2-01 |
+| Firma y sello de la verificación final, cierre, Presidencia, padrón y estadísticas generales | Es el módulo 5, ya hecho en otro PR; duplicarlo aquí causaría conflictos | PR #14 (módulo 5) |
+| Unificar el puntaje con `aprobacion/priorizacion.py` | El PR #14 trae otro mecanismo de puntaje; al fusionar hay que dejar uno solo | PR #14 |
+| Reasignar recursos a la lista de espera | Hoy solo se logra reabriendo el listado | Decisión del equipo |
+| Concepto II sin presupuesto ("solo planta") | El monto es siempre $5,000/ha | Definir con PROBOSQUE |
 | Inventario de planta por especie en el vivero | No hay historia de usuario que lo pida | Decisión del equipo |

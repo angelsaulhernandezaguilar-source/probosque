@@ -344,7 +344,7 @@ def datos_ps_verificados(datos, verificada):
     ajustados = {**datos, 'superficie': float(verificada)}
     for campo in [*TIPOS_PLANTACION_PS, *CAMPOS_MANTENIMIENTO_PS]:
         if _positivo(datos.get(campo)):
-            ajustados[campo] = float((_positivo(datos[campo]) * factor).quantize(Decimal('0.01')))
+            ajustados[campo] = _positivo(datos[campo]) * factor  # sin redondear: la planta se calcula exacta
     return ajustados
 
 
@@ -378,7 +378,7 @@ def plantas_ps(datos):
     else:
         partes = [('Reposición de planta', superficie, PLANTA_REPOSICION)]
     detalle = [
-        {'tipo': tipo, 'hectareas': float(ha), 'por_ha': por_ha,
+        {'tipo': tipo, 'hectareas': float(round(ha, 2)), 'por_ha': por_ha,
          'minimo': int(ha * por_ha[0]), 'maximo': int(ha * por_ha[1])}
         for tipo, ha, por_ha in partes
     ]

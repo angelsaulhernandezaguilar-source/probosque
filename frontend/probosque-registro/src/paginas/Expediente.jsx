@@ -44,8 +44,10 @@ export default function Expediente() {
       almacen.bitacoraDe(id),
       almacen.leerReintegros(),
       almacen.diagnosticoDe(id),
-      almacen.verificacionDe(id),
-      almacen.leerCierres(),
+      // Verificación final y cierre son del módulo 5, que todavía no está en esta rama: si el Almacén no trae
+      // esas funciones, el expediente se abre sin ellas en lugar de romperse.
+      almacen.verificacionDe?.(id) ?? Promise.resolve({}),
+      almacen.leerCierres?.() ?? Promise.resolve([]),
     ]).then((r) => {
       if (!vigente) return;
       const valor = (i, otro) => (r[i].status === "fulfilled" ? r[i].value : otro);

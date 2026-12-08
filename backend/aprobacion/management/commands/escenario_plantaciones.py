@@ -36,6 +36,8 @@ CLABE = clabe_de_prueba('01218000099988866')
 DATOS = {'concepto': 'plantacion', 'superficie': 3, 'superficieTotal': 3, 'plantacionMaderable': 2,
          'plantacionNavidena': 1, 'beneficiadoOtroPrograma': 'No', 'clabe': CLABE}
 
+TEXTO_CONVOCATORIA = 'Escenario completo (comando escenario_plantaciones)'
+
 
 class Command(EscenarioRestauracion):
     help = 'Recorre un expediente de Plantaciones Sustentables de principio a fin por la API y muestra los montos.'
@@ -54,9 +56,17 @@ class Command(EscenarioRestauracion):
             self.stdout.write(self.style.ERROR(f'  ✗ Se detuvo: {error}'))
             self.stdout.write('Resumen: terminado: NO (ver arriba)')
             return
+        finally:
+            self.cerrar_convocatorias()
         self.stdout.write(self.style.SUCCESS(
             f"Resumen: {r['folio']} · aprobado ${r['aprobado']:,.2f} · apoyo final ${r['final']:,.2f} · "
             f"pagado ${r['pagado']:,.2f} · {r['cierre']} · terminado: sí"))
+
+    def cerrar_convocatorias(self):
+        """Cada corrida usa su propia convocatoria (un listado se aprueba una sola vez). Al terminar se cierra el
+        registro para que el portal no muestre varias convocatorias de Plantaciones abiertas a la vez."""
+        ayer = timezone.localdate() - timedelta(days=1)
+        Convocatoria.objects.filter(texto=TEXTO_CONVOCATORIA, fecha_clausura__gt=ayer).update(fecha_clausura=ayer)
 
     def regla(self, texto, respuesta):
         """Un paso que las RO NO permiten: la API debe contestar 400. Se muestra el motivo, como lo vería React."""
@@ -74,7 +84,7 @@ class Command(EscenarioRestauracion):
 
         # 1. Convocatoria propia y solicitud con su polígono (HU-1.2-01 y HU-1.3-01)
         convocatoria = Convocatoria.objects.create(
-            programa=Programa.objects.get(clave=PROGRAMA), texto='Escenario completo (comando escenario_plantaciones)',
+            programa=Programa.objects.get(clave=PROGRAMA), texto=TEXTO_CONVOCATORIA,
             fecha_apertura=hoy - timedelta(days=30), fecha_clausura=hoy + timedelta(days=60),
         )
         base = next(s for s in SOLICITUDES if s['programa'] == PROGRAMA)

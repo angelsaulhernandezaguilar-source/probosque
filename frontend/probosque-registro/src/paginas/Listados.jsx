@@ -185,7 +185,7 @@ export default function Listados() {
     <div className="app-pagina">
       <h1 className="app-titulo">Consolidación y aprobación de listados</h1>
       <p className="app-entrada">
-        El listado preliminar reúne las solicitudes con dictamen favorable en el orden en que se recibieron.
+        El listado preliminar reúne las solicitudes con dictamen favorable, ordenadas por su puntaje de priorización y, si empatan, por fecha y hora de registro.
         Captura el techo presupuestal: cada solicitud aprobada le resta su monto y las que ya no alcanzan
         quedan en lista de espera.
       </p>

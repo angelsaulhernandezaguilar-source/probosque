@@ -316,6 +316,12 @@ const dictamenDe = (s, tipo) => s.dictamenes?.find((d) => d.tipo === tipo);
 // HU-2.3-01: Manejo Forestal Sustentable (RO MFS 8.1.1.3), Restauración Hidrológico-Forestal (RO RHF 8.1.1.1)
 // y Plantaciones Sustentables (RO PS 10.1 f) llevan dictamen técnico además del jurídico
 const PROGRAMAS_CON_DICTAMEN_TECNICO = ["manejo-forestal", "restauracion", "plantaciones"];
+// Nombres de los tipos de plantación del FO-PB-501A (concepto I de Plantaciones)
+const TIPO_PLANTACION = {
+  plantacionMaderable: "maderable", plantacionNavidena: "navideña", plantacionAgave: "agave",
+  plantacionCelulosico: "celulósico", plantacionDendroenergeticos: "dendroenergéticos", plantacionFollaje: "follaje",
+  plantacionBiocombustible: "biocombustible", plantacionOtros: "otros", sistemasAgroforestales: "sistemas agroforestales",
+};
 // HU-2.2-02: programas cuyo dictamen técnico parte de la visita de campo de la Delegación (Diagnóstico Técnico)
 const PROGRAMAS_CON_VISITA = ["restauracion", "plantaciones"];
 const conVisita = (s) => PROGRAMAS_CON_VISITA.includes(s?.programa);
@@ -338,7 +344,7 @@ function RutaDictamenTecnico() {
       // "plantacionMaderable" → "maderable 2 ha"
       const tipos = Object.entries(r)
         .filter(([campo, valor]) => /^(plantacion[A-Z]|sistemasAgroforestales)/.test(campo) && Number(valor) > 0)
-        .map(([campo, valor]) => `${campo.replace(/^plantacion/, "").replace(/([A-Z])/g, " $1").trim().toLowerCase()} ${valor} ha`);
+        .map(([campo, valor]) => `${TIPO_PLANTACION[campo] ?? campo} ${valor} ha`);
       return [
         ["Concepto de apoyo", CONCEPTOS.find((c) => c.id === r.concepto)?.nombre ?? "—"],
         ["Superficie que solicitó", Number(r.superficie) > 0 ? `${r.superficie} ha` : "—"],
