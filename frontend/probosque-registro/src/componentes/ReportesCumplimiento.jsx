@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAlmacen } from "../estado/Almacen";
+import { reporteCumplimientoDe } from "../utilidades/documentos";
+import { pdfComoArchivo } from "../utilidades/pdf";
 import { fechaLarga, hoyISO } from "../utilidades/reglas";
 import { mesLargo, periodosPendientes, validarReporte } from "../utilidades/seguimiento";
 import ZonaArchivo from "./ZonaArchivo";
@@ -8,10 +10,11 @@ import "./ReportesCumplimiento.css";
 
 // HU-3.1-01 · La persona beneficiaria carga, envía y consulta sus reportes de cumplimiento con sus soportes.
 // Aparece en "Mis solicitudes" cuando el contrato ya está formalizado (HU-2.8-01).
-const VACIO = { tipo: "PERIODICO", periodo: "", actividades: "" };
+// formato = "SISTEMA": se llena aquí y el sistema genera el PDF · "PROPIO": la persona sube su PDF
+const VACIO = { tipo: "PERIODICO", periodo: "", actividades: "", recorridos: "", superficie: "", incidencias: "", formato: "SISTEMA" };
 
 export default function ReportesCumplimiento({ solicitudId }) {
-  const { leerMisReportes, enviarReporte } = useAlmacen();
+  const { leerMisReportes, enviarReporte, solicitudes } = useAlmacen();
   const [datosContrato, setDatosContrato] = useState(undefined); // undefined = cargando
   const [abierto, setAbierto] = useState(false);
   const [datos, setDatos] = useState(VACIO);
@@ -54,7 +57,15 @@ export default function ReportesCumplimiento({ solicitudId }) {
 
   const enviar = async (e) => {
     e.preventDefault();
-    const reporte = { ...datos, archivo: archivo[0], soportes };
+    // Con el formato del sistema, el PDF se arma aquí mismo con lo que se capturó
+    const generado =
+      datos.formato === "SISTEMA" && datos.actividades.trim()
+        ? await pdfComoArchivo(reporteCumplimientoDe({
+            ...datos, solicitud: solicitudes.find((s) => s.id === solicitudId),
+            periodoTexto: datos.tipo === "FINAL" ? "" : mesLargo(datos.periodo), hoy: hoyISO(),
+          }))
+        : archivo[0];
+    const reporte = { ...datos, archivo: generado, soportes };
     const nuevos = validarReporte(reporte);
     setErrores(nuevos);
     if (Object.keys(nuevos).length) return;
@@ -146,11 +157,40 @@ export default function ReportesCumplimiento({ solicitudId }) {
               />
               {errores.actividades && <small className="db-error">{errores.actividades}</small>}
             </div>
-            <div className="app-campo db-ancho">
-              <label htmlFor="rc-archivo">Reporte en el formato establecido (PDF)</label>
-              <ZonaArchivo id="rc-archivo" archivos={archivo} accept=".pdf" invalida={Boolean(errores.archivo)} onCambiar={setArchivo} />
-              {errores.archivo && <small className="db-error">{errores.archivo}</small>}
-            </div>
+            {datos.formato === "SISTEMA" ? (
+              <>
+                <div className="app-campo">
+                  <label htmlFor="rc-recorridos">Recorridos o días de trabajo</label>
+                  <input id="rc-recorridos" type="number" min="0" value={datos.recorridos}
+                    onChange={(e) => setDatos({ ...datos, recorridos: e.target.value })} />
+                </div>
+                <div className="app-campo">
+                  <label htmlFor="rc-superficie">Superficie atendida (ha, opcional)</label>
+                  <input id="rc-superficie" type="number" min="0" step="0.01" value={datos.superficie}
+                    onChange={(e) => setDatos({ ...datos, superficie: e.target.value })} />
+                </div>
+                <div className="app-campo db-ancho">
+                  <label htmlFor="rc-incidencias">Incidencias o problemas encontrados (opcional)</label>
+                  <textarea id="rc-incidencias" rows={2} value={datos.incidencias}
+                    onChange={(e) => setDatos({ ...datos, incidencias: e.target.value })} />
+                </div>
+                <p className="db-ancho rc-nota">
+                  Al enviar, el sistema genera tu reporte en PDF con estos datos.{" "}
+                  <button type="button" className="app-enlace" onClick={() => setDatos({ ...datos, formato: "PROPIO" })}>
+                    Prefiero subir mi propio PDF
+                  </button>
+                </p>
+              </>
+            ) : (
+              <div className="app-campo db-ancho">
+                <label htmlFor="rc-archivo">Reporte en el formato establecido (PDF)</label>
+                <ZonaArchivo id="rc-archivo" archivos={archivo} accept=".pdf" invalida={Boolean(errores.archivo)} onCambiar={setArchivo} />
+                {errores.archivo && <small className="db-error">{errores.archivo}</small>}
+                <button type="button" className="app-enlace" onClick={() => setDatos({ ...datos, formato: "SISTEMA" })}>
+                  Mejor llenar el formato aquí
+                </button>
+              </div>
+            )}
             <div className="app-campo db-ancho">
               <label htmlFor="rc-soportes">Soportes: fotos o documentos (PDF, JPG o PNG)</label>
               <ZonaArchivo

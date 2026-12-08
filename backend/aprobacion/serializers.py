@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal, InvalidOperation
 
 from rest_framework import serializers
@@ -195,6 +196,10 @@ class DiagnosticoTecnicoSerializer(serializers.ModelSerializer):
     evidencias = EvidenciaDiagnosticoSerializer(many=True, read_only=True)
     superficie_verificada = serializers.SerializerMethodField()
     plantas = serializers.SerializerMethodField()
+    # Las dos capas del mapa en GeoJSON y qué tanto se enciman
+    poligono = serializers.SerializerMethodField()
+    poligono_declarado = serializers.SerializerMethodField()
+    coincidencia = serializers.FloatField(read_only=True)
 
     class Meta:
         model = DiagnosticoTecnico
@@ -202,7 +207,14 @@ class DiagnosticoTecnicoSerializer(serializers.ModelSerializer):
             'solicitud', 'folio', 'fecha_visita', 'tecnico', 'zona_climatica', 'tipo_vegetacion', 'cobertura_arborea',
             'sobrevivencia', 'archivo_poligono', 'superficie_poligono', 'respuestas', 'observaciones', 'resultado',
             'motivos', 'registrado_el', 'superficies', 'evidencias', 'superficie_verificada', 'plantas',
+            'desviaciones', 'poligono', 'poligono_declarado', 'coincidencia',
         ]
+
+    def get_poligono(self, diagnostico):
+        return json.loads(diagnostico.poligono.geojson) if diagnostico.poligono else None
+
+    def get_poligono_declarado(self, diagnostico):
+        return json.loads(diagnostico.poligono_declarado.geojson) if diagnostico.poligono_declarado else None
 
     def get_superficie_verificada(self, diagnostico):
         return diagnostico.superficie_verificada()
@@ -226,6 +238,7 @@ class RegistrarDiagnosticoSerializer(serializers.Serializer):
     cobertura_arborea = serializers.DecimalField(max_digits=5, decimal_places=2)
     sobrevivencia = serializers.DecimalField(max_digits=5, decimal_places=2, required=False, allow_null=True)
     observaciones = serializers.CharField(required=False, allow_blank=True)
+    desviaciones = serializers.CharField(required=False, allow_blank=True)
     respuestas = serializers.JSONField(help_text='{"SELECCION": {"b": true, "e": true}, "PRIORIZACION": {"a": false}}')
     superficies = serializers.JSONField(help_text='{"BOSQUES_AGUA": 3.5, "PRESERVACION": 2}')
     archivo_poligono = serializers.FileField(required=False, help_text='Poligonal levantada en campo.')

@@ -152,8 +152,12 @@ class DiagnosticoTecnico(models.Model):
     archivo_poligono = models.FileField(upload_to='diagnosticos/poligonos/%Y/')
     poligono = models.MultiPolygonField(srid=4326, editable=False)
     superficie_poligono = models.DecimalField(max_digits=10, decimal_places=2, editable=False)
+    # Lo que el solicitante declaró antes de la visita: se conserva para pintar las dos capas (declarado y campo)
+    poligono_declarado = models.MultiPolygonField(srid=4326, null=True, blank=True, editable=False)
     respuestas = models.JSONField(default=dict, blank=True)  # {"SELECCION": {"b": true}, "PRIORIZACION": {...}}
     observaciones = models.TextField(blank=True)
+    # Desviaciones: lo que en campo NO coincide con lo declarado (superficie, ubicación, vegetación...)
+    desviaciones = models.TextField(blank=True)
     resultado = models.CharField(max_length=12, choices=Resultado.choices, editable=False)
     motivos = models.JSONField(default=list, blank=True, editable=False)  # criterios que no cumplió
     registrado_el = models.DateField(default=timezone.localdate, editable=False)
@@ -173,6 +177,17 @@ class DiagnosticoTecnico(models.Model):
 
     def superficie_verificada(self):
         return sum(self.hectareas_por_concepto().values(), Decimal(0))
+
+    def coincidencia(self):
+        """Porcentaje del polígono declarado que cae dentro del levantado en campo (PostGIS intersection).
+        100 = coinciden; None si no hay polígono declarado."""
+        if not self.poligono_declarado or not self.poligono:
+            return None
+        declarado = hectareas(self.poligono_declarado)
+        if not declarado:
+            return None
+        comun = hectareas(self.poligono_declarado.intersection(self.poligono))
+        return round(float(comun) / float(declarado) * 100, 1)
 
     def plantas(self):
         """RO 10.1 s): {'por_ha': (min, max), 'hectareas', 'minimo', 'maximo'} o None si no lleva planta."""
@@ -362,6 +377,9 @@ def registrar_diagnostico(solicitud, datos, superficies, fotos, archivo_poligono
         diagnostico.save(update_fields=['resultado', 'motivos'])
         # La poligonal de campo es la definitiva: el mapa y el cruce de sobreposiciones ya la usan
         if archivo_poligono is not None:
+            if diagnostico.poligono_declarado is None and solicitud.poligono:
+                diagnostico.poligono_declarado = solicitud.poligono  # se guarda una sola vez: lo original
+                diagnostico.save(update_fields=['poligono_declarado'])
             solicitud.poligono = diagnostico.poligono
             solicitud.ubicacion = diagnostico.poligono.centroid
             solicitud.save(update_fields=['poligono', 'ubicacion'])

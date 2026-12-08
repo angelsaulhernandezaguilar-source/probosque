@@ -30,6 +30,7 @@ import VerificacionFinal from "./paginas/VerificacionFinal";
 import ColaComite from "./paginas/ColaComite";
 import CierreExpedientes from "./paginas/CierreExpedientes";
 import ListaOficial from "./paginas/ListaOficial";
+import Nomina from "./paginas/Nomina";
 import Expediente from "./paginas/Expediente";
 import { apoyoDe, estadoConvocatoria, fechaLarga, hoyISO, pesos, solicitudDelMismoPredio } from "./utilidades/reglas";
 import DictamenTecnico from "./vistas/DictamenTecnico";
@@ -588,6 +589,7 @@ export default function App() {
               <Route path="/ministraciones" element={<Protegida roles={[COMITE]}><Ministraciones /></Protegida>} />
               <Route path="/solicitudes-cheque" element={<Protegida roles={[SERVICIOS]}><SolicitudesCheque /></Protegida>} />
               <Route path="/pagos" element={<Protegida roles={[FINANZAS]}><Pagos /></Protegida>} />
+              <Route path="/nomina" element={<Protegida roles={[FINANZAS, PRESIDENTE, COMITE]}><Nomina /></Protegida>} />
               <Route path="/pagos-disponibles" element={<Protegida roles={[DELEGACION]}><PagosDisponibles /></Protegida>} />
               <Route path="/reintegros" element={<Protegida roles={[JURIDICO]}><Reintegros /></Protegida>} />
               {/* Restauración Hidrológico-Forestal · técnico de campo de la Delegación Regional */}

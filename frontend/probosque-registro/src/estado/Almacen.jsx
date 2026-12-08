@@ -822,6 +822,7 @@ export function ProveedorAlmacen({ children }) {
       datos.append("cobertura_arborea", d.coberturaArborea);
       if (d.sobrevivencia !== "" && d.sobrevivencia !== null) datos.append("sobrevivencia", d.sobrevivencia);
       datos.append("observaciones", d.observaciones ?? "");
+      datos.append("desviaciones", d.desviaciones ?? "");
       datos.append("respuestas", JSON.stringify(d.respuestas)); // multipart no manda objetos: va como texto JSON
       datos.append("superficies", JSON.stringify(d.superficies));
       if (d.archivoPoligono) datos.append("archivo_poligono", d.archivoPoligono);

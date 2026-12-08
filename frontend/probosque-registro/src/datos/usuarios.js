@@ -77,6 +77,7 @@ export const SECCIONES = [
   { a: "/ministraciones", texto: "Ministraciones", roles: [ROLES.COMITE] }, // HU-4.1-01 esquema de pago
   { a: "/solicitudes-cheque", texto: "Solicitudes de cheque", roles: [ROLES.SERVICIOS] }, // HU-4.1-02 soportes
   { a: "/pagos", texto: "Pagos", roles: [ROLES.FINANZAS] }, // HU-4.1-03 cheque o depósito
+  { a: "/nomina", texto: "Nómina", roles: [ROLES.FINANZAS, ROLES.PRESIDENTE] }, // ministraciones como nómina
   { a: "/pagos-disponibles", texto: "Pagos disponibles", roles: [ROLES.DELEGACION] }, // HU-4.1-04 aviso
   { a: "/reintegros", texto: "Reintegros", roles: [ROLES.JURIDICO] }, // HU-4.2-01
 ];

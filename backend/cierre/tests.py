@@ -186,6 +186,16 @@ class DiagnosticoTecnicoTests(BaseRestauracion):
         self.assertEqual(self.solicitud.apoyo['total'], 16500.0)  # ya con lo verificado: 3 × 3,500 + 2 × 3,000
         self.assertIsNotNone(self.solicitud.poligono)  # la poligonal de campo es la definitiva
 
+    def test_guarda_el_poligono_declarado_y_cuanto_coincide_con_el_de_campo(self):
+        from registro.geo import leer_poligono_subido
+        Solicitud.objects.filter(pk=self.solicitud.pk).update(poligono=leer_poligono_subido(geojson(PREDIO)))
+        r = self.diagnosticar(desviaciones='La cerca del lado norte está 20 m adentro.')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertIsNotNone(r.data['poligono_declarado'])  # capa 1: lo que se declaró
+        self.assertIsNotNone(r.data['poligono'])  # capa 2: lo levantado en campo
+        self.assertEqual(r.data['coincidencia'], 100.0)  # mismo polígono: coincide completo
+        self.assertEqual(r.data['desviaciones'], 'La cerca del lado norte está 20 m adentro.')
+
     def test_cobertura_alta_y_sobrevivencia_baja_no_son_factibles(self):
         r = self.diagnosticar(cobertura_arborea='60', sobrevivencia='50')
         self.assertEqual(r.data['resultado'], 'NO_FACTIBLE')

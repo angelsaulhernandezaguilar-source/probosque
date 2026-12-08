@@ -449,7 +449,11 @@ export function diagnosticoTecnicoDe({ solicitud, convocatoria, diagnostico, gui
       ...seccionesDeTablas(guia?.listas, diagnostico.respuestas),
       {
         titulo: "Resultado de campo",
-        filas: [["Resultado", factible ? "FACTIBLE" : "NO FACTIBLE"]],
+        filas: [
+          ["Resultado", factible ? "FACTIBLE" : "NO FACTIBLE"],
+          ...(diagnostico.coincidencia != null ? [["Coincidencia con lo declarado", `${diagnostico.coincidencia}% del polígono`]] : []),
+          ["Desviaciones", diagnostico.desviaciones || "Ninguna: lo verificado coincide con lo declarado."],
+        ],
         lista: diagnostico.motivos ?? [],
         parrafos: [
           diagnostico.observaciones || "Sin observaciones.",
@@ -711,5 +715,43 @@ export function informeFinalDe(cierre) {
     ],
     firmas: ["Presidencia del Comité", "Secretaría Técnica del Comité"],
     pie: "Informe generado por el sistema con los datos del expediente al momento del cierre.",
+  };
+}
+
+// Formato simple del reporte de cumplimiento (HU-3.1-01): la persona beneficiaria llena unos cuantos campos
+// en la pantalla y el sistema arma el PDF. Ya no necesita descargar, llenar y escanear un formato.
+export function reporteCumplimientoDe({ solicitud, tipo, periodoTexto, actividades, recorridos, superficie, incidencias, hoy }) {
+  const final = tipo === "FINAL";
+  const nombre = [solicitud?.nombres, solicitud?.apellidos, solicitud?.segundoApellido].filter(Boolean).join(" ");
+  return {
+    archivo: `${final ? "Informe_final" : "Reporte"}_${solicitud?.folio ?? "solicitud"}${final ? "" : `_${periodoTexto.replaceAll(" ", "_")}`}.pdf`,
+    titulo: final ? "Informe final de actividades" : "Reporte mensual de actividades",
+    subtitulo: final ? "Cumplimiento de las obligaciones del contrato" : `Periodo: ${periodoTexto}`,
+    folio: solicitud?.folioProyecto || solicitud?.folio,
+    fecha: fechaLarga(hoy),
+    secciones: [
+      {
+        titulo: "Persona beneficiaria",
+        filas: filas([
+          ["Nombre", nombre],
+          ["Folio de la solicitud", solicitud?.folio],
+          ["Folio de proyecto", solicitud?.folioProyecto],
+          ["Municipio", solicitud?.municipio],
+        ]),
+      },
+      {
+        titulo: "Lo que se hizo",
+        filas: filas([
+          ["Recorridos o días de trabajo", recorridos ? String(recorridos) : ""],
+          ["Superficie atendida", superficie ? `${superficie} ha` : ""],
+        ]),
+        parrafos: [actividades],
+      },
+      ...(incidencias?.trim()
+        ? [{ titulo: "Incidencias o problemas encontrados", parrafos: [incidencias] }]
+        : []),
+    ],
+    firmas: [nombre || "Persona beneficiaria"],
+    pie: "Reporte generado por el sistema con lo que capturó la persona beneficiaria. Las fotos van como soportes.",
   };
 }

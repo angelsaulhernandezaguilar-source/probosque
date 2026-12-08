@@ -288,6 +288,7 @@ class DiagnosticoViewSet(viewsets.ViewSet):
         archivo = d.pop('archivo_poligono', None)
         d.setdefault('sobrevivencia', None)
         d.setdefault('observaciones', '')
+        d.setdefault('desviaciones', '')
         try:
             diagnostico = registrar_diagnostico(solicitud, d, superficies, fotos, archivo)
         except DjangoValidationError as error:

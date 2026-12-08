@@ -4,6 +4,7 @@ import { ETIQUETA_ESTADO } from "../datos/catalogos";
 import { useAlmacen } from "../estado/Almacen";
 import { fechaHora } from "../utilidades/documentos";
 import { fechaLarga, pesos } from "../utilidades/reglas";
+import MapaPredio from "../componentes/MapaPredio";
 import { DetalleSolicitud } from "./Estatus";
 import "./Listados.css";
 import "./Pestanas.css";
@@ -131,7 +132,14 @@ export default function Expediente() {
             <article className="exp-bloque">
               <h2 className="app-subtitulo">Diagnóstico técnico de campo · {e.diagnostico.resultado}</h2>
               <p>Visita del {fechaLarga(e.diagnostico.fecha_visita)} por {e.diagnostico.tecnico}</p>
-              {e.diagnostico.observaciones && <p>Desviaciones u observaciones: {e.diagnostico.observaciones}</p>}
+              {e.diagnostico.poligono_declarado && (
+                <>
+                  <MapaPredio poligono={e.diagnostico.poligono_declarado} capaCampo={e.diagnostico.poligono} alto={240} mostrarDelegaciones={false} />
+                  <p>El polígono de campo cubre el {e.diagnostico.coincidencia}% de lo declarado.</p>
+                </>
+              )}
+              {e.diagnostico.desviaciones && <p><strong>Desviaciones:</strong> {e.diagnostico.desviaciones}</p>}
+              {e.diagnostico.observaciones && <p>Observaciones: {e.diagnostico.observaciones}</p>}
               <p>
                 <Link to={`/documento/diagnostico/${solicitud.folio}`}>Ver el diagnóstico en PDF</Link>
                 {e.diagnostico.evidencias?.length > 0 && ` · ${e.diagnostico.evidencias.length} foto(s) de evidencia`}

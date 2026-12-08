@@ -11,7 +11,8 @@ import { DELEGACIONES_FORESTALES, colorDeDelegacion, delegacionDelPredio } from 
 // Por omisión también pinta (en todas las pantallas: Recepción, Dictámenes, Campo, Estatus…) las 9 Delegaciones Regionales Forestales debajo del predio,
 // cada una de su color, con su nombre al pasar el mouse y su oficina y municipios al hacer clic.
 // Si no se dice cuál resaltar, se resalta la delegación donde cae el predio.
-export default function MapaPredio({ poligono, alto = 300, mostrarDelegaciones = true, delegacionResaltada }) {
+// capaCampo (opcional): segundo polígono, el levantado en campo, en naranja punteado encima del declarado.
+export default function MapaPredio({ poligono, capaCampo = null, alto = 300, mostrarDelegaciones = true, delegacionResaltada }) {
   const contenedor = useRef(null);
   const resaltada = delegacionResaltada ?? delegacionDelPredio(poligono)?.nombre ?? null;
 
@@ -52,9 +53,17 @@ export default function MapaPredio({ poligono, alto = 300, mostrarDelegaciones =
       style: { color: "#1c4a37", weight: 3, fillColor: "#8fc49a", fillOpacity: 0.6 },
       interactive: false, // los clics pasan a la delegación que está debajo
     }).addTo(mapa);
-    mapa.fitBounds(capa.getBounds(), { padding: [24, 24] });
+    const limites = capa.getBounds();
+    if (capaCampo) {
+      const campo = L.geoJSON(capaCampo, {
+        style: { color: "#c2410c", weight: 3, dashArray: "6 6", fillColor: "#fdba74", fillOpacity: 0.35 },
+        interactive: false,
+      }).addTo(mapa);
+      limites.extend(campo.getBounds());
+    }
+    mapa.fitBounds(limites, { padding: [24, 24] });
     return () => mapa.remove(); // al cambiar de solicitud se destruye el mapa anterior
-  }, [poligono, mostrarDelegaciones, resaltada]);
+  }, [poligono, capaCampo, mostrarDelegaciones, resaltada]);
 
   if (!poligono) {
     return <p className="mapa-vacio">Esta solicitud no tiene polígono georreferenciado.</p>;
@@ -68,6 +77,12 @@ export default function MapaPredio({ poligono, alto = 300, mostrarDelegaciones =
         role="img"
         aria-label="Mapa con el polígono del predio"
       />
+      {capaCampo && (
+        <ul className="mapa-leyenda" aria-label="Capas del predio">
+          <li><span className="mapa-leyenda-color" style={{ background: "#8fc49a" }} />Declarado en la solicitud</li>
+          <li><span className="mapa-leyenda-color" style={{ background: "#fdba74", outline: "2px dashed #c2410c" }} />Levantado en campo</li>
+        </ul>
+      )}
       {/* Leyenda fuera del mapa para no taparlo */}
       {mostrarDelegaciones && (
         <ul className="mapa-leyenda" aria-label="Delegaciones Regionales Forestales">

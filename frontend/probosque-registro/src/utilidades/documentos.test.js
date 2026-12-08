@@ -105,9 +105,9 @@ describe("pantallas por rol", () => {
     expect(rutas({ rol: ROLES.TECNICO })).toEqual(["/", "/dictamen-tecnico", "/seguimiento"]);
     expect(rutas({ rol: ROLES.VIVERO })).toEqual(["/", "/planta"]);
     expect(rutas({ rol: ROLES.SERVICIOS })).toEqual(["/", "/solicitudes-cheque"]);
-    expect(rutas({ rol: ROLES.FINANZAS })).toEqual(["/", "/pagos"]);
+    expect(rutas({ rol: ROLES.FINANZAS })).toEqual(["/", "/pagos", "/nomina"]);
     expect(rutas({ rol: ROLES.VOCAL })).toEqual(["/", "/mi-cola"]);
-    expect(rutas({ rol: ROLES.PRESIDENTE })).toEqual(["/", "/cola-comite", "/beneficiarios", "/cierre"]);
+    expect(rutas({ rol: ROLES.PRESIDENTE })).toEqual(["/", "/cola-comite", "/beneficiarios", "/cierre", "/nomina"]);
   });
 
   it("hay una cuenta de ventanilla por cada delegación", () => {

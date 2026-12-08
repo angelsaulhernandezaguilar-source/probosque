@@ -161,6 +161,7 @@ const VACIO = {
   coberturaArborea: "",
   sobrevivencia: "",
   observaciones: "",
+  desviaciones: "",
 };
 
 // Formulario del diagnóstico. Si ya existe se precarga para corregirlo (mientras no haya dictamen técnico).
@@ -193,6 +194,7 @@ function FormularioDiagnostico({ solicitud, onCerrar, onGuardado }) {
             coberturaArborea: d.cobertura_arborea,
             sobrevivencia: d.sobrevivencia ?? "",
             observaciones: d.observaciones,
+            desviaciones: d.desviaciones ?? "",
           });
           setSuperficies(Object.fromEntries(d.superficies.map((x) => [x.concepto, x.hectareas])));
           setRespuestas(d.respuestas ?? {});
@@ -293,8 +295,19 @@ function FormularioDiagnostico({ solicitud, onCerrar, onGuardado }) {
         </div>
       )}
 
-      <h3 className="app-subtitulo">Polígono {existente ? "levantado en campo" : "del registro"}</h3>
-      <MapaPredio poligono={solicitud.poligono} alto={280} />
+      <h3 className="app-subtitulo">Polígono {existente ? "declarado y levantado en campo" : "del registro"}</h3>
+      {/* Dos capas: verde = lo que se declaró al registrar · naranja punteado = lo que se midió en campo */}
+      <MapaPredio
+        poligono={existente?.poligono_declarado ?? solicitud.poligono}
+        capaCampo={existente?.poligono_declarado ? existente.poligono : null}
+        alto={280}
+      />
+      {existente?.coincidencia != null && (
+        <p className={`app-aviso ${existente.coincidencia < 90 ? "app-aviso--alerta" : ""}`} role="status">
+          El polígono de campo cubre el {existente.coincidencia}% de lo declarado
+          {existente.coincidencia < 90 ? ": hay una desviación, anótala abajo." : "."}
+        </p>
+      )}
 
       <form onSubmit={guardar} noValidate>
         <fieldset disabled={bloqueado || guardando} className="dc-fieldset">
@@ -426,6 +439,10 @@ function FormularioDiagnostico({ solicitud, onCerrar, onGuardado }) {
               <ZonaArchivo id="dc-fotos" archivos={fotos} accept=".jpg,.jpeg,.png" multiple onCambiar={setFotos}
                 invalida={Boolean(errores.fotos)} />
               <Error de="fotos" />
+            </div>
+            <div className="app-campo fo-ancho">
+              <label htmlFor="dc-desviaciones">Desviaciones: ¿qué no coincide con lo declarado? (superficie, ubicación, vegetación…)</label>
+              <textarea rows="3" placeholder="Si todo coincide, déjalo vacío." {...campo("desviaciones")} />
             </div>
             <div className="app-campo fo-ancho">
               <label htmlFor="dc-observaciones">Observaciones</label>
