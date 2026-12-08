@@ -177,3 +177,32 @@ class MantenimientoNavidenoTests(BaseFinanzas):
         r = self.asignar('70-30')
         self.assertEqual(r.status_code, 400)
         self.assertIn('no recibe recurso económico', str(r.data))
+
+
+class EscenarioPlantacionesTests(BaseFinanzas):
+    """El comando escenario_plantaciones recorre el trámite completo por la API (lo que se le enseña al profesor)."""
+    programa = 'plantaciones'
+
+    def correr(self, ejecutado):
+        from io import StringIO
+
+        from django.core.management import call_command
+        salida = StringIO()
+        call_command('escenario_plantaciones', ejecutado=Decimal(ejecutado), stdout=salida)
+        self.assertIn('terminado: sí', salida.getvalue(), salida.getvalue())
+        solicitud = Solicitud.objects.get(folio_proyecto__endswith='-E')
+        return solicitud, sum(m.importe for m in solicitud.ministraciones.filter(estado='PAGADA')), salida.getvalue()
+
+    def test_con_85_por_ciento_se_paga_la_parte_proporcional(self):
+        solicitud, pagado, salida = self.correr(85)
+        self.assertEqual((solicitud.monto_aprobado, pagado), (Decimal('30000'), Decimal('25500')))  # RO PS 7.2
+        self.assertEqual(salida.count('Regla comprobada'), 4)  # monto, septiembre, tope de planta y verificación
+
+    def test_con_100_por_ciento_se_paga_completo(self):
+        solicitud, pagado, _ = self.correr(100)
+        self.assertEqual(pagado, solicitud.monto_aprobado)
+
+    def test_con_menos_de_70_no_hay_segunda_ministracion(self):
+        solicitud, pagado, salida = self.correr(55)
+        self.assertEqual(pagado, Decimal('21000'))  # solo la primera; RO PS 8.1.9 c: procede el reintegro
+        self.assertIn('Corresponde el reintegro', salida)

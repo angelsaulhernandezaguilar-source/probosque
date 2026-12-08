@@ -62,7 +62,8 @@ ministración baja de $6,000 a $3,000. Con 55% no hay segunda y la Unidad Juríd
 | `backend/aprobacion/models.py` | `Formalizacion.clean()`: tope de la fecha límite |
 | `backend/seguimiento/models.py` | `Inspeccion.porcentaje_ejecutado` y `planta_distribuida` (migración `0002_verificacion_plantaciones`), `revisar_verificacion_ps` y `ValePlanta.revisar_planta_ps` |
 | `backend/finanzas/models.py` | `motivos_segunda_ps`, `segunda_ajustada_ps`, `ajustar_segunda_ps` y la regla del concepto III en `asignar_esquema` |
-| `backend/finanzas/tests_plantaciones.py` | 15 pruebas; cada una cita la regla que revisa |
+| `backend/finanzas/tests_plantaciones.py` | 18 pruebas; cada una cita la regla que revisa |
+| `backend/aprobacion/management/commands/escenario_plantaciones.py` | El escenario completo (sección 4) |
 | `frontend/.../utilidades/plantaciones.js` | Las mismas reglas en el navegador, para avisar antes de enviar (con sus pruebas) |
 | `frontend/.../paginas/Seguimiento.jsx`, `EntregaPlanta.jsx`, `Formalizacion.jsx` | Los campos y avisos nuevos |
 
@@ -97,7 +98,64 @@ Son lecturas de las RO que el equipo tomó para poder programar; si PROBOSQUE di
 
 ---
 
-## 4. Lo que falta de Plantaciones
+## 4. Escenario completo y observaciones del profesor
+
+**Idea central:** un solo comando lleva una solicitud de Plantaciones desde el registro hasta el último pago,
+usando la API igual que el portal, y en el camino intenta lo que las RO prohíben para mostrar que el sistema lo
+detiene con el motivo escrito.
+
+```bash
+docker compose exec backend python manage.py escenario_plantaciones                  # 85% ejecutado: ajuste
+docker compose exec backend python manage.py escenario_plantaciones --ejecutado 100  # se paga completo
+docker compose exec backend python manage.py escenario_plantaciones --ejecutado 55   # sin segunda: reintegro
+```
+
+Usa 3 ha del concepto I (2 maderables y 1 navideña). Así se suman los montos:
+
+| Ejecutado en campo | Aprobado | Primera (70%) | Segunda | Apoyo final |
+|---|---|---|---|---|
+| 100% | $30,000 | $21,000 | $9,000 | $30,000 |
+| 85% | $30,000 | $21,000 | $4,500 (parte proporcional) | $25,500 |
+| 55% | $30,000 | $21,000 | no se paga: reintegro | $21,000 ya pagados |
+
+Reglas que el escenario comprueba (el sistema contesta con el motivo): el Comité no aprueba un monto distinto al
+de las RO, la fecha límite no pasa del último día hábil de septiembre, el vale no ampara más planta que la tabla,
+la segunda ministración no se turna sin la verificación final y, con menos del 70%, no hay segunda ministración.
+
+### Observaciones del profesor frente a Plantaciones
+
+✅ comprobado con el escenario · 🟢 pantalla general del portal (viene de la rama de Restauración, no depende del
+programa) · ⏳ falta para Plantaciones
+
+| Observación | Estado | Cómo queda en Plantaciones |
+|---|---|---|
+| Que la historia de usuario concuerde con la implementación | ✅ | [`HISTORIAS_PS.md`](HISTORIAS_PS.md): las 38 necesidades con su historia y su estado |
+| Escenario completo de principio a fin | ✅ | `escenario_plantaciones` |
+| Script para ver cómo se suman los montos | ✅ | El mismo comando, con `--ejecutado` (tabla de arriba) |
+| Script de estadísticas | ⏳ | El comando `estadisticas` se quitó junto con el módulo 5; regresa con esa rama |
+| Revisar escenarios de cada programa | ✅ | Plantaciones tiene el suyo; Restauración usa `escenario_completo` |
+| Cola de atención del Comité | ✅ | El expediente se asigna a un integrante y el listado no se aprueba sin su voto |
+| Dictámenes aprobados y que el monto concuerde | ✅ | El listado rechaza un monto distinto a tarifa × superficie |
+| Número del criterio de priorización para ir sumando | ⏳ | Plantaciones aún no tiene dictamen técnico, así que no hay puntaje que sumar (RO 8.1.2) |
+| Desempate por fecha y hora de la solicitud | 🟢 | El listado ordena por `recibida_en`; sin puntaje, en Plantaciones ese es hoy el único orden |
+| Rol Presidencia y cierre de acciones del Comité | ⏳ | La cuenta `presidente@` existe; el cierre es del módulo 5 |
+| Flujo y reglas de operación | ✅ | Secciones 1 y 3 de este documento |
+| Todo lo generado se revisa en el expediente | 🟢 | `/#/expediente/<folio>`, la carpeta con pestañas |
+| Ministraciones como una nómina | 🟢 | Pantalla Nómina; el escenario paga las dos ministraciones con comprobante |
+| Avisar que hay dinero, listado de pagados y comprobante | ✅ | Paso "Ventanilla avisa que hay dinero" del escenario |
+| Contrato: obligaciones según el programa | ✅ | Cláusulas de Plantaciones y tope de septiembre en la formalización |
+| Firma con botón e identificador; en firma, firmado y PDF guardado | ✅ | Paso "Beneficiario firma con el botón" (huella SHA-256) |
+| Formato de reporte simple | 🟢 | En Plantaciones solo se usa el informe final (aviso de término) |
+| Solicitudes como un folder con pestañas | 🟢 | El mismo expediente con pestañas |
+| Anotar desviaciones de la parte técnica | ⏳ | La verificación final ya guarda observaciones y el porcentaje; el campo de desviaciones está en la visita de campo, que es solo de Restauración |
+| Visita de campo con mapa, checklist y otra capa | ⏳ | Existe para Restauración; falta abrirla a Plantaciones (necesidades 11, 16 y 22) |
+
+Las pantallas marcadas 🟢 no se revisaron una por una en el navegador con un expediente de Plantaciones; el
+escenario deja uno listo para hacerlo (`PS-...`, cuenta `escenario-plantaciones-N@datos-prueba.mx`).
+
+---
+
+## 5. Lo que falta de Plantaciones
 
 > **Orden de fusión:** esta rama está montada sobre `restauracion-hidrologico` (PR de Restauración) para no chocar
 > con ella. Ese PR entra primero a `main`; después entra este, ya sin conflictos entre los dos. Las cláusulas del

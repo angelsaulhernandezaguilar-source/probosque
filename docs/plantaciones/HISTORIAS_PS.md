@@ -26,22 +26,22 @@ donde la historia general no coincide del todo con las RO de Plantaciones.
 | 2 | Dirección General | Conocer la situación del programa | HU-5.1-01 | ⏳ módulo 5 (informe estadístico) |
 | 3 | Solicitante | Entregar la solicitud única con documentos | HU-1.2-01 | 🆕 ahora valida concepto y superficie |
 | 4 | Solicitante | Saber qué falta y subsanar en 5 días hábiles | HU-2.1-01 | ✅ |
-| 5 | Solicitante | Consultar estatus y listados | HU-2.6-01 | 🟡 estatus con folio; la lista oficial pública llega con la rama de Restauración |
+| 5 | Solicitante | Consultar estatus y listados | HU-2.6-01 | ✅ estatus con folio y lista oficial pública (sin datos personales) |
 | 6 | Solicitante | Recibir vale y recoger la planta (30 días, carta compromiso) | HU-3.3-01 | 🆕 con tope de planta |
 | 7 | Solicitante | Firmar contrato y registrar CLABE | HU-2.8-01, HU-2.9-01 | 🟡 falta controlar los 10 días hábiles |
 | 8 | Solicitante | Avisar la conclusión antes de fin de septiembre | HU-3.1-01, HU-2.8-01 | 🆕 informe final y tope de septiembre |
 | 9 | Solicitante | Pedir su salida del Listado de Incumplidas | HU-4.2-01 | ❌ el bloqueo solo se quita en el admin |
 | 10 | Delegación | Recibir, cotejar y asignar folio | HU-1.2-02, HU-2.1-01 | ✅ |
-| 11 | Delegación | Programar la visita técnica | HU-2.2-01 | ⏳ rama de Restauración (visitas de campo) |
+| 11 | Delegación | Programar la visita técnica | HU-2.2-01 | ⏳ la visita de campo existe solo para Restauración; falta abrirla a Plantaciones |
 | 12 | Delegación | Remitir el expediente completo | HU-2.1-01 | ✅ al aceptar el cotejo pasa a dictamen |
 | 13 | Delegación | Notificar el resultado | HU-2.6-01 | 🟡 correo de alta; falta la notificación a los no factibles |
 | 14 | Delegación | Recabar la firma y controlar el plazo | HU-2.8-01 | 🟡 falta controlar los 10 días hábiles |
 | 15 | Delegación | Enviar el formato de verificación final | HU-3.2-01 | 🆕 FO-PB-509-A con porcentaje de ejecución |
-| 16 | Técnico de campo | Levantar el polígono y el diagnóstico | HU-1.3-01, HU-2.2-01 | 🟡 polígono sí; diagnóstico ⏳ rama de Restauración |
+| 16 | Técnico de campo | Levantar el polígono y el diagnóstico | HU-1.3-01, HU-2.2-01 | 🟡 polígono sí; el diagnóstico de campo solo existe para Restauración |
 | 17 | Técnico de campo | Verificar la ejecución y calcular el porcentaje | HU-3.2-01 | 🆕 |
 | 18 | Unidad Jurídica | Revisar legalidad y el Listado de Incumplidas | HU-2.4-01 | 🟡 el bloqueo impide registrar; falta la lista de causales |
 | 19 | Unidad Jurídica | Emitir el dictamen jurídico | HU-2.4-01 | ✅ |
-| 20 | Unidad Jurídica | Validar la plantilla del contrato | HU-2.7-01 | ⏳ cláusulas de Plantaciones en la rama de Restauración |
+| 20 | Unidad Jurídica | Validar la plantilla del contrato | HU-2.7-01 | ✅ cláusulas de Plantaciones en `clausulasContrato.js` |
 | 21 | Unidad Jurídica | Dar seguimiento al reintegro | HU-4.2-01 | ✅ |
 | 22 | Área responsable | Validar el polígono en el SIG y emitir el dictamen técnico | HU-2.2-01, HU-2.3-01 | ❌ pendiente para Plantaciones |
 | 23 | Área responsable | Integrar dictámenes y listado preliminar | HU-2.5-01 | 🟡 hoy solo con el dictamen jurídico |
@@ -61,7 +61,10 @@ donde la historia general no coincide del todo con las RO de Plantaciones.
 | 37 | Vivero | Inventario por especie y vales de salida | HU-3.3-01 | 🟡 vales con tope; el inventario no tiene historia |
 | 38 | Vivero | Registrar la entrega y el plazo | HU-3.3-01 | ✅ |
 
-Resumen: 12 ya cubiertas, 8 cubiertas con esta rama, 11 a medias, 4 que llegan con otras ramas y 3 sin cubrir.
+Resumen: 14 ya cubiertas, 8 cubiertas con esta rama, 10 a medias, 3 que llegan con otras ramas y 3 sin cubrir.
+
+El recorrido completo se comprueba con `python manage.py escenario_plantaciones` (ver la sección 4 del
+[README](README.md)).
 
 El estado de las necesidades que no toca esta rama se tomó del `CLAUDE.md` del repositorio y de las ramas abiertas
 del equipo; conviene confirmarlo con quien llevó cada módulo.
