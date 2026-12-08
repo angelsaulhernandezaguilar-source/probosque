@@ -276,10 +276,11 @@ class RevisionComite(models.Model):
 
 def repartir_cola():
     """Asigna los expedientes con dictamen jurídico favorable que nadie tiene, en orden de llegada, al
-    integrante con menos pendientes (si empatan, el primero de la lista). Regresa cuántos asignó."""
+    integrante que lleva menos expedientes asignados en total (si empatan, el primero de la lista): así a cada
+    quien le toca un número parejo aunque unos voten más rápido que otros. Regresa cuántos asignó."""
     nuevas = (Solicitud.objects.filter(estado=Solicitud.Estado.JURIDICO_FAVORABLE, revision_comite__isnull=True)
               .order_by('fecha_registro', 'recibida_en', 'id'))
-    carga = {c: RevisionComite.objects.filter(miembro=c, revisada_el__isnull=True).count() for c in CORREOS_COMITE}
+    carga = {c: RevisionComite.objects.filter(miembro=c).count() for c in CORREOS_COMITE}
     asignadas = 0
     for solicitud in nuevas:
         miembro = min(CORREOS_COMITE, key=lambda c: (carga[c], CORREOS_COMITE.index(c)))

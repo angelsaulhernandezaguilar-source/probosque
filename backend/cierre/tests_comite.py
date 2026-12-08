@@ -29,6 +29,12 @@ class ColaComiteTests(BaseFinanzas):
         cargas = [RevisionComite.objects.filter(miembro=c).count() for c in CORREOS_COMITE]
         self.assertEqual(sorted(cargas), [1, 1, 2, 2])  # 6 entre 4: nadie lleva más de uno de diferencia
         self.assertEqual(repartir_cola(), 0)  # lo ya asignado no se vuelve a repartir
+        # Aunque alguien ya votó todo lo suyo, el siguiente va a quien lleva menos en total
+        RevisionComite.objects.filter(miembro=CORREOS_COMITE[0]).update(voto='A_FAVOR', revisada_el=timezone.now())
+        self.nueva(7)
+        repartir_cola()
+        cargas = [RevisionComite.objects.filter(miembro=c).count() for c in CORREOS_COMITE]
+        self.assertEqual(sorted(cargas), [1, 2, 2, 2])
 
     def test_votar_en_contra_pide_motivo_y_queda_en_historial(self):
         s = self.nueva(1)
@@ -91,3 +97,16 @@ class CierreTests(BaseFinanzas):
         self.assertEqual(fila['folio_proyecto'], self.solicitud.folio_proyecto)
         for privado in ('nombre', 'nombres', 'correo', 'telefono', 'curp', 'clabe'):
             self.assertNotIn(privado, fila)
+
+
+class EscenarioCompletoTests(BaseFinanzas):
+    """El comando escenario_completo recorre todo el trámite por la API y termina con el expediente cerrado."""
+
+    def test_guardabosques_y_restauracion_de_principio_a_fin(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+        for programa in ('guardabosques', 'restauracion'):
+            salida = StringIO()
+            call_command('escenario_completo', programa=programa, stdout=salida)
+            self.assertIn('cerrado: sí', salida.getvalue(), salida.getvalue())
