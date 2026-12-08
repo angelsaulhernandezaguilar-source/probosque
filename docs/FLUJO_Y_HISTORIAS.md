@@ -45,8 +45,9 @@ La bitácora de todo lo que se agregó y cambió está en `docs/restauracion/CAM
 | 26 | Exportar el padrón de quienes concluyeron | Presidencia del Comité | Cierre → Cerrados | ⏸ En espera del módulo 5 | 5.3-01 |
 
 **Todo lo generado se revisa en un solo lugar:** `/#/expediente/<folio>` es el expediente como una carpeta
-con pestañas (Solicitud, Dictámenes, Contrato, Pagos, Seguimiento, Historial y cierre). Cada documento,
-comprobante, foto, reporte y firma tiene su enlace ahí.
+con pestañas (Solicitud, Dictámenes, Contrato, Pagos, Seguimiento e Historial). Cada documento,
+comprobante, foto, reporte y firma tiene su enlace ahí. Se llega desde el menú **Expedientes**, que tienen todos los
+roles que le agregan algo (menos el beneficiario y la Presidencia), y se actualiza cada vez que se abre.
 
 ---
 

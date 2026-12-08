@@ -2,7 +2,7 @@ import { useState } from "react";
 import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ESTADOS, ESTADO_CORTO, ETIQUETA_ESTADO, TONO_ESTADO, nombrePrograma, normalizarProgramaId } from "./datos/catalogos";
 import { camposDeConvocatoria, etiquetaCompleta, formatearRespuesta, formularioDePrograma } from "./datos/camposFormulario";
-import { ROLES, descripcionDeUsuario, seccionesDe } from "./datos/usuarios";
+import { ROLES, ROLES_EXPEDIENTE, descripcionDeUsuario, seccionesDe } from "./datos/usuarios";
 import { ProveedorAlmacen, useAlmacen } from "./estado/Almacen";
 import { ProveedorSesion, useSesion } from "./estado/Sesion";
 import EnlaceUbicacion from "./componentes/EnlaceUbicacion";
@@ -29,6 +29,7 @@ import DiagnosticoCampo from "./paginas/DiagnosticoCampo";
 import ListaOficial from "./paginas/ListaOficial";
 import Nomina from "./paginas/Nomina";
 import Expediente from "./paginas/Expediente";
+import Expedientes from "./paginas/Expedientes";
 import { diferenciaSuperficie } from "./utilidades/resultados";
 import { apoyoDe, estadoConvocatoria, fechaLarga, hoyISO, pesos, solicitudDelMismoPredio } from "./utilidades/reglas";
 import DictamenTecnico from "./vistas/DictamenTecnico";
@@ -602,18 +603,16 @@ export default function App() {
               <Route path="/recepcion/registrar/:id" element={<Protegida roles={[DELEGACION]}><RutaRegistro ventanilla /></Protegida>} />
               <Route path="/dictamen-tecnico" element={<Protegida roles={[TECNICO]}><RutaDictamenTecnico /></Protegida>} />
               <Route path="/dictamenes" element={<Protegida roles={[JURIDICO]}><RutaDictamenes /></Protegida>} />
-              <Route path="/dictamen/:folio" element={<Protegida roles={[JURIDICO, COMITE, PRESIDENTE, DIRECCION, TECNICO]}><Documento tipo="dictamen" /></Protegida>} />
+              <Route path="/dictamen/:folio" element={<Protegida roles={[...ROLES_EXPEDIENTE, PRESIDENTE]}><Documento tipo="dictamen" /></Protegida>} />
               <Route path="/listados" element={<Protegida roles={[COMITE]}><Listados /></Protegida>} />
               <Route path="/resultados" element={<Protegida roles={[COMITE, JURIDICO, PRESIDENTE]}><Resultados /></Protegida>} />
               <Route path="/contratos" element={<Protegida roles={[JURIDICO]}><Contratos /></Protegida>} />
               <Route path="/adhesion" element={<Protegida roles={[COMITE]}><ContratosAdhesion /></Protegida>} />
               <Route path="/formalizacion" element={<Protegida roles={[COMITE]}><Formalizacion /></Protegida>} />
               <Route path="/beneficiarios" element={<Protegida roles={[COMITE, DIRECCION, PRESIDENTE]}><Beneficiarios /></Protegida>} />
-              {/* Expediente completo con pestañas: todo lo generado como evidencia */}
-              <Route
-                path="/expediente/:folio"
-                element={<Protegida roles={[DELEGACION, TECNICO, JURIDICO, COMITE, DIRECCION, CAMPO, SERVICIOS, FINANZAS, PRESIDENTE]}><Expediente /></Protegida>}
-              />
+              {/* Expediente completo con pestañas: lo abren todos los roles que le agregan documentos (ROLES_EXPEDIENTE) */}
+              <Route path="/expedientes" element={<Protegida roles={ROLES_EXPEDIENTE}><Expedientes /></Protegida>} />
+              <Route path="/expediente/:folio" element={<Protegida roles={ROLES_EXPEDIENTE}><Expediente /></Protegida>} />
               {/* Módulo 3 · Seguimiento (el beneficiario envía sus reportes en "Mis solicitudes") */}
               <Route path="/seguimiento" element={<Protegida roles={[TECNICO]}><Seguimiento /></Protegida>} />
               <Route path="/planta" element={<Protegida roles={[VIVERO]}><EntregaPlanta /></Protegida>} />
@@ -629,7 +628,7 @@ export default function App() {
               {/* Documentos en PDF: diagnostico y dictamen-tecnico */}
               <Route
                 path="/documento/:tipo/:folio"
-                element={<Protegida roles={[CAMPO, TECNICO, JURIDICO, COMITE, DIRECCION, PRESIDENTE]}><Documento /></Protegida>}
+                element={<Protegida roles={[...ROLES_EXPEDIENTE, PRESIDENTE]}><Documento /></Protegida>}
               />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

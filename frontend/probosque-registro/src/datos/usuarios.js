@@ -47,6 +47,15 @@ export const INICIO_DE_ROL = {
   [ROLES.FINANZAS]: "/pagos",
 };
 
+// Quién abre el expediente completo: todos los roles que agregan un dictamen, documento o evidencia al
+// expediente. Quedan fuera la persona beneficiaria (ve lo suyo en "Mis solicitudes") y la Presidencia del
+// Comité, que solo consulta resultados sin generar documentos. Dirección General entra como supervisión.
+export const ROLES_EXPEDIENTE = [
+  ROLES.DELEGACION, ROLES.CAMPO, ROLES.TECNICO, ROLES.JURIDICO, ROLES.COMITE,
+  ROLES.DIRECCION, ROLES.VIVERO, ROLES.SERVICIOS, ROLES.FINANZAS,
+];
+export const puedeVerExpediente = (usuario) => Boolean(usuario && ROLES_EXPEDIENTE.includes(usuario.rol));
+
 // Secciones de la barra. "roles" vacío = la ve todo el mundo, con o sin sesión.
 export const SECCIONES = [
   { a: "/", texto: "Convocatorias", roles: [] },
@@ -73,6 +82,7 @@ export const SECCIONES = [
   { a: "/nomina", texto: "Nómina", roles: [ROLES.FINANZAS, ROLES.PRESIDENTE] }, // ministraciones como nómina
   { a: "/pagos-disponibles", texto: "Pagos disponibles", roles: [ROLES.DELEGACION] }, // HU-4.1-04 aviso
   { a: "/reintegros", texto: "Reintegros", roles: [ROLES.JURIDICO] }, // HU-4.2-01
+  { a: "/expedientes", texto: "Expedientes", roles: ROLES_EXPEDIENTE }, // consulta del expediente completo
 ];
 
 export const seccionesDe = (usuario) =>

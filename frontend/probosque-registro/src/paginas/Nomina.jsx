@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { nombrePrograma } from "../datos/catalogos";
+import { puedeVerExpediente } from "../datos/usuarios";
 import { useAlmacen } from "../estado/Almacen";
+import { useSesion } from "../estado/Sesion";
 import { nombreSolicitante } from "../utilidades/resultados";
 import { pesos } from "../utilidades/reglas";
 import "./Listados.css";
@@ -14,6 +16,7 @@ const ESTADO = { PROGRAMADA: "Programada", EN_TRAMITE: "En trámite", PAGADA: "P
 
 export default function Nomina() {
   const { solicitudes, leerMinistraciones } = useAlmacen();
+  const conExpediente = puedeVerExpediente(useSesion().usuario); // la Presidencia ve la nómina pero no el expediente
   const [ministraciones, setMinistraciones] = useState(null);
   const [programa, setPrograma] = useState("");
   const [error, setError] = useState("");
@@ -99,7 +102,7 @@ export default function Nomina() {
               {grupos.map((g) => (
                 <tr key={g.pagos[0].solicitud}>
                   <td className="li-folio">
-                    <Link to={`/expediente/${g.pagos[0].folio}`}>{g.pagos[0].folioProyecto}</Link>
+                    {conExpediente ? <Link to={`/expediente/${g.pagos[0].folio}`}>{g.pagos[0].folioProyecto}</Link> : g.pagos[0].folioProyecto}
                     <small>{g.solicitud ? nombreSolicitante(g.solicitud) : g.pagos[0].folio} · {nombrePrograma(g.solicitud?.programa ?? "")}</small>
                   </td>
                   {Array.from({ length: columnas }, (_, i) => {

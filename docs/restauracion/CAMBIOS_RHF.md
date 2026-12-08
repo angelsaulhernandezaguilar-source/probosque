@@ -202,8 +202,19 @@ predios.
 - **Padrón:** exportación en CSV de quienes concluyeron. Las RO no definen el formato institucional del Padrón Único.
 
 ### Expediente como carpeta
-- `/#/expediente/<folio>` tiene pestañas: Solicitud, Dictámenes, Contrato, Pagos, Seguimiento, Historial y cierre.
+- `/#/expediente/<folio>` tiene pestañas: Solicitud, Dictámenes, Contrato, Pagos, Seguimiento e Historial.
   Cada documento, foto, firma y comprobante tiene su enlace ahí.
+- **Menú "Expedientes"** (`/#/expedientes`) con buscador (folio, nombre, municipio o correo) y filtros de programa y
+  estado. Lo tienen **todos los roles que agregan algo al expediente**: ventanilla, técnico de campo, Área Técnica,
+  Unidad Jurídica, Comité (Secretaría Técnica), Dirección General, Vivero, Servicios Ambientales y Finanzas
+  (`ROLES_EXPEDIENTE` en `datos/usuarios.js`). **No** lo tienen la persona beneficiaria (ve lo suyo en "Mis
+  solicitudes") ni la Presidencia del Comité, que solo consulta sin generar documentos. La ventanilla y el técnico de
+  campo solo ven su delegación.
+- El expediente **se actualiza** cada vez que se abre y con el botón "Actualizar": muestra lo que se haya agregado en
+  ese momento del trámite. Se agregaron los documentos que faltaban: los archivos que entregó el solicitante, el
+  contrato elaborado por Jurídica, el envío del contrato de adhesión, los datos bancarios (solo la terminación de la
+  CLABE) y los vales de planta con su PDF.
+- Para el profesor: la cuenta `direccion@probosque.test` ve todos los expedientes de todos los programas.
 
 ### Purga de historias
 - **Se quitaron HU-5.4-01 y HU-5.5-01** (certificado de graduación): la RO RHF 8.2 define la graduación como "dar

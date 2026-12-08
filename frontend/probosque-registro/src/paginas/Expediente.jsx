@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ETIQUETA_ESTADO } from "../datos/catalogos";
+import { ETIQUETA_ESTADO, nombreConcepto } from "../datos/catalogos";
 import { useAlmacen } from "../estado/Almacen";
-import { fechaHora } from "../utilidades/documentos";
+import { fechaHora, valePlantaDe } from "../utilidades/documentos";
+import { descargarPdf } from "../utilidades/pdf";
 import { fechaLarga, pesos } from "../utilidades/reglas";
+import { ETIQUETA_VALE, PLAZO_RECOLECCION, conceptoDePlanta } from "../utilidades/seguimiento";
 import MapaPredio from "../componentes/MapaPredio";
 import { DetalleSolicitud } from "./Estatus";
 import "./Listados.css";
@@ -11,7 +13,9 @@ import "./Pestanas.css";
 
 // Expediente completo como una carpeta con pestañas. Junta en un solo lugar TODO lo que el sistema generó
 // para una solicitud, para revisarlo como evidencia: documentos, dictámenes, contrato y firma, pagos con sus
-// comprobantes, reportes, inspecciones, visitas de campo, historial. Solo lectura.
+// comprobantes, reportes, inspecciones, vales de planta, visitas de campo, historial. Solo lectura.
+// Lo abren todos los roles que le agregan algo (ROLES_EXPEDIENTE en datos/usuarios.js). Cada vez que se abre, o con
+// el botón "Actualizar", vuelve a pedir todo a Django: así muestra lo que se haya agregado en el momento del trámite.
 // Analogía con Express: es una ruta GET /expediente/:folio que hace varios fetch en paralelo y los pinta.
 const PESTANAS = [
   ["solicitud", "Solicitud"],
@@ -31,6 +35,23 @@ export default function Expediente() {
   const solicitud = almacen.solicitudes.find((s) => s.folio === folio);
   const [pestana, setPestana] = useState("solicitud");
   const [evidencias, setEvidencias] = useState(null);
+  const [version, setVersion] = useState(0); // al cambiar, se vuelven a pedir las evidencias
+  const [actualizadoEn, setActualizadoEn] = useState(null);
+  const [actualizando, setActualizando] = useState(false);
+
+  // Trae otra vez las solicitudes (estado, historial, dictámenes) y luego las evidencias
+  const actualizar = async () => {
+    setActualizando(true);
+    try {
+      await almacen.recargar();
+    } finally {
+      setActualizando(false);
+      setVersion((v) => v + 1);
+    }
+  };
+  // Al abrir el expediente siempre se piden los datos más recientes
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { actualizar(); }, [folio]);
 
   useEffect(() => {
     if (!solicitud) return undefined;
@@ -44,6 +65,8 @@ export default function Expediente() {
       almacen.bitacoraDe(id),
       almacen.leerReintegros(),
       almacen.diagnosticoDe(id),
+      almacen.soportesDeFormalizacion(id), // datos bancarios (HU-2.9-01)
+      almacen.leerValesPlanta(), // vales de planta (HU-3.3-01)
     ]).then((r) => {
       if (!vigente) return;
       const valor = (i, otro) => (r[i].status === "fulfilled" ? r[i].value : otro);
@@ -54,13 +77,16 @@ export default function Expediente() {
         bitacora: valor(3, { reportes: [], inspecciones: [] }),
         reintegros: valor(4, []).filter((x) => x.solicitud === id),
         diagnostico: valor(5, {})?.diagnostico ?? null,
+        cuenta: valor(6, null),
+        vales: valor(7, []).filter((v) => v.solicitud === id),
       });
+      setActualizadoEn(new Date());
     });
     return () => {
       vigente = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [solicitud?.id]);
+  }, [solicitud?.id, version]);
 
   if (almacen.cargando) return <p className="app-aviso app-aviso--suelto" role="status">Cargando...</p>;
   if (!solicitud) return <p className="app-aviso app-aviso--alerta app-aviso--suelto">No existe la solicitud {folio}.</p>;
@@ -69,17 +95,26 @@ export default function Expediente() {
   const pagadas = e?.ministraciones.filter((m) => m.estado === "PAGADA") ?? [];
   const cuenta = {
     dictamenes: solicitud.dictamenes.length + (e?.diagnostico ? 1 : 0),
-    contrato: (e?.firma ? 1 : 0) + (e?.formalizacion ? 1 : 0),
+    contrato: (almacen.contratos[solicitud.id] ? 1 : 0) + (e?.cuenta ? 1 : 0) + (e?.firma ? 1 : 0) + (e?.formalizacion ? 1 : 0),
     pagos: pagadas.length,
-    seguimiento: (e?.bitacora.reportes.length ?? 0) + (e?.bitacora.inspecciones.length ?? 0),
+    seguimiento: (e?.bitacora.reportes.length ?? 0) + (e?.bitacora.inspecciones.length ?? 0) + (e?.vales.length ?? 0),
   };
+
+  const contrato = almacen.contratos[solicitud.id];
+  const convocatoria = almacen.convocatorias.find((c) => c.id === solicitud.convocatoriaId);
+  const envio = solicitud.historial.filter((h) => h.evento === "CONTRATO_ENVIADO").at(-1);
 
   return (
     <div className="app-pagina">
+      <p><Link to="/expedientes">← Todos los expedientes</Link></p>
       <h1 className="app-titulo">Expediente {solicitud.folioProyecto || solicitud.folio}</h1>
       <p className="app-entrada">
-        {solicitud.folio} · {ETIQUETA_ESTADO[solicitud.estado] ?? solicitud.estado}
+        {solicitud.folio} · <strong>{ETIQUETA_ESTADO[solicitud.estado] ?? solicitud.estado}</strong>
         {solicitud.montoAprobado != null && ` · Monto aprobado ${pesos(solicitud.montoAprobado)}`}
+      </p>
+      <p className="fo-nota" aria-live="polite">
+        {actualizando ? "Actualizando…" : actualizadoEn && `Datos al ${actualizadoEn.toLocaleString("es-MX")}. `}
+        <button type="button" className="app-boton" onClick={actualizar} disabled={actualizando}>Actualizar</button>
       </p>
 
       <div className="pestanas" role="tablist" aria-label="Carpetas del expediente">
@@ -92,7 +127,19 @@ export default function Expediente() {
         ))}
       </div>
 
-      {pestana === "solicitud" && <DetalleSolicitud solicitud={solicitud} />}
+      {pestana === "solicitud" && (
+        <>
+          <section className="app-panel">
+            <h2 className="app-subtitulo">Documentos que entregó el solicitante</h2>
+            {solicitud.documentos.length === 0 ? <p className="app-vacio">Sin documentos.</p> : (
+              <ul className="exp-lista">
+                {solicitud.documentos.map((d) => <li key={d.id}><Archivo url={d.url}>{d.nombre}</Archivo></li>)}
+              </ul>
+            )}
+          </section>
+          <DetalleSolicitud solicitud={solicitud} />
+        </>
+      )}
 
       {pestana !== "solicitud" && e === null && <p className="app-aviso" role="status">Cargando evidencias...</p>}
 
@@ -148,6 +195,22 @@ export default function Expediente() {
       {pestana === "contrato" && e && (
         <section className="app-panel">
           <dl className="app-datos">
+            <dt>Contrato elaborado (Unidad Jurídica)</dt>
+            <dd>
+              {contrato
+                ? <>{contrato.superficie} ha · elaborado el {fechaLarga(contrato.generadoEl)}
+                    {contrato.validadoEl ? ` · validado el ${fechaLarga(contrato.validadoEl)}` : " · sin validar"}</>
+                : "Sin elaborar"}
+            </dd>
+            <dt>Contrato de adhesión enviado (Comité)</dt>
+            <dd>{envio ? `${fechaLarga(envio.fecha)} · ${envio.nota}` : "Sin enviar"}</dd>
+            <dt>Datos bancarios del beneficiario</dt>
+            <dd>
+              {e.cuenta
+                ? <>{e.cuenta.banco} · CLABE terminación {e.cuenta.clabe.slice(-4)} · titular {e.cuenta.titular} ·{" "}
+                    <Archivo url={e.cuenta.estadoCuentaUrl}>estado de cuenta</Archivo></>
+                : "Sin capturar"}
+            </dd>
             <dt>Firma del beneficiario</dt>
             <dd>
               {e.firma ? (
@@ -216,6 +279,26 @@ export default function Expediente() {
                 </li>
               ))}
             </ul>
+          )}
+          {PLAZO_RECOLECCION[solicitud.programa] && (
+            <>
+              <h2 className="app-subtitulo">Vales de planta</h2>
+              {e.vales.length === 0 ? <p className="app-vacio">Sin vales de planta.</p> : (
+                <ul className="exp-lista">
+                  {e.vales.map((v) => (
+                    <li key={v.id}>
+                      {v.numero} · {v.cantidad.toLocaleString("es-MX")} plantas · emitido el {fechaLarga(v.emitidoEl)} ·{" "}
+                      {ETIQUETA_VALE[v.estado] ?? v.estado}{v.entregadoEl && ` el ${fechaLarga(v.entregadoEl)}`} ·{" "}
+                      <button type="button" className="app-boton" onClick={() => descargarPdf(valePlantaDe({
+                        solicitud, convocatoria, vale: v, concepto: conceptoDePlanta(solicitud, nombreConcepto),
+                        plazo: PLAZO_RECOLECCION[solicitud.programa],
+                      }))}>Vale (PDF)</button>
+                      {v.cartaCompromisoUrl && <> · <Archivo url={v.cartaCompromisoUrl}>carta compromiso</Archivo></>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
           <h2 className="app-subtitulo">Inspecciones</h2>
           {e.bitacora.inspecciones.length === 0 ? <p className="app-vacio">Sin inspecciones.</p> : (
