@@ -60,10 +60,8 @@ def esquemas_de(solicitud):
         if hectareas is not None and hectareas <= 5:
             return [{'clave': 'UNICO', 'nombre': 'Pago único (5 ha o menos)', 'montos': [total]}]
     montos = _repartir(total, [70, 30])
-    verificacion = getattr(solicitud, 'verificacion_final', None) if clave == PROGRAMA_RHF else None
-    if verificacion is not None:
-        # RO RHF 7.2: la segunda es "la parte proporcional del porcentaje realizado" (HU-5.2-01)
-        montos = [montos[0], verificacion.segunda_ministracion]
+    # PENDIENTE (módulo 5, ver docs/restauracion/PENDIENTE_MODULO5.md): en RHF la segunda es "la parte
+    # proporcional del porcentaje realizado" (RO RHF 7.2) y sale de la verificación final (HU-5.2-01).
     return [{'clave': '70-30', 'nombre': 'Dos ministraciones (70% y 30%)', 'montos': montos}]
 
 
@@ -182,16 +180,11 @@ class Ministracion(models.Model):
 
 
 def motivos_segunda_rhf(ministracion):
-    """RO RHF 10.1 n y o: la segunda ministración se tramita con la verificación de conclusión en campo
-    (HU-5.2-01) y con su monto ajustado; si hubo incumplimiento no se paga y procede el reintegro."""
-    verificacion = getattr(ministracion.solicitud, 'verificacion_final', None)
-    if verificacion is None:
-        return ['Falta la verificación técnica final en campo de la Delegación Regional (HU-5.2-01, RO 10.1 n).']
-    if verificacion.resultado == 'INCUMPLIMIENTO':
-        return ['La verificación final determinó incumplimiento (menos de 70% o un punto de la lista en "No"): '
-                'no procede la segunda ministración; la Unidad Jurídica gestiona el reintegro (RO 8.1.9 c).']
-    if ministracion.monto <= 0:
-        return ['Con el ajuste de superficie la segunda ministración quedó en $0.00: no hay nada que pagar.']
+    """RO RHF 10.1 t: la segunda ministración se tramita cuando el beneficiario avisa que terminó (informe final).
+    PENDIENTE (módulo 5, ver docs/restauracion/PENDIENTE_MODULO5.md): además pedía la verificación técnica final
+    en campo (RO 10.1 n), el monto ajustado y no pagar si hubo incumplimiento (RO 8.1.9 c)."""
+    if not ministracion.solicitud.reportes.filter(tipo=Reporte.Tipo.FINAL).exists():
+        return ['Falta el informe final del beneficiario (aviso de término, RO RHF 10.1 t).']
     return []
 
 

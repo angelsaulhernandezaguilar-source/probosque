@@ -5,7 +5,7 @@ import { camposDeConvocatoria } from "../datos/camposFormulario";
 import { ROLES } from "../datos/usuarios";
 import { useAlmacen } from "../estado/Almacen";
 import { useSesion } from "../estado/Sesion";
-import { actaVerificacionDe, acuseDe, diagnosticoTecnicoDe, dictamenDe, dictamenTecnicoRhfDe } from "../utilidades/documentos";
+import { acuseDe, diagnosticoTecnicoDe, dictamenDe, dictamenTecnicoRhfDe } from "../utilidades/documentos";
 import { descargarPdf } from "../utilidades/pdf";
 import { diferenciaSuperficie } from "../utilidades/resultados";
 
@@ -14,14 +14,12 @@ import { diferenciaSuperficie } from "../utilidades/resultados";
 //   "dictamen"         dictamen jurídico (en Restauración, con la lista de requisitos legales)
 //   "diagnostico"      Diagnóstico Técnico de la visita de campo (Restauración, HU-2.2-01)
 //   "dictamen-tecnico" dictamen técnico de Restauración con sus listas (HU-2.3-01)
-//   "verificacion"     acta de verificación de conclusión (Restauración, HU-5.2-01)
 const NOMBRE = {
   dictamen: "dictamen jurídico",
   diagnostico: "Diagnóstico Técnico",
   "dictamen-tecnico": "dictamen técnico",
-  verificacion: "verificación final",
 };
-const REGRESO = { dictamen: "/dictamenes", diagnostico: "/diagnostico", "dictamen-tecnico": "/dictamen-tecnico", verificacion: "/verificacion-final" };
+const REGRESO = { dictamen: "/dictamenes", diagnostico: "/diagnostico", "dictamen-tecnico": "/dictamen-tecnico" };
 
 export default function Documento({ tipo: tipoFijo }) {
   const { folio, tipo: tipoRuta } = useParams();
@@ -74,7 +72,6 @@ export default function Documento({ tipo: tipoFijo }) {
   else if (dictamen && tipo === "dictamen") documento = dictamenDe({ solicitud, convocatoria, campos, ...dictamen });
   else if (dictamen && tipo === "diagnostico") documento = diagnosticoTecnicoDe({ solicitud, convocatoria, ...dictamen });
   else if (dictamen && tipo === "dictamen-tecnico") documento = dictamenTecnicoRhfDe({ solicitud, convocatoria, ...dictamen });
-  else if (dictamen && tipo === "verificacion") documento = actaVerificacionDe({ solicitud, convocatoria, ...dictamen });
 
   const descargar = async () => {
     setDescargando(true);
@@ -144,10 +141,6 @@ async function cargarDatos(almacen, tipo, id) {
     if (!dictamen) return null;
     const evaluacion = await almacen.evaluacionTecnica(id);
     return { dictamen, tablas: evaluacion.tablas, diagnostico: evaluacion.diagnostico, apoyo: evaluacion.apoyo };
-  }
-  if (tipo === "verificacion") {
-    const { guia, verificacion } = await almacen.verificacionDe(id);
-    return verificacion && { guia, verificacion };
   }
   return null;
 }

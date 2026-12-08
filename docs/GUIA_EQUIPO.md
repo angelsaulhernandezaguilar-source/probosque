@@ -192,7 +192,6 @@ Primero aplica la migración nueva: `docker compose exec backend python manage.p
 ```bash
 docker compose exec backend python manage.py cargar_zonas /docs/pruebas/zonas_ficticias.geojson --reemplazar
 docker compose exec backend python manage.py escenario_completo
-docker compose exec backend python manage.py estadisticas
 ```
 
 El primero carga una capa **ficticia** de zonas (Bosque de Agua, área elegible, ANP y zona crítica) para probar el

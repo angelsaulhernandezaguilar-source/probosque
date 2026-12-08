@@ -34,8 +34,6 @@ urlpatterns = [
     path('api/', include('seguimiento.urls')),
     # Módulo 4: finanzas
     path('api/', include('finanzas.urls')),
-    # Módulo 5: cierre
-    path('api/', include('cierre.urls')),
 ]
 
 # Solo en desarrollo: Django sirve los archivos subidos (carpeta media/).

@@ -40,9 +40,9 @@ La bitácora de todo lo que se agregó y cambió está en `docs/restauracion/CAM
 | 21 | Pago con comprobante | Finanzas | Pagos, **Nómina** | `/api/ministraciones/<id>/pagar/` | 4.1-03 |
 | 22 | Aviso de pago disponible (uno o "Avisar a todos") con el comprobante a la vista | Ventanilla | Pagos disponibles | `/api/ministraciones/<id>/notificar/` | 4.1-04 |
 | 23 | Reintegros y bloqueo | Unidad Jurídica / beneficiario | Reintegros, Mis solicitudes | `/api/reintegros/` | 4.2-01, 4.2-02 |
-| 24 | Verificación técnica final y **firma electrónica del acta** (huella SHA-256) | Técnico de campo | Verificación final | `/api/verificaciones-finales/registrar/` | 5.2-01 |
-| 25 | Cierre del expediente, informe final e informe estadístico | Presidencia del Comité | Cierre | `/api/cierres/cerrar/`, `/estadisticas/` | 5.1-01 |
-| 26 | Exportar el padrón de quienes concluyeron | Presidencia del Comité | Cierre → Cerrados | `/api/cierres/padron/` (CSV) | 5.3-01 |
+| 24 | Verificación técnica final y **firma electrónica del acta** (huella SHA-256) | Técnico de campo | Verificación final | ⏸ En espera del módulo 5 | 5.2-01 |
+| 25 | Cierre del expediente, informe final e informe estadístico | Presidencia del Comité | Cierre | ⏸ En espera del módulo 5 | 5.1-01 |
+| 26 | Exportar el padrón de quienes concluyeron | Presidencia del Comité | Cierre → Cerrados | ⏸ En espera del módulo 5 | 5.3-01 |
 
 **Todo lo generado se revisa en un solo lugar:** `/#/expediente/<folio>` es el expediente como una carpeta
 con pestañas (Solicitud, Dictámenes, Contrato, Pagos, Seguimiento, Historial y cierre). Cada documento,
@@ -103,9 +103,9 @@ comprobante, foto, reporte y firma tiene su enlace ahí.
 | 4.1-04 Notificación de pago disponible | ✅ | Pagos disponibles | |
 | 4.2-01 Gestión y notificación de reintegros | ✅ | Reintegros | Registrar que ya se devolvió (hoy se quita el bloqueo en el admin) |
 | 4.2-02 Consulta del requerimiento de reintegro | ✅ | Mis solicitudes | |
-| 5.1-01 Cierre de expediente e informe final | ✅ | Cierre (Presidencia) + expediente con pestañas | |
-| 5.2-01 Verificación técnica final | ✅ | Verificación final: el técnico de campo captura y **firma** el acta (fecha, hora y huella SHA-256 en el PDF) | Firma electrónica simple, no e.firma del SAT |
-| 5.3-01 Envío de datos al Padrón Único | 🟡 | Cierre → Exportar padrón (CSV) | El "formato institucional" del Padrón Único no está en las RO: se exporta CSV |
+| 5.1-01 Cierre de expediente e informe final | ⏸ | | ⏸ **En espera del módulo 5** (se quitó para no chocar con la rama del compañero; ver [PENDIENTE_MODULO5.md](restauracion/PENDIENTE_MODULO5.md)) |
+| 5.2-01 Verificación técnica final | ⏸ | | ⏸ **En espera del módulo 5** (se quitó para no chocar con la rama del compañero; ver [PENDIENTE_MODULO5.md](restauracion/PENDIENTE_MODULO5.md)) |
+| 5.3-01 Envío de datos al Padrón Único | ⏸ | | ⏸ **En espera del módulo 5** (se quitó para no chocar con la rama del compañero; ver [PENDIENTE_MODULO5.md](restauracion/PENDIENTE_MODULO5.md)) |
 | 5.4-01 Certificado de graduación | 🗑️ | | Las RO de Restauración no prevén certificado de graduación |
 | 5.5-01 Formalización y distribución del certificado | 🗑️ | | Depende de la 5.4-01 |
 
@@ -120,7 +120,6 @@ el personal entra con cuentas de demostración.
 docker compose exec backend python manage.py migrate
 docker compose exec backend python manage.py cargar_zonas /docs/pruebas/zonas_ficticias.geojson --reemplazar
 docker compose exec backend python manage.py escenario_completo
-docker compose exec backend python manage.py estadisticas
 ```
 
 - `cargar_zonas` carga la capa de ejemplo `docs/pruebas/zonas_ficticias.geojson`. **Es ficticia**: cuatro
@@ -128,9 +127,8 @@ docker compose exec backend python manage.py estadisticas
   cruce. Con las capas oficiales se usa el mismo comando (`--tipo ANP` si el archivo no trae la propiedad `tipo`).
 - `escenario_completo` lleva un expediente de Restauración de principio a fin por la API (registro → cotejo →
   visita de campo → dictámenes → cola del Comité → listado → contrato → firma → CLABE → formalización → reporte →
-  ministraciones → verificación final firmada → cierre). Si una regla detiene un paso, dice cuál y por qué.
-- `estadisticas` muestra solicitudes, beneficiarias, monto aprobado, pagado y por pagar, y cuántos expedientes
-  revisó cada integrante del Comité.
+  ministraciones; la verificación final y el cierre esperan al módulo 5). Si una regla detiene un paso, dice cuál y por qué.
+- `estadisticas` se quitó junto con el módulo 5 (ver `docs/restauracion/PENDIENTE_MODULO5.md`).
 
 **Cuentas** (contraseña `probosque2026`): `delegacion.amecameca@` (ventanilla), `campo.amecameca@` (técnico de
 campo), `tecnico@`, `juridico@`, `comite@`, `presidente@` y `vocal.conafor@`, `vocal.semarnat@`, `vocal.uach@probosque.test`.

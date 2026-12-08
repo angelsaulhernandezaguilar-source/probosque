@@ -114,23 +114,12 @@ const firmaDesdeApi = (f) =>
     contratoNombre: nombreDeArchivo(f.contrato_pdf),
   };
 
-// Comité y cierre
+// Comité
 const revisionDesdeApi = (r) => ({
   id: r.id, solicitud: r.solicitud, folio: r.folio, programa: r.programa, nombre: r.nombre, municipio: r.municipio,
   estado: r.estado, puntaje: r.puntaje, monto: r.monto, miembro: r.miembro, miembroNombre: r.miembro_nombre,
   asignadaEl: r.asignada_el, voto: r.voto, comentario: r.comentario, revisadaEl: r.revisada_el,
 });
-const cierreDesdeApi = (c) => ({
-  solicitud: c.solicitud, folio: c.folio, folioProyecto: c.folio_proyecto, nombre: c.nombre, programa: c.programa,
-  cerradoEl: c.cerrado_el, acuerdo: c.acuerdo,
-  informe: c.informe && {
-    montoAprobado: c.informe.monto_aprobado, totalPagado: c.informe.total_pagado,
-    ministracionesPagadas: c.informe.ministraciones_pagadas, reportes: c.informe.reportes,
-    inspecciones: c.informe.inspecciones, porcentajeVerificado: c.informe.porcentaje_verificado,
-    formalizadoEl: c.informe.formalizado_el,
-  },
-});
-
 // ---------- Módulo 3 · Seguimiento ----------
 
 // HU-3.1-01 · Reporte de cumplimiento con sus soportes
@@ -475,7 +464,7 @@ export function ProveedorAlmacen({ children }) {
       return Object.fromEntries(lista.map((f) => [f.solicitud, firmaDesdeApi(f)]));
     },
 
-    // ---------- Comité: cola de atención, cierre (HU-5.1-01), padrón (HU-5.3-01) y lista oficial (HU-2.6-01) ----------
+    // ---------- Comité: cola de atención y lista oficial (HU-2.6-01) ----------
     // Django ya regresa estos datos listos para mostrarse; solo se cambian las llaves a camelCase.
     async leerCola(miembro = "") {
       const lista = await pedir(`/comite/cola/${miembro ? `?miembro=${encodeURIComponent(miembro)}` : ""}`);
@@ -487,24 +476,6 @@ export function ProveedorAlmacen({ children }) {
     async leerMiembrosComite() {
       return pedir("/comite/miembros/");
     },
-    async leerCierres() {
-      return (await pedir("/cierres/")).map(cierreDesdeApi);
-    },
-    async leerPendientesDeCierre() {
-      return (await pedir("/cierres/pendientes/")).map((p) => ({ ...cierreDesdeApi(p), bloqueo: p.bloqueo }));
-    },
-    async cerrarExpediente(solicitud, acuerdo) {
-      const r = await pedir("/cierres/cerrar/", { metodo: "POST", datos: { solicitud, acuerdo } });
-      actualizar(await pedir(`/solicitudes/${solicitud}/`)); // el cierre queda en el historial
-      return r;
-    },
-    async leerEstadisticas() {
-      return (await pedir("/cierres/estadisticas/")).map((e) => ({
-        programa: e.programa, clave: e.clave, solicitudes: e.solicitudes, porEstado: e.por_estado,
-        beneficiarias: e.beneficiarias, montoAprobado: e.monto_aprobado, montoPagado: e.monto_pagado, cerrados: e.cerrados,
-      }));
-    },
-    urlPadron: `${API_URL}/cierres/padron/`,
     async leerListaOficial() {
       return (await pedir("/publico/resultados/")).map((f) => ({
         folioProyecto: f.folio_proyecto, programa: f.programa, clave: f.clave, ejercicio: f.ejercicio,
@@ -835,34 +806,6 @@ export function ProveedorAlmacen({ children }) {
       return diagnostico;
     },
 
-    // Técnico de campo · HU-5.2-01: verificación técnica final
-    async verificacionDe(id) {
-      const [guia, registradas] = await Promise.all([
-        pedir(`/verificaciones-finales/guia/?solicitud=${id}`),
-        pedir(`/verificaciones-finales/?solicitud=${id}`),
-      ]);
-      return { guia, verificacion: registradas[0] ?? null };
-    },
-    async leerVerificaciones() {
-      return pedir("/verificaciones-finales/");
-    },
-    // datos: { fechaVisita, tecnico, superficieTrabajada, plantasEstablecidas, sobrevivencia, respuestas, observaciones, fotos }
-    async registrarVerificacion(id, d) {
-      const datos = new FormData();
-      datos.append("solicitud", id);
-      datos.append("fecha_visita", d.fechaVisita);
-      datos.append("tecnico", d.tecnico);
-      datos.append("superficie_trabajada", d.superficieTrabajada);
-      datos.append("firmo", d.firmo ? "true" : "false"); // HU-5.2-01: firma del acta
-      if (d.plantasEstablecidas !== "" && d.plantasEstablecidas != null) datos.append("plantas_establecidas", d.plantasEstablecidas);
-      if (d.sobrevivencia !== "" && d.sobrevivencia != null) datos.append("sobrevivencia", d.sobrevivencia);
-      datos.append("respuestas", JSON.stringify(d.respuestas));
-      datos.append("observaciones", d.observaciones ?? "");
-      for (const foto of d.fotos ?? []) datos.append("fotos", foto);
-      const verificacion = await pedir("/verificaciones-finales/registrar/", { metodo: "POST", datos });
-      actualizar(await pedir(`/solicitudes/${id}/`));
-      return verificacion;
-    },
   };
 
   return (

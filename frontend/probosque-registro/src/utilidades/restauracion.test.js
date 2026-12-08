@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { actaVerificacionDe, diagnosticoTecnicoDe, seccionesDeTablas } from "./documentos";
-import { planta, resultadoVerificacion, validarDiagnostico, validarVerificacion } from "./restauracion";
+import { diagnosticoTecnicoDe, seccionesDeTablas } from "./documentos";
+import { planta, validarDiagnostico } from "./restauracion";
 
 // Misma forma que GET /api/diagnosticos/guia/
 const guia = {
@@ -55,30 +55,6 @@ describe("Diagnóstico Técnico (HU-2.2-01)", () => {
   });
 });
 
-describe("Verificación final (HU-5.2-01)", () => {
-  const lista = [{ clave: "obligatoria", texto: "Hizo la actividad", fundamento: "RO 7.2" }];
-  const calcular = (trabajada, respuestas = { obligatoria: true }) =>
-    resultadoVerificacion({ superficieTrabajada: trabajada, superficieContratada: 4, montoAprobado: 14000, respuestas, lista });
-
-  it("100% → concluido con el apoyo completo", () => {
-    expect(calcular(4)).toEqual({ porcentaje: 100, resultado: "CONCLUIDO", montoFinal: 14000 });
-  });
-  it("85% → ajuste proporcional", () => {
-    expect(calcular(3.4)).toEqual({ porcentaje: 85, resultado: "AJUSTE", montoFinal: 11900 });
-  });
-  it("menos de 70% o un No en la lista → incumplimiento (solo lo ya ministrado)", () => {
-    expect(calcular(2).resultado).toBe("INCUMPLIMIENTO");
-    expect(calcular(4, { obligatoria: false })).toEqual({ porcentaje: 100, resultado: "INCUMPLIMIENTO", montoFinal: 9800 });
-  });
-  it("no deja capturar más superficie que la del contrato", () => {
-    const errores = validarVerificacion({
-      datos: { fechaVisita: "2026-11-30", tecnico: "Ing. Ruiz", superficieTrabajada: "5", firmo: true },
-      respuestas: { obligatoria: true }, guia: { lista, superficie_contratada: "4" }, hoy: "2026-12-01", conFotos: true,
-    });
-    expect(errores).toEqual({ superficieTrabajada: "No puede pasar de la superficie del contrato (4 ha)." });
-  });
-});
-
 describe("documentos PDF de Restauración", () => {
   const solicitud = { folio: "RHF-2026-0008", registradaEl: "2026-11-02", respuestas: { nombres: "Ana" }, documentos: [] };
   const convocatoria = { programa: "restauracion" };
@@ -103,29 +79,5 @@ describe("documentos PDF de Restauración", () => {
     expect(texto).toContain("Cobertura mayor a 49%");
     expect(texto).toContain("2,400 a 3,200");
   });
-  it("el acta de verificación dice el resultado y la segunda ministración", () => {
-    const doc = actaVerificacionDe({
-      solicitud: { ...solicitud, folioProyecto: "RHF-P-01" }, convocatoria,
-      guia: { lista: [{ clave: "obligatoria", texto: "Hizo la actividad", fundamento: "RO 7.2" }], fecha_limite_actividades: "2026-09-30" },
-      verificacion: {
-        fecha_visita: "2026-10-05", tecnico: "Ing. Ruiz", superficie_contratada: "4", superficie_trabajada: "3.4",
-        porcentaje: "85", respuestas: { obligatoria: true }, resultado: "AJUSTE", monto_final: "11900", segunda_ministracion: "2100",
-        evidencias: [],
-      },
-    });
-    const texto = JSON.stringify(doc);
-    expect(doc.folio).toBe("RHF-P-01");
-    expect(texto).toContain("Ajuste de superficie");
-    expect(texto).toContain("Hizo la actividad (RO 7.2): Sí");
-  });
 });
 
-describe("firma del acta de verificación (HU-5.2-01)", () => {
-  it("sin marcar la firma no se guarda", () => {
-    const errores = validarVerificacion({
-      datos: { fechaVisita: "2026-11-30", tecnico: "Ing. Ruiz", superficieTrabajada: "4" },
-      respuestas: {}, guia: { lista: [] }, hoy: "2026-12-01", conFotos: true,
-    });
-    expect(errores).toEqual({ firmo: "Marca la casilla para firmar el acta." });
-  });
-});

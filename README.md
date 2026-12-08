@@ -61,7 +61,7 @@ Cada usuario ve solo las pantallas de su rol. El personal de PROBOSQUE entra con
 | Delegación Regional | `delegacion.toluca@probosque.test` (una por delegación) | Recepción y cotejo de expedientes |
 | Unidad Jurídica | `juridico@probosque.test` | Dictámenes, Resultados y Contratos |
 | Instancia Ejecutora / Comité | `comite@probosque.test` | Listados y Resultados |
-| Técnico de campo (Delegación) | `campo.amecameca@probosque.test` (una por delegación) | Visitas de campo y Verificación final (Restauración) |
+| Técnico de campo (Delegación) | `campo.amecameca@probosque.test` (una por delegación) | Visitas de campo (Restauración; la verificación final espera al módulo 5) |
 
 ### Módulo 2 · Resultados y contratos
 

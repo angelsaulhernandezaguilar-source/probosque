@@ -508,75 +508,6 @@ export function dictamenTecnicoRhfDe({ solicitud, convocatoria, dictamen, tablas
   };
 }
 
-const RESULTADO_VERIFICACION = {
-  CONCLUIDO: "Concluido: trabajó toda la superficie contratada",
-  AJUSTE: "Ajuste de superficie: el apoyo se paga por lo trabajado",
-  INCUMPLIMIENTO: "Incumplimiento: no se paga la segunda ministración",
-};
-
-// HU-5.2-01 · Acta de verificación de conclusión (RO RHF 10.1 t y u, 8.1.9 c num. 4)
-export function actaVerificacionDe({ solicitud, convocatoria, verificacion, guia }) {
-  return {
-    archivo: `Acta_verificacion_${solicitud.folio}.pdf`,
-    titulo: "Acta de verificación de conclusión",
-    subtitulo: "Verificación técnica final en campo · Delegación Regional Forestal",
-    folio: solicitud.folioProyecto || solicitud.folio,
-    fecha: fechaLarga(verificacion.fecha_visita),
-    secciones: [
-      {
-        titulo: "Visita",
-        filas: filas([
-          ["Fecha de la visita", fechaLarga(verificacion.fecha_visita)],
-          ["Personal técnico", verificacion.tecnico],
-          ["Término de actividades (RO 10.1 t)", guia ? fechaLarga(guia.fecha_limite_actividades) : ""],
-          ["Fotografías de evidencia", `${verificacion.evidencias?.length ?? 0}`],
-        ]),
-      },
-      ...seccionExpediente(solicitud, convocatoria),
-      {
-        titulo: "Superficie",
-        filas: filas([
-          ["Superficie contratada", ha(verificacion.superficie_contratada)],
-          ["Superficie trabajada", ha(verificacion.superficie_trabajada)],
-          ["Porcentaje realizado", pct(verificacion.porcentaje)],
-          ["Plantas establecidas", verificacion.plantas_establecidas ?? ""],
-          ["Sobrevivencia", pct(verificacion.sobrevivencia)],
-        ]),
-      },
-      {
-        titulo: "Lista de verificación",
-        lista: (guia?.lista ?? []).map((c) => `${c.texto} (${c.fundamento}): ${siNo(verificacion.respuestas?.[c.clave])}`),
-      },
-      {
-        titulo: "Resultado",
-        filas: [
-          ["Resultado", RESULTADO_VERIFICACION[verificacion.resultado] ?? verificacion.resultado_texto],
-          ["Apoyo final", pesos(verificacion.monto_final)],
-          ["Segunda ministración", pesos(verificacion.segunda_ministracion)],
-        ],
-        parrafos: [
-          verificacion.observaciones || "Sin observaciones.",
-          "No se aceptan ajustes de superficie menores al 70% de lo contratado (RO 8.1.9 c num. 4). Con un " +
-            "ajuste, el apoyo se recalcula con la superficie trabajada y la diferencia se descuenta de la segunda ministración.",
-        ],
-      },
-      ...(verificacion.huella
-        ? [{
-            titulo: "Firma electrónica del personal técnico",
-            filas: [
-              ["Firmó", verificacion.tecnico],
-              ["Fecha y hora", fechaHora(verificacion.firmada_en)],
-              ["Huella SHA-256", verificacion.huella],
-            ],
-            parrafos: ["La huella se calcula con los datos de la visita y el resultado: si alguno cambia, deja de coincidir."],
-          }]
-        : []),
-    ],
-    firmas: ["Personal técnico de la Delegación Regional Forestal", "Persona beneficiaria"],
-    pie: "Acta levantada conforme a las Reglas de Operación vigentes de Restauración Hidrológico-Forestal.",
-  };
-}
-
 // ---------- Pagos (HU-4.1-02 y HU-4.1-03) ----------
 // El sistema arma estos documentos con lo que ya está en el expediente: ya no hay que redactarlos
 // ni escanearlos aparte. Se suben como soporte igual que si fueran un PDF escaneado.
@@ -673,52 +604,6 @@ export function comprobantePagoDe({ ministracion: m, solicitud, convocatoria, cu
     ],
     firmas: ["Dirección de Administración, Finanzas y de Gestión Documental"],
     pie: "Comprobante generado por el sistema con los datos de la operación registrada.",
-  };
-}
-
-// ---------- Cierre del expediente e informe final (HU-5.1-01) ----------
-// cierre: { folio, folioProyecto, nombre, programa, cerradoEl, acuerdo, informe }
-export function informeFinalDe(cierre) {
-  const i = cierre.informe ?? {};
-  return {
-    archivo: `Informe_final_${cierre.folioProyecto}.pdf`,
-    titulo: "Informe final y cierre del expediente",
-    subtitulo: `${cierre.programa} · Comité de Admisión y Seguimiento`,
-    folio: cierre.folioProyecto,
-    fecha: fechaLarga(cierre.cerradoEl),
-    secciones: [
-      {
-        titulo: "Expediente",
-        filas: filas([
-          ["Folio de proyecto", cierre.folioProyecto],
-          ["Folio de la solicitud", cierre.folio],
-          ["Persona beneficiaria", cierre.nombre],
-          ["Programa", cierre.programa],
-          ["Contrato formalizado el", fechaLarga(i.formalizadoEl)],
-        ]),
-      },
-      {
-        titulo: "Resultados",
-        filas: filas([
-          ["Monto aprobado", pesos(Number(i.montoAprobado ?? 0))],
-          ["Monto pagado", pesos(Number(i.totalPagado ?? 0))],
-          ["Ministraciones pagadas", String(i.ministracionesPagadas ?? 0)],
-          ["Reportes de cumplimiento entregados", String(i.reportes ?? 0)],
-          ["Inspecciones registradas", String(i.inspecciones ?? 0)],
-          ["Avance verificado en campo", i.porcentajeVerificado != null ? `${i.porcentajeVerificado}%` : ""],
-        ]),
-      },
-      {
-        titulo: "Acuerdo de cierre",
-        parrafos: [
-          `El Comité de Admisión y Seguimiento da por concluido el apoyo, conforme al acuerdo ${cierre.acuerdo}, ` +
-            "una vez que la persona beneficiaria cumplió con las actividades comprometidas en el contrato de adhesión " +
-            "(RO 8.2, graduación de las personas beneficiarias). Sus datos se integran al Padrón de personas beneficiarias.",
-        ],
-      },
-    ],
-    firmas: ["Presidencia del Comité", "Secretaría Técnica del Comité"],
-    pie: "Informe generado por el sistema con los datos del expediente al momento del cierre.",
   };
 }
 

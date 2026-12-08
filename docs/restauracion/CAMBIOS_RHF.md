@@ -11,6 +11,11 @@ Documentos relacionados:
 - `docs/restauracion/HISTORIAS_RHF.md`: lista depurada de historias de usuario, con la nueva HU-2.2-02.
 - `docs/FLUJO_Y_HISTORIAS.md`: flujo de principio a fin y concordancia HU por HU.
 
+> ⚠️ **Módulo 5 en espera.** La verificación final (HU-5.2-01), el cierre (HU-5.1-01), el padrón (HU-5.3-01) y el
+> informe estadístico **se quitaron** para no chocar con la app `cierre` que hizo otro integrante en la rama
+> `formularios`. Lo que este documento dice de ellos describe lo que había y hay que volver a poner:
+> **[PENDIENTE_MODULO5.md](PENDIENTE_MODULO5.md)** tiene la lista y la copia del código.
+
 **Idea central.** Las RO de Restauración piden cosas físicas, como ir al predio, medir la superficie o revisar
 escrituras. El sistema no puede hacerlas, pero sí **obliga a que cada paso quede registrado**: una lista Sí/No
 que cita el inciso de las RO, evidencia (polígono y fotos) y un PDF. Además **bloquea el avance cuando una regla no

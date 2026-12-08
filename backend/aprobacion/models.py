@@ -890,3 +890,67 @@ class Formalizacion(models.Model):
             errores['contrato_firmado'] = 'El contrato firmado debe ser un PDF.'
         if errores:
             raise ValidationError(errores)
+
+
+# ---------- Comité de Admisión y Seguimiento: cola de atención ----------
+# RO RHF 9.4.1: Presidencia, Secretaría Técnica y Vocales tienen voz y voto; en empate la Presidencia tiene
+# voto de calidad. Para que el Comité no revise todo junto, cada expediente que llega al listado (dictamen
+# jurídico favorable) se le asigna a UN integrante, repartiendo parejo: así cada quien tiene su cola.
+# Las cuentas son de demostración (igual que src/datos/usuarios.js).
+MIEMBROS_COMITE = [
+    {'correo': 'comite@probosque.test', 'nombre': 'Secretaría Técnica', 'cargo': 'Secretaría Técnica'},
+    {'correo': 'vocal.conafor@probosque.test', 'nombre': 'Vocal CONAFOR', 'cargo': 'Vocal'},
+    {'correo': 'vocal.semarnat@probosque.test', 'nombre': 'Vocal SEMARNAT', 'cargo': 'Vocal'},
+    {'correo': 'vocal.uach@probosque.test', 'nombre': 'Vocal UACh', 'cargo': 'Vocal'},
+]
+PRESIDENCIA = {'correo': 'presidente@probosque.test', 'nombre': 'Presidencia del Comité', 'cargo': 'Presidencia'}
+CORREOS_COMITE = [m['correo'] for m in MIEMBROS_COMITE]
+
+
+class RevisionComite(models.Model):
+    """Un expediente asignado a un integrante del Comité para que lo revise antes de aprobar el listado."""
+
+    class Voto(models.TextChoices):
+        A_FAVOR = 'A_FAVOR', 'A favor'
+        EN_CONTRA = 'EN_CONTRA', 'En contra'
+
+    solicitud = models.OneToOneField(Solicitud, on_delete=models.CASCADE, related_name='revision_comite')
+    miembro = models.EmailField()  # correo del integrante (MIEMBROS_COMITE)
+    asignada_el = models.DateField(default=timezone.localdate)
+    voto = models.CharField(max_length=10, choices=Voto.choices, blank=True)
+    comentario = models.TextField(blank=True)
+    revisada_el = models.DateField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'revisión del Comité'
+        verbose_name_plural = 'revisiones del Comité'
+        ordering = ['asignada_el', 'solicitud_id']
+
+    def __str__(self):
+        return f'{self.solicitud} → {self.miembro}'
+
+    def clean(self):
+        if self.voto == self.Voto.EN_CONTRA and not self.comentario.strip():
+            raise ValidationError({'comentario': 'Explica por qué votas en contra: queda en el acta del Comité.'})
+
+
+def repartir_cola():
+    """Asigna los expedientes con dictamen jurídico favorable que nadie tiene, en orden de llegada, al
+    integrante que lleva menos expedientes asignados en total (si empatan, el primero de la lista): así a cada
+    quien le toca un número parejo aunque unos voten más rápido que otros. Regresa cuántos asignó."""
+    nuevas = (Solicitud.objects.filter(estado=Solicitud.Estado.JURIDICO_FAVORABLE, revision_comite__isnull=True)
+              .order_by('fecha_registro', 'recibida_en', 'id'))
+    carga = {c: RevisionComite.objects.filter(miembro=c).count() for c in CORREOS_COMITE}
+    asignadas = 0
+    for solicitud in nuevas:
+        miembro = min(CORREOS_COMITE, key=lambda c: (carga[c], CORREOS_COMITE.index(c)))
+        RevisionComite.objects.create(solicitud=solicitud, miembro=miembro)
+        carga[miembro] += 1
+        asignadas += 1
+    return asignadas
+
+
+def pendientes_de_revision(solicitudes):
+    """Folios de las solicitudes que tienen revisión asignada y sin voto: el listado no se aprueba así."""
+    return list(RevisionComite.objects.filter(solicitud__in=solicitudes, revisada_el__isnull=True)
+                .values_list('solicitud__folio', flat=True))

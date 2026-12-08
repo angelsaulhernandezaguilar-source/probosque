@@ -1,6 +1,6 @@
 // Restauración Hidrológico-Forestal. Reglas puras (sin React) que repiten las de Django para avisar antes de
 // enviar; el backend las vuelve a revisar y su respuesta es la que vale.
-// Pantallas: paginas/DiagnosticoCampo.jsx (HU-2.2-01) y paginas/VerificacionFinal.jsx (HU-5.2-01).
+// Pantallas: paginas/DiagnosticoCampo.jsx (HU-2.2-01).
 
 const extension = (archivo) => String(archivo?.name ?? "").toLowerCase().split(".").pop();
 const numero = (valor) => (valor === "" || valor === null || valor === undefined ? null : Number(valor));
@@ -71,43 +71,4 @@ export function validarDiagnostico({ datos, superficies, respuestas, guia, hoy, 
 const FORMATOS_FOTO = ["jpg", "jpeg", "png"];
 export const fotosInvalidas = (fotos) => (fotos ?? []).filter((f) => !FORMATOS_FOTO.includes(extension(f))).map((f) => f.name);
 
-// HU-5.2-01 · Resultado que calculará Django con la superficie trabajada (RO RHF 8.1.9 c num. 4 y 10.1 u):
-// menos de 70% o un "No" en la lista → incumplimiento; 100% → concluido; si no → ajuste proporcional.
-// Regresa { porcentaje, resultado, montoFinal } o null si aún no hay datos.
-export function resultadoVerificacion({ superficieTrabajada, superficieContratada, montoAprobado, respuestas, lista, minimo = 70 }) {
-  const trabajada = numero(superficieTrabajada);
-  const contratada = Number(superficieContratada);
-  if (trabajada === null || !contratada) return null;
-  const porcentaje = Math.round((trabajada * 10000) / contratada) / 100;
-  const total = Number(montoAprobado) || 0;
-  const fallaLista = (lista ?? []).some((c) => respuestas?.[c.clave] === false);
-  if (porcentaje < Number(minimo) || fallaLista) {
-    return { porcentaje, resultado: "INCUMPLIMIENTO", montoFinal: Math.round(total * 70) / 100 };
-  }
-  if (porcentaje >= 100) return { porcentaje, resultado: "CONCLUIDO", montoFinal: total };
-  return { porcentaje, resultado: "AJUSTE", montoFinal: Math.round(total * porcentaje) / 100 };
-}
 
-// HU-5.2-01 · Devuelve { campo: mensaje }; vacío = todo bien
-export function validarVerificacion({ datos, respuestas, guia, hoy, firmadoEl, conFotos }) {
-  const errores = {};
-  if (!datos.fechaVisita) errores.fechaVisita = "Captura la fecha de la visita.";
-  else if (datos.fechaVisita > hoy) errores.fechaVisita = "La fecha de la visita no puede ser posterior a hoy.";
-  else if (firmadoEl && datos.fechaVisita < firmadoEl) {
-    errores.fechaVisita = "La visita no puede ser anterior a la firma del contrato.";
-  }
-  if (vacio(datos.tecnico)) errores.tecnico = "Escribe el nombre de la persona técnica que hizo la visita.";
-  const trabajada = numero(datos.superficieTrabajada);
-  if (trabajada === null) errores.superficieTrabajada = "Captura las hectáreas trabajadas.";
-  else if (trabajada < 0) errores.superficieTrabajada = "Las hectáreas no pueden ser negativas.";
-  else if (guia?.superficie_contratada && trabajada > Number(guia.superficie_contratada)) {
-    errores.superficieTrabajada = `No puede pasar de la superficie del contrato (${guia.superficie_contratada} ha).`;
-  }
-  const sobrevivencia = numero(datos.sobrevivencia);
-  if (sobrevivencia !== null && (sobrevivencia < 0 || sobrevivencia > 100)) errores.sobrevivencia = "Es un porcentaje entre 0 y 100.";
-  const faltan = (guia?.lista ?? []).filter((c) => typeof respuestas?.[c.clave] !== "boolean");
-  if (faltan.length) errores.respuestas = `Contesta Sí o No en toda la lista de verificación (faltan ${faltan.length}).`;
-  if (!conFotos) errores.fotos = "Adjunta al menos una fotografía de la verificación como evidencia.";
-  if (!datos.firmo) errores.firmo = "Marca la casilla para firmar el acta.";
-  return errores;
-}

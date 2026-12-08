@@ -45,7 +45,7 @@ dictamen técnico.
 6. El sistema calcula el mínimo y el máximo de plantas (RO 10.1 s) y genera el PDF del Diagnóstico Técnico.
 7. Sin diagnóstico, el Área Técnica no puede emitir el dictamen técnico, y la pantalla dice quién sigue. Ya emitido el dictamen, el diagnóstico no se edita.
 
-Estado: ✅. Pruebas: `cierre/tests.py` (`DiagnosticoTecnicoTests`).
+Estado: ✅. Pruebas: `aprobacion/tests_restauracion.py` (`DiagnosticoTecnicoTests`).
 
 ---
 
@@ -83,7 +83,8 @@ cumplimiento antes del cierre (RO RHF 8.2, 10.1 t y u, 8.1.9 c num. 4).
 
 Es una firma electrónica **simple** (botón y huella), igual que la del contrato. No es la e.firma del SAT.
 
-Estado: ✅.
+Estado: ⏸ **en espera del módulo 5**. Ya estaba hecha; se quitó para no chocar con la app `cierre` del compañero y
+se vuelve a poner sobre la suya. Lista completa en [PENDIENTE_MODULO5.md](PENDIENTE_MODULO5.md).
 
 ---
 
@@ -115,10 +116,11 @@ Estado: ✅.
 | 4.1-04 | Notificación de pago disponible | ✅ |
 | 4.2-01 | Gestión y notificación de reintegros | ✅ (registrar la devolución: hoy en el admin) |
 | 4.2-02 | Consulta del requerimiento de reintegro | ✅ |
-| 5.1-01 | Cierre de expediente e informe final | ✅ |
-| 5.2-01 | Verificación técnica final (con firma) | ✅ |
-| 5.3-01 | Envío de datos finales al Padrón Único | 🟡 Se exporta en CSV. Las RO no definen el formato institucional |
+| 5.1-01 | Cierre de expediente e informe final | ⏸ En espera del módulo 5 ([PENDIENTE_MODULO5.md](PENDIENTE_MODULO5.md)) |
+| 5.2-01 | Verificación técnica final (con firma) | ⏸ En espera del módulo 5 |
+| 5.3-01 | Envío de datos finales al Padrón Único | ⏸ En espera del módulo 5 |
 | ~~5.4-01~~ | ~~Generación del certificado de graduación~~ | 🗑️ No aplica a RHF |
 | ~~5.5-01~~ | ~~Formalización y distribución del certificado~~ | 🗑️ No aplica a RHF |
 
-Total: 27 historias de Restauración (28 del PDF − 2 quitadas + 1 nueva). 26 completas y 1 a medias.
+Total: 27 historias de Restauración (28 del PDF − 2 quitadas + 1 nueva). 24 completas y 3 en espera del módulo 5
+(ya estaban hechas; se vuelven a poner sobre la rama del compañero).

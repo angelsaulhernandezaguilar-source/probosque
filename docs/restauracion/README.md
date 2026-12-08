@@ -20,7 +20,7 @@ Todo lo que está aquí sale de una Historia de Usuario (HU) y de un numeral de 
 | 8 | Contrato por la superficie verificada (RO 8.1.7 g) | HU-2.7-01 | Unidad Jurídica | Contratos | Contrato con cláusulas RHF |
 | 9 | Planta: sin planta en modalidad uno; tope de plantas por ha (RO 7.1 y 10.1 s) | HU-3.3-01 | Vivero | Entrega de planta | Vale de planta |
 | 10 | Aviso de término (informe final) (RO 10.1 t) | HU-3.1-01 | Beneficiario | Mis solicitudes | — |
-| 11 | **Verificación final en campo, ajuste de superficie y firma del acta** (RO 10.1 t y u, 8.1.9 c num. 4) | HU-5.2-01 | **Técnico de campo** | Verificación final | Acta de verificación firmada |
+| 11 | **Verificación final en campo, ajuste de superficie y firma del acta** (RO 10.1 t y u, 8.1.9 c num. 4) | HU-5.2-01 | **Técnico de campo** | ⏸ En espera del módulo 5 | Acta de verificación firmada |
 | 12 | Segunda ministración ajustada o cancelada (RO 7.2 y 8.1.9 c) | HU-4.1-02 | Servicios Ambientales | Solicitudes de cheque | — |
 
 **Roles (la analogía de "si no puedo correr, no me dejan correr"):** cada cuenta solo ve sus pantallas. Si alguien entra a una pantalla que no es suya, le aparece "Sin acceso". El técnico de campo de Amecameca solo ve los predios de Amecameca (RO 8.1.3).
@@ -66,6 +66,8 @@ La visita es física. En el sistema se vuelve un formulario con:
 - **Planta:** en Restauración Integral modalidad uno no se emite vale (RO 7.1). Los vales no pueden sumar más del máximo de plantas del diagnóstico (RO 10.1 s).
 
 ### Paso 11 · Verificación final (HU-5.2-01)
+> ⏸ **Se quitó por ahora** para no chocar con el módulo 5 del compañero. Lo de abajo es lo que hay que volver a poner: ver [PENDIENTE_MODULO5.md](PENDIENTE_MODULO5.md).
+
 - **No se puede verificar antes de tiempo:** se requiere el contrato formalizado y el **informe final** del beneficiario (aviso de término, RO 10.1 t). La pantalla muestra el motivo y le dice a la persona dónde enviarlo.
 - Se captura: superficie trabajada (no más de la contratada), lista Sí/No con el fundamento de cada punto y fotos.
 - **Firma del acta:** sin marcar "Firmo el acta" no se guarda. Se registran la fecha, la hora y una huella SHA-256 que aparece en el PDF; si los datos cambian después, la huella deja de coincidir.
@@ -176,4 +178,4 @@ V ||--o{ EV
 2. Entra como `campo.amecameca@probosque.test` (clave `probosque2026`) → **Visitas de campo** → registra la visita con `docs/pruebas/predio_las_trancas.kml` y una foto. Descarga el PDF.
 3. Entra como `tecnico@probosque.test` → **Dictamen técnico**. Con los datos de prueba el polígono se encima con otras solicitudes (todas usan el mismo KML), así que el sistema **solo deja emitir desfavorable** y explica por qué.
 4. Entra como `juridico@probosque.test` → **Dictámenes** → contesta la lista legal.
-5. Pruebas automáticas: `docker compose exec backend python manage.py test registro aprobacion seguimiento finanzas cierre` y `npm test`.
+5. Pruebas automáticas: `docker compose exec backend python manage.py test registro aprobacion seguimiento finanzas` y `npm test`.

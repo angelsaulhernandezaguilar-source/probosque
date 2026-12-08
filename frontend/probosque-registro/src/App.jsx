@@ -26,9 +26,7 @@ import Pagos from "./paginas/Pagos";
 import PagosDisponibles from "./paginas/PagosDisponibles";
 import Reintegros from "./paginas/Reintegros";
 import DiagnosticoCampo from "./paginas/DiagnosticoCampo";
-import VerificacionFinal from "./paginas/VerificacionFinal";
 import ColaComite from "./paginas/ColaComite";
-import CierreExpedientes from "./paginas/CierreExpedientes";
 import ListaOficial from "./paginas/ListaOficial";
 import Nomina from "./paginas/Nomina";
 import Expediente from "./paginas/Expediente";
@@ -481,12 +479,6 @@ function Navegacion() {
       (s) => s.programa === "restauracion" && s.delegacion === usuario?.delegacion && s.estado === ESTADOS.EN_DICTAMEN &&
         !(s.historial ?? []).some((h) => h.evento === "DIAGNOSTICO_REGISTRADO")
     ).length,
-    // Restauración con informe final entregado y sin acta de verificación (HU-5.2-01)
-    "/verificacion-final": solicitudes.filter(
-      (s) => s.programa === "restauracion" && s.delegacion === usuario?.delegacion &&
-        (s.historial ?? []).some((h) => h.evento === "REPORTE_ENVIADO" && h.nota?.includes("final")) &&
-        veces(s, "VERIFICACION_FINAL") === 0
-    ).length,
     // Contrato enviado que todavía no se formaliza (HU-2.8-01)
     "/formalizacion": solicitudes.filter(
       (s) => veces(s, "CONTRATO_ENVIADO") > 0 && veces(s, "CONTRATO_FORMALIZADO") === 0
@@ -618,10 +610,9 @@ export default function App() {
               <Route path="/adhesion" element={<Protegida roles={[COMITE]}><ContratosAdhesion /></Protegida>} />
               <Route path="/formalizacion" element={<Protegida roles={[COMITE]}><Formalizacion /></Protegida>} />
               <Route path="/beneficiarios" element={<Protegida roles={[COMITE, DIRECCION, PRESIDENTE]}><Beneficiarios /></Protegida>} />
-              {/* Comité: cola de revisión por integrante y cierre de acciones de la Presidencia (HU-5.1-01, 5.3-01) */}
+              {/* Comité: cola de revisión por integrante (el cierre, HU-5.1-01, llega con el módulo 5) */}
               <Route path="/mi-cola" element={<Protegida roles={[COMITE, VOCAL]}><ColaComite /></Protegida>} />
               <Route path="/cola-comite" element={<Protegida roles={[PRESIDENTE]}><ColaComite todos /></Protegida>} />
-              <Route path="/cierre" element={<Protegida roles={[PRESIDENTE]}><CierreExpedientes /></Protegida>} />
               {/* Expediente completo con pestañas: todo lo generado como evidencia */}
               <Route
                 path="/expediente/:folio"
@@ -639,8 +630,7 @@ export default function App() {
               <Route path="/reintegros" element={<Protegida roles={[JURIDICO]}><Reintegros /></Protegida>} />
               {/* Restauración Hidrológico-Forestal · técnico de campo de la Delegación Regional */}
               <Route path="/diagnostico" element={<Protegida roles={[CAMPO]}><DiagnosticoCampo /></Protegida>} />
-              <Route path="/verificacion-final" element={<Protegida roles={[CAMPO]}><VerificacionFinal /></Protegida>} />
-              {/* Documentos en PDF: diagnostico, dictamen-tecnico y verificacion */}
+              {/* Documentos en PDF: diagnostico y dictamen-tecnico */}
               <Route
                 path="/documento/:tipo/:folio"
                 element={<Protegida roles={[CAMPO, TECNICO, JURIDICO, COMITE, DIRECCION, PRESIDENTE, VOCAL]}><Documento /></Protegida>}
