@@ -3,6 +3,7 @@ from decimal import Decimal, InvalidOperation
 
 from rest_framework import serializers
 
+from registro.apoyos import CONCEPTOS_PS
 from registro.serializers import ReglasDelModeloMixin
 
 from .models import (
@@ -249,8 +250,8 @@ class RegistrarDiagnosticoSerializer(serializers.Serializer):
             raise serializers.ValidationError('Manda un objeto {concepto: hectáreas}.')
         limpio = {}
         for concepto, ha in valor.items():
-            if concepto not in Concepto.values:
-                raise serializers.ValidationError(f'"{concepto}" no es un concepto de Restauración.')
+            if concepto not in Concepto.values and concepto not in CONCEPTOS_PS:
+                raise serializers.ValidationError(f'"{concepto}" no es un concepto de Restauración ni de Plantaciones.')
             try:
                 limpio[concepto] = Decimal(str(ha or 0)).quantize(Decimal('0.01'))
             except InvalidOperation:

@@ -14,10 +14,11 @@ from registro.models import Convocatoria, Solicitud
 from registro.serializers import SolicitudSerializer
 from registro.views import aplicar_regla
 
-from . import criterios_mfs, criterios_rhf
+from . import criterios_mfs, criterios_ps, criterios_rhf
 from .models import (
     MIEMBROS_COMITE, PRESIDENCIA, RevisionComite, pendientes_de_revision, repartir_cola,
     Contrato, CuentaBancaria, DiagnosticoTecnico, Dictamen, FirmaContrato, Formalizacion, Listado, dictamenes_requeridos,
+    criterios_de, es_ps, hectareas_pedidas, nombre_concepto,
     en_area_elegible, zonas_de, es_rhf, estado_contrato, firmar_contrato, hectareas, motivo_sin_diagnostico, registrar_diagnostico, sobreposiciones_de,
 )
 from .notificaciones import avisar_alta_beneficiario, avisar_faltantes, enviar_contrato
@@ -124,6 +125,8 @@ class DictamenViewSet(viewsets.ModelViewSet):
             raise ValidationError({'solicitud': ['Este programa todavía no tiene dictamen técnico en el sistema.']})
         if es_rhf(solicitud):
             return Response(evaluacion_tecnica_rhf(solicitud))
+        if es_ps(solicitud):
+            return Response(evaluacion_tecnica_ps(solicitud))
 
         datos = solicitud.datos_programa or {}
         sobreposiciones = sobreposiciones_de(solicitud)
@@ -164,15 +167,16 @@ class DictamenViewSet(viewsets.ModelViewSet):
         contesta la Unidad Jurídica. Por ahora solo Restauración (RO RHF 8.1.1.2); los demás programas regresan
         tablas vacías y su dictamen jurídico sigue igual."""
         solicitud = _solicitud_de(request)
-        if not es_rhf(solicitud):
+        criterios = criterios_de(solicitud)  # Restauración y Plantaciones (RO PS 8.1.1.2 y causales del 8.1.2)
+        if criterios is None:
             return Response({'solicitud': solicitud.id, 'tablas': []})
         from finanzas.models import bloqueo_de
         bloqueo = bloqueo_de(solicitud.correo, solicitud.nombres, solicitud.primer_apellido, solicitud.segundo_apellido)
-        automaticos = {'f': bloqueo is None}
+        automaticos = {getattr(criterios, 'CRITERIO_BLOQUEO', 'f'): bloqueo is None}
         return Response({
             'solicitud': solicitud.id,
             'bloqueo': bloqueo and f'Reintegro con bloqueo de la solicitud {bloqueo.solicitud.folio}',
-            'tablas': [tabla_rhf('JURIDICA', [], automaticos)],
+            'tablas': [tabla_rhf('JURIDICA', list(hectareas_pedidas(solicitud)), automaticos, criterios=criterios)],
         })
 
 
@@ -183,21 +187,22 @@ def _solicitud_de(request):
         raise ValidationError({'solicitud': ['No existe esa solicitud.']})
 
 
-def tabla_rhf(clave, conceptos, automaticos, sugeridos=None):
-    """Una tabla de criterios de Restauración con la forma que usa la pantalla del dictamen (la misma de MFS).
+def tabla_rhf(clave, conceptos, automaticos, sugeridos=None, criterios=criterios_rhf):
+    """Una tabla de criterios de Restauración (o de Plantaciones, con criterios=criterios_ps) con la forma que usa
+    la pantalla del dictamen (la misma de MFS).
     automaticos = {inciso: bool} ya contestados por el sistema o por la visita de campo."""
     sugeridos = sugeridos or {}
-    criterios = []
-    for inciso, texto, quien, _ in criterios_rhf.criterios_que_aplican(clave, conceptos):
+    filas = []
+    for inciso, texto, quien, _ in criterios.criterios_que_aplican(clave, conceptos):
         automatico = inciso in automaticos and isinstance(automaticos[inciso], bool)
-        criterios.append({
+        filas.append({
             'numero': inciso, 'texto': texto, 'si': 0, 'no': 0,
             'automatico': automatico, 'valor': automaticos.get(inciso) if automatico else None,
             'sugerido': sugeridos.get(inciso, False),
-            'origen': criterios_rhf.ORIGEN[quien],
+            'origen': criterios.ORIGEN[quien],
         })
-    return {'clave': clave, 'titulo': criterios_rhf.TABLAS[clave]['titulo'],
-            'tipo': criterios_rhf.TABLAS[clave]['tipo'], 'criterios': criterios}
+    return {'clave': clave, 'titulo': criterios.TABLAS[clave]['titulo'],
+            'tipo': criterios.TABLAS[clave]['tipo'], 'criterios': filas}
 
 
 def _poligono_vigente(solicitud):
@@ -238,8 +243,41 @@ def evaluacion_tecnica_rhf(solicitud):
     }
 
 
+def evaluacion_tecnica_ps(solicitud):
+    """Lo que necesita la pantalla del dictamen técnico de Plantaciones (RO PS 10.1 f): el diagnóstico de campo,
+    la superficie medida, las sobreposiciones (informativas) y las dos listas con lo automático ya contestado."""
+    diagnostico = DiagnosticoTecnico.objects.filter(solicitud=solicitud).first()
+    if diagnostico is None:
+        raise ValidationError({'solicitud': [
+            'La Delegación Regional todavía no registra el Diagnóstico Técnico de la visita de campo (HU-2.2-02). '
+            'El dictamen técnico se emite con base en él.'
+        ]})
+    datos = solicitud.datos_programa or {}
+    conceptos = list(diagnostico.hectareas_por_concepto())
+    automaticos = diagnostico.respuestas_automaticas()
+    grupos = [g for g in (datos.get('gruposPrioritarios') or []) if g != 'Ninguno']
+    tabla_grupos, inciso_grupos = criterios_ps.CRITERIO_GRUPOS
+    sugeridos = {tabla_grupos: {inciso_grupos: bool(grupos)}}
+    return {
+        'solicitud': solicitud.id,
+        'programa': 'plantaciones',
+        'superficie_total': diagnostico.superficie_poligono,
+        'superficie_declarada': datos.get('superficie'),
+        'superficie_minima': None,
+        'pide_superficie_arbolada': False,
+        'sobreposiciones': sobreposiciones_de(solicitud),
+        'sobreposiciones_informativas': True,  # no bloquean: un mantenimiento coincide con la plantación anterior
+        'zonas': zonas_de(diagnostico.poligono),
+        'diagnostico': DiagnosticoTecnicoSerializer(diagnostico).data,
+        'apoyo': solicitud.apoyo,
+        'planta': solicitud.planta,
+        'tablas': [tabla_rhf(clave, conceptos, automaticos.get(clave, {}), sugeridos.get(clave), criterios=criterios_ps)
+                   for clave in criterios_ps.TABLAS_TECNICAS],
+    }
+
+
 class DiagnosticoViewSet(viewsets.ViewSet):
-    """HU-2.2-01 · Visita técnica y evaluación espacial (Delegación Regional, Restauración).
+    """HU-2.2-01 · Visita técnica y evaluación espacial (Delegación Regional; Restauración y Plantaciones).
       GET  /api/diagnosticos/?solicitud=<id>           → diagnósticos registrados
       GET  /api/diagnosticos/guia/?solicitud=<id>      → lo que pidió y la lista de campo que le aplica
       POST /api/diagnosticos/registrar/  (multipart)   → crea o corrige el diagnóstico"""
@@ -254,33 +292,39 @@ class DiagnosticoViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['get'])
     def guia(self, request):
         solicitud = _solicitud_de(request)
-        if not es_rhf(solicitud):
-            raise ValidationError({'solicitud': ['El Diagnóstico Técnico en el sistema es, por ahora, de Restauración.']})
-        from registro.apoyos import TARIFAS_RHF, hectareas_rhf_del_formulario
-        try:
-            pedidas = hectareas_rhf_del_formulario(solicitud.datos_programa or {})
-        except ValueError:
-            pedidas = {}
+        criterios = criterios_de(solicitud)
+        if criterios is None:
+            raise ValidationError({'solicitud': [
+                'El Diagnóstico Técnico en el sistema es, por ahora, de Restauración y de Plantaciones Sustentables.']})
+        from registro.apoyos import TARIFAS_RHF
+        plantaciones = es_ps(solicitud)
+        pedidas = hectareas_pedidas(solicitud)
         conceptos = list(pedidas)
-        campo = criterios_rhf.de_campo()
+        campo = criterios.de_campo()
         listas = []
-        for clave in criterios_rhf.TABLAS_TECNICAS:
-            tabla = tabla_rhf(clave, conceptos, {})
+        for clave in criterios.TABLAS_TECNICAS:
+            tabla = tabla_rhf(clave, conceptos, {}, criterios=criterios)
             tabla['criterios'] = [c for c in tabla['criterios'] if c['numero'] in campo[clave]]
             listas.append(tabla)
         return Response({
             'solicitud': solicitud.id,
+            'programa': solicitud.convocatoria.programa.clave,
             'bloqueo': motivo_sin_diagnostico(solicitud),
             # HU-2.2-01: capas que toca el predio (con su geometría para el mapa)
             'zonas': zonas_de(_poligono_vigente(solicitud), con_geometria=True),
-            'conceptos': [{'concepto': c, 'nombre': TARIFAS_RHF[c][1], 'pedidas': ha, 'lleva_planta': TARIFAS_RHF[c][3]}
+            # En Plantaciones la planta no depende de la cobertura (sale de la tabla del 7.2): lleva_planta = False
+            'conceptos': [{'concepto': c, 'nombre': nombre_concepto(c), 'pedidas': ha,
+                           'lleva_planta': False if plantaciones else TARIFAS_RHF[c][3]}
                           for c, ha in pedidas.items()],
             'listas': listas,
-            'plantas_por_hectarea': [
+            'plantas_por_hectarea': [] if plantaciones else [
                 {'cobertura_hasta': tope, 'minimo': minimos, 'maximo': maximo}
                 for tope, minimos, maximo in criterios_rhf.PLANTAS_POR_HECTAREA
             ],
             'sobrevivencia_minima': criterios_rhf.SOBREVIVENCIA_MINIMA,
+            # RO PS 7.2, criterio general 2: máximo de polígonos de la poligonal (None = sin límite)
+            'maximo_poligonos': (criterios_ps.maximo_de_poligonos(sum(pedidas.values(), 0), solicitud.tipo_persona)
+                                 if plantaciones and pedidas else None),
         })
 
     @extend_schema(request={'multipart/form-data': RegistrarDiagnosticoSerializer}, responses=DiagnosticoTecnicoSerializer)

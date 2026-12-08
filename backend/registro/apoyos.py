@@ -332,6 +332,22 @@ def validar_formulario_ps(datos):
         )
 
 
+def datos_ps_verificados(datos, verificada):
+    """Los datos del formulario con la superficie que la Delegación verificó en campo (RO PS 10.1 c: el
+    levantamiento de la poligonal es el dato técnico del dictamen). Si se verificó menos de lo pedido, las
+    hectáreas por tipo de plantación y por año bajan en la misma proporción."""
+    pedida = _positivo(datos.get('superficie'))
+    verificada = Decimal(str(verificada))
+    if not pedida or verificada >= pedida:
+        return datos
+    factor = verificada / pedida
+    ajustados = {**datos, 'superficie': float(verificada)}
+    for campo in [*TIPOS_PLANTACION_PS, *CAMPOS_MANTENIMIENTO_PS]:
+        if _positivo(datos.get(campo)):
+            ajustados[campo] = float((_positivo(datos[campo]) * factor).quantize(Decimal('0.01')))
+    return ajustados
+
+
 def calcular_apoyo_ps(datos):
     """Monto de Plantaciones con el mismo formato que calcular_apoyo_mfs. El concepto III da total 0:
     solo recibe planta y acompañamiento técnico (RO 7.2 III)."""

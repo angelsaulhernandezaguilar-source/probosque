@@ -196,7 +196,8 @@ class EscenarioPlantacionesTests(BaseFinanzas):
     def test_con_85_por_ciento_se_paga_la_parte_proporcional(self):
         solicitud, pagado, salida = self.correr(85)
         self.assertEqual((solicitud.monto_aprobado, pagado), (Decimal('30000'), Decimal('25500')))  # RO PS 7.2
-        self.assertEqual(salida.count('Regla comprobada'), 4)  # monto, septiembre, tope de planta y verificación
+        self.assertEqual(salida.count('Regla comprobada'), 5)  # visita, monto, septiembre, planta y verificación
+        self.assertEqual(solicitud.dictamenes.get(tipo='TECNICO').puntaje, Decimal('66.67'))  # 4 de 6 criterios (RO 8.1.2)
 
     def test_con_100_por_ciento_se_paga_completo(self):
         solicitud, pagado, _ = self.correr(100)
@@ -206,3 +207,104 @@ class EscenarioPlantacionesTests(BaseFinanzas):
         solicitud, pagado, salida = self.correr(55)
         self.assertEqual(pagado, Decimal('21000'))  # solo la primera; RO PS 8.1.9 c: procede el reintegro
         self.assertIn('Corresponde el reintegro', salida)
+
+
+class VisitaYDictamenPlantacionesTests(BaseFinanzas):
+    """HU-2.2-02 y HU-2.3-01 en Plantaciones (RO PS 10.1 c y f): visita de campo, dictamen técnico y puntaje."""
+    programa = 'plantaciones'
+
+    def setUp(self):
+        from registro.models import Convocatoria
+        super().setUp()
+        self.convocatoria_ps = Convocatoria.objects.create(
+            programa=self.solicitud.convocatoria.programa, texto='Visitas', fecha_apertura=self.hoy - timedelta(days=5),
+            fecha_clausura=self.hoy + timedelta(days=30))
+
+    def en_dictamen(self, tipo_persona='Propietario', **datos):
+        s = Solicitud(
+            convocatoria=self.convocatoria_ps, tipo_persona=tipo_persona, nombres='Visita', primer_apellido='Campo',
+            telefono='7220000000', correo=f'visita{Solicitud.objects.count()}@correo.mx', delegacion='Toluca',
+            datos_programa={'concepto': 'plantacion', 'superficie': 3, 'plantacionMaderable': 3, **datos},
+        )
+        s.full_clean()
+        s.save()
+        self.assertEqual(self.client.post(f'/api/expedientes/{s.id}/aceptar/').status_code, 200)
+        return s
+
+    def visita(self, s, hectareas, cuadros, respuestas=None):
+        import json
+
+        from aprobacion.tests_restauracion import foto, geojson
+        concepto = s.datos_programa['concepto']
+        respuestas = respuestas or {'SELECCION': {'a': True, 'b': True, 'e': True}, 'PRIORIZACION': {'a': True, 'd': False}}
+        if concepto != 'plantacion':
+            respuestas['SELECCION'].setdefault('f', True)
+        return self.client.post('/api/diagnosticos/registrar/', {
+            'solicitud': s.id, 'fecha_visita': self.hoy.isoformat(), 'tecnico': 'Ing. Campo', 'zona_climatica': 'TEMPLADA',
+            'tipo_vegetacion': 'Agrícola', 'cobertura_arborea': '5', 'respuestas': json.dumps(respuestas),
+            'superficies': json.dumps({concepto: hectareas}), 'archivo_poligono': geojson(*cuadros), 'fotos': [foto()],
+            'desviaciones': 'Se midió menos superficie apta.',
+        }, format='multipart')
+
+    def tecnico(self, s, resultado='FAVORABLE', **priorizacion):
+        evaluacion = {'SELECCION': {'g': True},
+                      'PRIORIZACION': {'b': True, 'c': False, 'e': True, 'f': True, 'h': True, **priorizacion}}
+        return self.client.post('/api/dictamenes/', {
+            'solicitud': s.id, 'tipo': 'TECNICO', 'resultado': resultado, 'observaciones': 'Revisado.',
+            'evaluacion': evaluacion}, format='json')
+
+    def test_la_guia_trae_el_concepto_y_la_lista_de_campo(self):
+        guia = self.client.get(f'/api/diagnosticos/guia/?solicitud={self.en_dictamen().id}').data
+        self.assertEqual(guia['conceptos'][0]['concepto'], 'plantacion')
+        self.assertEqual([c['numero'] for c in guia['listas'][0]['criterios']], ['a', 'b', 'e'])  # sin f: no es mantenimiento
+        self.assertEqual(guia['maximo_poligonos'], 5)  # RO 7.2, criterio general 2: más de 1 ha
+
+    def test_el_monto_y_la_planta_salen_de_la_superficie_verificada(self):
+        s = self.en_dictamen()
+        r = self.visita(s, 2, [(-99.70, 19.30, 0.0025)])  # un cuadro de ~6.5 ha; solo 2 ha aptas de las 3 pedidas
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['resultado'], 'FACTIBLE')
+        s = Solicitud.objects.get(pk=s.pk)
+        self.assertEqual(s.apoyo['total'], 20_000)        # 2 ha × $10,000 (RO 7.2)
+        self.assertEqual(s.planta['maximo'], 2_200)       # 2 ha maderables × 1,100
+        self.assertEqual(self.visita(s, 4, [(-99.70, 19.30, 0.0025)]).status_code, 400)  # no más de lo que pidió
+
+    def test_sin_visita_no_hay_dictamen_tecnico_y_sin_tecnico_no_es_factible(self):
+        s = self.en_dictamen()
+        self.assertIn('Diagnóstico Técnico', str(self.tecnico(s).data))
+        self.assertEqual(self.visita(s, 3, [(-99.60, 19.30, 0.0025)]).status_code, 200)
+        r = self.tecnico(s)
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Decimal(r.data['puntaje']), Decimal('66.67'))  # a, b, e, h de 6 que aplican (RO 8.1.2)
+        s.refresh_from_db()
+        self.assertEqual(s.estado, Solicitud.Estado.EN_DICTAMEN)  # falta el dictamen jurídico (RO 10.1 f)
+
+    def test_superficie_fuera_del_rango_del_concepto_no_es_factible(self):
+        s = self.en_dictamen()
+        r = self.visita(s, '0.8', [(-99.50, 19.30, 0.0025)])  # el concepto I pide al menos 1 ha
+        self.assertEqual(r.data['resultado'], 'NO_FACTIBLE', r.data)
+        self.assertIn('c)', r.data['motivos'][0])
+        self.assertIn('debe ser desfavorable', str(self.tecnico(s).data))
+        self.assertEqual(self.tecnico(s, 'DESFAVORABLE').status_code, 201)
+
+    def test_maximo_de_poligonos_por_superficie(self):
+        seis = [(-99.40 + i * 0.01, 19.30, 0.0012) for i in range(6)]  # seis polígonos de ~1.5 ha
+        r = self.visita(self.en_dictamen(), 3, seis)
+        self.assertEqual(r.data['resultado'], 'NO_FACTIBLE', r.data)
+        self.assertIn('máximo de polígonos', r.data['motivos'][0])
+        # RO 7.2, criterio general 2: la limitante no aplica a núcleos agrarios
+        otros = [(-99.40 + i * 0.01, 19.40, 0.0012) for i in range(6)]
+        self.assertEqual(self.visita(self.en_dictamen('Núcleo Agrario'), 3, otros).data['resultado'], 'FACTIBLE')
+
+    def test_el_dictamen_juridico_pide_su_lista_y_no_es_favorable_con_un_no(self):
+        s = self.en_dictamen()
+        tabla = self.client.get(f'/api/dictamenes/evaluacion-juridica/?solicitud={s.id}').data['tablas'][0]
+        self.assertNotIn('REG', [c['numero'] for c in tabla['criterios']])  # la constancia es del concepto III
+        respuestas = {c['numero']: True for c in tabla['criterios']}
+
+        def juridico(**cambios):
+            return self.client.post('/api/dictamenes/', {
+                'solicitud': s.id, 'tipo': 'JURIDICO', 'resultado': 'FAVORABLE', 'observaciones': 'Revisado.',
+                'evaluacion': {'JURIDICA': {**respuestas, **cambios}}}, format='json')
+        self.assertIn('debe ser desfavorable', str(juridico(VIIIb=False).data))  # litigio: inelegible VIII
+        self.assertEqual(juridico().status_code, 201)

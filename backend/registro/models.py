@@ -13,7 +13,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .apoyos import (
-    PROGRAMA_MFS, PROGRAMA_PS, PROGRAMA_RHF, calcular_apoyo_mfs, calcular_apoyo_ps, calcular_apoyo_rhf,
+    PROGRAMA_MFS, PROGRAMA_PS, PROGRAMA_RHF, calcular_apoyo_mfs, calcular_apoyo_ps, calcular_apoyo_rhf, datos_ps_verificados,
     hectareas_rhf_del_formulario, plantas_ps, validar_formulario_ps, validar_formulario_rhf,
 )
 from .geo import leer_poligono, leer_poligono_subido
@@ -237,7 +237,7 @@ class Solicitud(models.Model):
             if clave == PROGRAMA_RHF:
                 return calcular_apoyo_rhf(self.hectareas_rhf())
             if clave == PROGRAMA_PS:
-                return calcular_apoyo_ps(self.datos_programa or {})
+                return calcular_apoyo_ps(self.datos_ps())
         except ValueError:
             return None  # solicitudes registradas antes de esta regla
         return None
@@ -249,9 +249,18 @@ class Solicitud(models.Model):
         if self.convocatoria.programa.clave != PROGRAMA_PS:
             return None
         try:
-            return plantas_ps(self.datos_programa or {})
+            return plantas_ps(self.datos_ps())
         except ValueError:
             return None
+
+    def datos_ps(self):
+        """Plantaciones: datos del formulario con la superficie verificada en la visita de campo, si ya se hizo
+        (HU-2.2-02). El monto y la planta se calculan con lo que de verdad es apto, nunca con más de lo pedido."""
+        datos = self.datos_programa or {}
+        diagnostico = getattr(self, 'diagnostico', None)  # relación 1 a 1 que vive en la app aprobacion
+        if diagnostico is None:
+            return datos
+        return datos_ps_verificados(datos, diagnostico.superficie_verificada())
 
     def hectareas_rhf(self):
         """RHF: hectáreas por concepto. Si la Delegación ya hizo la visita de campo (HU-2.2-01), cuentan las
