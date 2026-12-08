@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ESTADOS, nombrePrograma, siglasPrograma } from "../datos/catalogos";
+import { ROLES } from "../datos/usuarios";
 import { useAlmacen } from "../estado/Almacen";
+import { useSesion } from "../estado/Sesion";
 import {
   asignarPresupuesto,
   ETIQUETA_RESULTADO,
@@ -33,7 +35,10 @@ const nombreDe = (s) =>
 // 2) Suficiencia presupuestal: se captura el techo y cada solicitud aprobada le resta su monto;
 //    la que ya no alcanza queda en lista de espera.
 // 3) Listado definitivo: al aprobarlo, cada solicitud aprobada recibe su folio de proyecto.
+//    Solo el Capitán del Comité lo aprueba o lo reabre; el resto del Comité prepara el borrador.
 export default function Listados() {
+  const { usuario } = useSesion();
+  const esCapitan = usuario?.rol === ROLES.CAPITAN;
   const { solicitudes, convocatorias, cargando, leerListado, guardarListado, aprobarListado, reabrirListado } =
     useAlmacen();
   const [aviso, setAviso] = useState(null); // { texto, error }
@@ -233,7 +238,9 @@ export default function Listados() {
             <p className="app-aviso" role="status">
               Listado definitivo aprobado el {fechaLarga(listado.aprobadoEl)}. Las solicitudes aprobadas ya tienen
               folio de proyecto y son personas beneficiarias.{" "}
-              <button type="button" className="app-enlace" disabled={guardando} onClick={reabrir}>Reabrir listado</button>
+              {esCapitan && (
+                <button type="button" className="app-enlace" disabled={guardando} onClick={reabrir}>Reabrir listado</button>
+              )}
             </p>
           )}
 
@@ -303,16 +310,20 @@ export default function Listados() {
                   ? "Captura el techo presupuestal para asignar el listado."
                   : faltanMontos
                     ? "Captura el monto del apoyo de todas las solicitudes para poder aprobar."
-                    : "Revisa la asignación. Al aprobar se generan los folios de proyecto."}
+                    : esCapitan
+                      ? "Revisa la asignación. Al aprobar se generan los folios de proyecto."
+                      : "El borrador está listo. El Capitán del Comité es quien aprueba el listado definitivo."}
               </p>
-              <button
-                type="button"
-                className="app-boton app-boton--primario"
-                disabled={sinTecho || faltanMontos || guardando}
-                onClick={aprobar}
-              >
-                {guardando ? "Guardando..." : "Aprobar listado definitivo"}
-              </button>
+              {esCapitan && (
+                <button
+                  type="button"
+                  className="app-boton app-boton--primario"
+                  disabled={sinTecho || faltanMontos || guardando}
+                  onClick={aprobar}
+                >
+                  {guardando ? "Guardando..." : "Aprobar listado definitivo"}
+                </button>
+              )}
             </div>
           )}
 
