@@ -9,7 +9,7 @@
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
@@ -324,7 +324,8 @@ class Reintegro(models.Model):
     del Comité (RO PEG 8.1.9.3). Lleva la cuenta bancaria de PROBOSQUE que da la Dirección de Administración y
     Finanzas. Con una determinación autorizada se registra el bloqueo: la persona no puede volver a postularse
     (RO, requisitos: no tener reintegros pendientes de convocatorias anteriores).
-    Por definir: registrar que la persona ya devolvió el dinero; por ahora el bloqueo se quita en el admin."""
+    El bloqueo es el "Listado de Personas Beneficiarias Incumplidas". Para salir de él (RO PS 8.1.9, últimos
+    párrafos): 1) se registra la devolución, 2) la persona presenta un escrito libre y 3) el Comité lo aprueba."""
 
     class Causa(models.TextChoices):
         INCUMPLIMIENTO = 'INCUMPLIMIENTO', 'Incumplimiento de las Reglas de Operación o del contrato'
@@ -346,6 +347,15 @@ class Reintegro(models.Model):
     # Bloqueo para nuevas postulaciones: solo con una determinación autorizada (acuerdo o resolución en PDF)
     bloqueo = models.BooleanField(default=False)
     determinacion = models.FileField(upload_to='reintegros/determinaciones/%Y/', blank=True)
+    # Devolución del dinero: la registra Finanzas o la Unidad Jurídica con el comprobante del depósito
+    devuelto_el = models.DateField(null=True, blank=True)
+    comprobante_devolucion = models.FileField(upload_to='reintegros/devoluciones/%Y/', blank=True)
+    # Salida del Listado de Personas Beneficiarias Incumplidas: escrito libre + acuerdo del Comité
+    exclusion_solicitada_el = models.DateField(null=True, blank=True)
+    escrito_exclusion = models.FileField(upload_to='reintegros/exclusiones/%Y/', blank=True)
+    exclusion_resuelta_el = models.DateField(null=True, blank=True)
+    exclusion_aprobada = models.BooleanField(null=True, blank=True)
+    acuerdo_exclusion = models.FileField(upload_to='reintegros/exclusiones/%Y/', blank=True)
 
     class Meta:
         ordering = ['-notificado_el', '-id']
@@ -376,6 +386,86 @@ class Reintegro(models.Model):
             errores['determinacion'] = 'La determinación debe ser un PDF.'
         if errores:
             raise ValidationError(errores)
+
+
+    @property
+    def situacion(self):
+        """En qué va el reintegro, en una palabra, para las pantallas."""
+        if self.exclusion_aprobada:
+            return 'EXCLUIDA'              # el Comité la sacó del Listado de Incumplidas
+        if self.exclusion_solicitada_el and self.exclusion_resuelta_el is None:
+            return 'EXCLUSION_SOLICITADA'  # espera el acuerdo del Comité
+        if self.devuelto_el:
+            return 'DEVUELTO'
+        return 'PENDIENTE'
+
+    # ----- HU-4.2-01 · Devolución y salida del Listado de Personas Beneficiarias Incumplidas -----
+
+    def registrar_devolucion(self, fecha, comprobante):
+        """La persona ya depositó el reintegro: se guarda la fecha y el comprobante. No quita el bloqueo:
+        para eso hace falta el escrito libre y el acuerdo del Comité (RO PS 8.1.9)."""
+        if self.devuelto_el:
+            raise ValidationError(f'La devolución ya se registró el {self.devuelto_el:%d/%m/%Y}.')
+        errores = {}
+        if fecha > timezone.localdate():
+            errores['devuelto_el'] = 'La fecha de la devolución no puede ser posterior a hoy.'
+        elif fecha < self.notificado_el:
+            errores['devuelto_el'] = f'La devolución no puede ser anterior al requerimiento ({self.notificado_el:%d/%m/%Y}).'
+        if not comprobante.name.lower().endswith(FORMATOS_SOPORTE):
+            errores['comprobante'] = 'El comprobante debe ser PDF, JPG o PNG.'
+        if errores:
+            raise ValidationError(errores)
+        self.devuelto_el, self.comprobante_devolucion = fecha, comprobante
+        with transaction.atomic():
+            self.save(update_fields=['devuelto_el', 'comprobante_devolucion'])
+            self.solicitud.anotar(
+                f'Se registró la devolución del reintegro de ${self.importe:,.2f} el {fecha:%d/%m/%Y}, con comprobante.'
+                + (' Sigue en el Listado de Personas Beneficiarias Incumplidas hasta que el Comité apruebe su salida.'
+                   if self.bloqueo else ''),
+                evento='REINTEGRO_DEVUELTO',
+            )
+
+    def solicitar_exclusion(self, escrito):
+        """La persona pide salir del Listado de Incumplidas con un escrito libre. Solo sin adeudo (RO PS 8.1.9:
+        "que no tengan adeudo con el Organismo"). En ningún caso reclama la ministración pendiente."""
+        if not self.bloqueo:
+            raise ValidationError('Esta persona no está en el Listado de Personas Beneficiarias Incumplidas.')
+        if not self.devuelto_el:
+            raise ValidationError('Primero se registra la devolución del reintegro: con adeudo no procede la salida '
+                                  'del Listado de Personas Beneficiarias Incumplidas (RO 8.1.9).')
+        if self.situacion == 'EXCLUSION_SOLICITADA':
+            raise ValidationError('Ya hay una solicitud de salida en espera del acuerdo del Comité.')
+        if not es_pdf(escrito):
+            raise ValidationError({'escrito': 'El escrito libre debe ser un PDF.'})
+        self.exclusion_solicitada_el, self.escrito_exclusion = timezone.localdate(), escrito
+        self.exclusion_resuelta_el = self.exclusion_aprobada = None
+        self.acuerdo_exclusion = ''
+        with transaction.atomic():
+            self.save()
+            self.solicitud.anotar(
+                'La persona presentó su escrito libre para salir del Listado de Personas Beneficiarias Incumplidas. '
+                'Lo resuelve el Comité; no puede reclamar la ministración pendiente (RO 8.1.9).',
+                evento='EXCLUSION_SOLICITADA',
+            )
+
+    def resolver_exclusion(self, aprobada, acuerdo):
+        """El Comité de Admisión y Seguimiento aprueba o niega la salida, con su acuerdo en PDF. Si la aprueba,
+        se quita el bloqueo y la persona puede volver a postularse."""
+        if self.situacion != 'EXCLUSION_SOLICITADA':
+            raise ValidationError('No hay una solicitud de salida pendiente de resolver.')
+        if not es_pdf(acuerdo):
+            raise ValidationError({'acuerdo': 'Adjunta el acuerdo del Comité en PDF.'})
+        self.exclusion_resuelta_el, self.exclusion_aprobada, self.acuerdo_exclusion = timezone.localdate(), aprobada, acuerdo
+        if aprobada:
+            self.bloqueo = False
+        with transaction.atomic():
+            self.save()
+            self.solicitud.anotar(
+                ('El Comité aprobó la salida del Listado de Personas Beneficiarias Incumplidas: se quita el bloqueo '
+                 'para nuevas postulaciones.') if aprobada else
+                'El Comité no aprobó la salida del Listado de Personas Beneficiarias Incumplidas: el bloqueo continúa.',
+                evento='EXCLUSION_RESUELTA',
+            )
 
 
 class SoporteReintegro(models.Model):

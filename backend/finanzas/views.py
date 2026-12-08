@@ -16,8 +16,9 @@ from .models import (
 )
 from .notificaciones import avisar_pago_disponible, avisar_reintegro
 from .serializers import (
-    AsignarEsquemaSerializer, MinistracionSerializer, RegistrarPagoSerializer, RegistrarReintegroSerializer,
-    ReintegroSerializer, SubirSoporteSerializer,
+    AsignarEsquemaSerializer, DevolucionSerializer, MinistracionSerializer, RegistrarPagoSerializer,
+    RegistrarReintegroSerializer, ReintegroSerializer, ResolverExclusionSerializer, SolicitarExclusionSerializer,
+    SubirSoporteSerializer,
 )
 
 
@@ -201,6 +202,37 @@ class ReintegroViewSet(viewsets.GenericViewSet, mixins.ListModelMixin):
         respuesta = self.get_serializer(reintegro).data
         respuesta['correo_enviado'] = avisar_reintegro(reintegro)
         return Response(respuesta, status=status.HTTP_201_CREATED)
+
+    def _paso(self, request, serializer, accion):
+        """Un paso de la devolución o de la salida del Listado de Incumplidas: valida, ejecuta y regresa el reintegro."""
+        reintegro = self.get_object()
+        datos = serializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        try:
+            accion(reintegro, datos.validated_data)
+        except DjangoValidationError as error:
+            raise ValidationError(getattr(error, 'message_dict', {'non_field_errors': error.messages}))
+        return Response(self.get_serializer(reintegro).data)
+
+    @extend_schema(request={'multipart/form-data': DevolucionSerializer}, responses=ReintegroSerializer)
+    @action(detail=True, methods=['post'])
+    def devolucion(self, request, pk=None):
+        """HU-4.2-01 · Registra que la persona ya devolvió el dinero (fecha y comprobante del depósito)."""
+        return self._paso(request, DevolucionSerializer,
+                          lambda r, d: r.registrar_devolucion(d['devuelto_el'], d['comprobante']))
+
+    @extend_schema(request={'multipart/form-data': SolicitarExclusionSerializer}, responses=ReintegroSerializer)
+    @action(detail=True, methods=['post'], url_path='solicitar-exclusion')
+    def solicitar_exclusion(self, request, pk=None):
+        """RO PS 8.1.9 · La persona pide salir del Listado de Personas Beneficiarias Incumplidas (escrito libre)."""
+        return self._paso(request, SolicitarExclusionSerializer, lambda r, d: r.solicitar_exclusion(d['escrito']))
+
+    @extend_schema(request={'multipart/form-data': ResolverExclusionSerializer}, responses=ReintegroSerializer)
+    @action(detail=True, methods=['post'], url_path='resolver-exclusion')
+    def resolver_exclusion(self, request, pk=None):
+        """RO PS 8.1.9 · El Comité aprueba o niega la salida, con su acuerdo en PDF."""
+        return self._paso(request, ResolverExclusionSerializer,
+                          lambda r, d: r.resolver_exclusion(d['aprobada'], d['acuerdo']))
 
     @extend_schema(responses=ReintegroSerializer(many=True))
     @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])

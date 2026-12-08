@@ -18,7 +18,7 @@ from registro.apoyos import (
 )
 from registro.geo import leer_poligono_subido
 from registro.models import Convocatoria, Solicitud
-from registro.plazos import ultimo_dia_habil_de_septiembre
+from registro.plazos import sumar_dias_habiles, ultimo_dia_habil_de_septiembre
 from registro.validadores import clabe_valida
 
 from . import criterios_mfs, criterios_ps, criterios_rhf
@@ -908,6 +908,14 @@ def estado_contrato(solicitud):
     return 'PENDIENTE'
 
 
+def limite_firma(solicitud):
+    """Plantaciones: último día para firmar el contrato, 10 días hábiles después de la publicación de resultados
+    (RO PS 8.1.9 b, inciso d). None en los demás programas o si el Comité aún no aprueba."""
+    if not es_ps(solicitud) or not solicitud.fecha_aprobacion_comite:
+        return None
+    return sumar_dias_habiles(solicitud.fecha_aprobacion_comite, 10)
+
+
 def firmar_contrato(solicitud, usuario, archivo):
     """La persona beneficiaria firma su contrato (botón "Firmar"). Regresa la FirmaContrato creada."""
     if solicitud.estado != Solicitud.Estado.BENEFICIARIO:
@@ -928,11 +936,18 @@ def firmar_contrato(solicitud, usuario, archivo):
         huella=FirmaContrato.calcular_huella(contenido, solicitud, firmado_en, usuario.pk),
     )
     firma.contrato_pdf.save(archivo.name, archivo, save=False)
+    # No se bloquea la firma tardía (el expediente quedaría sin salida): se deja escrito para que el Comité decida
+    limite = limite_firma(solicitud)
+    tarde = (
+        f' Firmó después del plazo de 10 días hábiles (venció el {limite:%d/%m/%Y}): es causa de baja que '
+        'resuelve el Comité (RO PS 8.1.9 b, inciso d).'
+        if limite and timezone.localdate() > limite else ''
+    )
     with transaction.atomic():
         firma.save()
         solicitud.anotar(
             f'La persona beneficiaria firmó electrónicamente su contrato de adhesión '
-            f'(huella SHA-256 {firma.huella[:16]}…).',
+            f'(huella SHA-256 {firma.huella[:16]}…).' + tarde,
             evento='CONTRATO_FIRMADO',
         )
     return firma

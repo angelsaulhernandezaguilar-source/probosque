@@ -308,3 +308,87 @@ class VisitaYDictamenPlantacionesTests(BaseFinanzas):
                 'evaluacion': {'JURIDICA': {**respuestas, **cambios}}}, format='json')
         self.assertIn('debe ser desfavorable', str(juridico(VIIIb=False).data))  # litigio: inelegible VIII
         self.assertEqual(juridico().status_code, 201)
+
+
+class ListadoDeIncumplidasTests(BaseFinanzas):
+    """RO PS 8.1.9 (últimos párrafos) · Salir del Listado de Personas Beneficiarias Incumplidas: devolución,
+    escrito libre y acuerdo del Comité (HU-4.2-01)."""
+    programa = 'plantaciones'
+
+    def setUp(self):
+        super().setUp()
+        primera = self.asignar('70-30').data[0]['id']
+        self.assertEqual(self.preparar(primera).status_code, 200)
+        self.assertEqual(self.pagar(primera).status_code, 200)
+        r = self.client.post('/api/reintegros/', {
+            'solicitud': self.solicitud.id, 'causa': 'INCUMPLIMIENTO', 'motivo': 'Plantó menos del 70%.', 'importe': '1000',
+            'banco': 'Banamex', 'clabe': '002010077777777771', 'titular': 'PROBOSQUE', 'bloqueo': 'true',
+            'determinacion': pdf('acuerdo.pdf'), 'soportes': [pdf('acta.pdf')]}, format='multipart')
+        self.assertEqual(r.status_code, 201, r.data)
+        self.reintegro = r.data['id']
+
+    def paso(self, ruta, **datos):
+        return self.client.post(f'/api/reintegros/{self.reintegro}/{ruta}/', datos, format='multipart')
+
+    def test_con_adeudo_no_procede_la_salida(self):
+        r = self.paso('solicitar-exclusion', escrito=pdf('escrito.pdf'))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('con adeudo no procede', str(r.data))
+
+    def test_devolucion_escrito_y_acuerdo_del_comite_quitan_el_bloqueo(self):
+        from .models import bloqueo_de
+        s = self.solicitud
+        r = self.paso('devolucion', devuelto_el=self.hoy.isoformat(), comprobante=pdf('deposito.pdf'))
+        self.assertEqual((r.status_code, r.data['situacion']), (200, 'DEVUELTO'), r.data)
+        self.assertIsNotNone(bloqueo_de(s.correo, s.nombres, s.primer_apellido))  # devolver no basta
+        self.assertEqual(self.paso('resolver-exclusion', aprobada='true', acuerdo=pdf('acuerdo.pdf')).status_code, 400)
+        self.assertEqual(self.paso('solicitar-exclusion', escrito=pdf('escrito.pdf')).data['situacion'], 'EXCLUSION_SOLICITADA')
+        r = self.paso('resolver-exclusion', aprobada='true', acuerdo=pdf('acuerdo.pdf'))
+        self.assertEqual((r.data['situacion'], r.data['bloqueo']), ('EXCLUIDA', False), r.data)
+        self.assertIsNone(bloqueo_de(s.correo, s.nombres, s.primer_apellido))
+        self.assertIn('EXCLUSION_RESUELTA', self.eventos())
+
+    def test_si_el_comite_no_aprueba_el_bloqueo_continua(self):
+        self.paso('devolucion', devuelto_el=self.hoy.isoformat(), comprobante=pdf('deposito.pdf'))
+        self.paso('solicitar-exclusion', escrito=pdf('escrito.pdf'))
+        r = self.paso('resolver-exclusion', aprobada='false', acuerdo=pdf('acuerdo.pdf'))
+        self.assertEqual((r.data['situacion'], r.data['bloqueo']), ('DEVUELTO', True), r.data)
+        # puede volver a pedirlo con otro escrito
+        self.assertEqual(self.paso('solicitar-exclusion', escrito=pdf('escrito2.pdf')).status_code, 200)
+
+
+class AvisosYPlazosPlantacionesTests(BaseFinanzas):
+    """Avisos y plazos que no bloquean pero quedan escritos en el historial."""
+    programa = 'plantaciones'
+
+    def test_un_dictamen_desfavorable_avisa_por_correo_a_la_persona(self):
+        from django.core import mail
+
+        from registro.models import Convocatoria
+        convocatoria = Convocatoria.objects.create(
+            programa=self.solicitud.convocatoria.programa, texto='Avisos', fecha_apertura=self.hoy - timedelta(days=5),
+            fecha_clausura=self.hoy + timedelta(days=30))
+        s = Solicitud(convocatoria=convocatoria, tipo_persona='Propietario', nombres='Sin', primer_apellido='Papeles',
+                      telefono='7220000000', correo='sin.papeles@correo.mx', delegacion='Toluca',
+                      datos_programa={'concepto': 'plantacion', 'superficie': 3})
+        s.full_clean()
+        s.save()
+        self.client.post(f'/api/expedientes/{s.id}/aceptar/')
+        tabla = self.client.get(f'/api/dictamenes/evaluacion-juridica/?solicitud={s.id}').data['tablas'][0]
+        respuestas = {c['numero']: True for c in tabla['criterios']} | {'VII': False}
+        r = self.client.post('/api/dictamenes/', {
+            'solicitud': s.id, 'tipo': 'JURIDICO', 'resultado': 'DESFAVORABLE', 'observaciones': 'No acredita la posesión.',
+            'evaluacion': {'JURIDICA': respuestas}}, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        s.refresh_from_db()
+        self.assertEqual(s.estado, Solicitud.Estado.NO_FACTIBLE)
+        self.assertIn('NO_FACTIBLE_NOTIFICADO', [h.get('evento') for h in s.historial])
+        self.assertIn('No acredita la posesión.', mail.outbox[-1].body)
+
+    def test_limite_para_firmar_el_contrato(self):
+        from aprobacion.models import limite_firma
+        from datetime import date
+        self.solicitud.fecha_aprobacion_comite = None
+        self.assertIsNone(limite_firma(self.solicitud))  # sin publicación de resultados no corre el plazo
+        self.solicitud.fecha_aprobacion_comite = date(2026, 3, 2)  # lunes
+        self.assertEqual(limite_firma(self.solicitud), date(2026, 3, 16))  # 10 días hábiles (RO 8.1.9 b, d)

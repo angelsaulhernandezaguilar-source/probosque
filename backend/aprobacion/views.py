@@ -21,7 +21,7 @@ from .models import (
     criterios_de, es_ps, hectareas_pedidas, nombre_concepto,
     en_area_elegible, zonas_de, es_rhf, estado_contrato, firmar_contrato, hectareas, motivo_sin_diagnostico, registrar_diagnostico, sobreposiciones_de,
 )
-from .notificaciones import avisar_alta_beneficiario, avisar_faltantes, enviar_contrato
+from .notificaciones import avisar_alta_beneficiario, avisar_faltantes, avisar_no_factible, enviar_contrato
 from .serializers import (
     AprobarListadoSerializer, BorradorListadoSerializer, ContratoSerializer, CuentaBancariaSerializer,
     DiagnosticoTecnicoSerializer, RegistrarDiagnosticoSerializer,
@@ -107,6 +107,19 @@ class DictamenViewSet(viewsets.ModelViewSet):
     serializer_class = DictamenSerializer
     filterset_fields = ['solicitud', 'tipo', 'resultado']
     http_method_names = ['get', 'post', 'head', 'options']  # un dictamen emitido no se edita ni se borra
+
+    def perform_create(self, serializer):
+        dictamen = serializer.save()
+        solicitud = dictamen.solicitud
+        solicitud.refresh_from_db()
+        if dictamen.resultado == Dictamen.Resultado.DESFAVORABLE and solicitud.estado == Solicitud.Estado.NO_FACTIBLE:
+            # HU-2.6-01: quien no resulta factible también recibe su resultado, con el motivo
+            enviado = avisar_no_factible(solicitud, dictamen.observaciones.strip())
+            solicitud.anotar(
+                'Se avisó por correo a la persona solicitante que su solicitud no resultó factible.' if enviado else
+                'No se pudo enviar el correo del resultado no factible: la Delegación avisa por otro medio.',
+                evento='NO_FACTIBLE_NOTIFICADO',
+            )
 
     @extend_schema(
         parameters=[OpenApiParameter('solicitud', int, required=True, description='id de la solicitud')],

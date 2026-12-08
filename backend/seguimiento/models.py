@@ -12,7 +12,7 @@ from django.utils import timezone
 from aprobacion.models import Formalizacion
 from registro.apoyos import MINIMO_EJECUCION_PS, PROGRAMA_PS
 from registro.models import Solicitud
-from registro.plazos import sumar_dias_habiles
+from registro.plazos import sumar_dias_habiles, ultimo_dia_habil_de_septiembre
 
 FORMATOS_SOPORTE = ('.pdf', '.jpg', '.jpeg', '.png')
 
@@ -194,6 +194,14 @@ class Inspeccion(models.Model):
             self.porcentaje_ejecutado = self.planta_distribuida = None  # no aplican: no se guardan
         if errores:
             raise ValidationError(errores)
+
+    def limite_envio_ps(self):
+        """Plantaciones: la Delegación entrega la verificación en campo a más tardar 30 días hábiles después del
+        último día hábil de septiembre (RO PS 7.2, criterio general 6). None si no es esa verificación."""
+        formalizacion = formalizacion_de(self.solicitud)
+        if not self.es_verificacion_ps or formalizacion is None:
+            return None
+        return sumar_dias_habiles(ultimo_dia_habil_de_septiembre(formalizacion.firmado_el), 30)
 
     @property
     def es_verificacion_ps(self):
