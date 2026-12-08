@@ -847,3 +847,6 @@ h3 {
   align-items: center;
 }
 @media (max-width: 640px) { .app-ventanilla { margin-inline: 16px; } }
+
+/* Texto de advertencia dentro de un dato (por ejemplo, polígono que no cuadra con lo declarado) */
+.app-texto-alerta { color: #9a3412; font-weight: 600; }

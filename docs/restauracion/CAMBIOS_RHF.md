@@ -100,6 +100,14 @@ se cumple, y siempre dice por qué y quién sigue**.
 ### HU-2.1-01 · Recepción
 - Botón **"Desechar por plazo vencido"**.
 - Mapa con las delegaciones pintadas y la del predio resaltada.
+- **Polígono contra lo declarado.** La API devuelve `superficie_poligono` (hectáreas del polígono subido, en EPSG 6372).
+  Si el polígono mide **más de 20 % menos** que las hectáreas del formulario (ejemplo: 110 ha declaradas y un polígono
+  de 4 ha), se avisa en tres lugares, sin bloquear nada:
+  - **Acuse** del solicitante: la ventanilla lo revisará y lo que cuenta es lo que se levante en campo.
+  - **Recepción**: sugiere marcar el archivo del polígono como incorrecto para pedir la subsanación (RO 8.1.1.2, 5 días hábiles).
+  - **Visita de campo**: el técnico levanta la superficie real y anota la diferencia en "Desviaciones" (RO 8.1.7 g y 10.1 c).
+  Un polígono **más grande** que lo declarado no se avisa: es normal que el predio completo sea mayor que lo que se pide apoyar.
+  Las RO no rechazan solas por esta diferencia; el rechazo solo llega si no se subsana o si no cumple los criterios de selección.
 
 ### HU-2.2-02 · Diagnóstico técnico en campo (HU nueva) · rol **Técnico de campo**
 Pantalla **Visitas de campo**. Hay un técnico por delegación (`campo.<delegacion>@probosque.test`) y solo ve sus

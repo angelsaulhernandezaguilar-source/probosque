@@ -32,6 +32,7 @@ import CierreExpedientes from "./paginas/CierreExpedientes";
 import ListaOficial from "./paginas/ListaOficial";
 import Nomina from "./paginas/Nomina";
 import Expediente from "./paginas/Expediente";
+import { diferenciaSuperficie } from "./utilidades/resultados";
 import { apoyoDe, estadoConvocatoria, fechaLarga, hoyISO, pesos, solicitudDelMismoPredio } from "./utilidades/reglas";
 import DictamenTecnico from "./vistas/DictamenTecnico";
 import EmisionDictamenes from "./vistas/EmisionDictamenes";
@@ -197,6 +198,7 @@ function RutaRecepcion() {
     const convocatoria = convocatorias.find((c) => c.id === s.convocatoriaId);
     const respuestas = respuestasDe(s);
     const apoyo = apoyoDe(s);
+    const diferencia = diferenciaSuperficie(s);
     return {
       id: s.id,
       folio: s.folio,
@@ -213,6 +215,14 @@ function RutaRecepcion() {
         ["Medio de registro", s.origen === "VENTANILLA" ? "Ventanilla de la Delegación" : "En línea"],
         ["Notificar faltantes a más tardar", fechaLarga(s.limiteAvisoFaltantes)], // N5: 10 días naturales
         ["Ubicación del predio", <EnlaceUbicacion key="ubicacion" ubicacion={s.ubicacion} />],
+        ...(diferencia
+          ? [["Polígono contra lo declarado", diferencia.fuera ? (
+              <span key="sup" className="app-texto-alerta">
+                ⚠ {diferencia.texto} Si no corresponde, marca el archivo del polígono como incorrecto para pedir que lo
+                corrija (RO 8.1.1.2: 5 días hábiles).
+              </span>
+            ) : diferencia.texto]]
+          : []),
         ...camposDeConvocatoria(convocatoria)
           .filter((campo) => campo.tipo !== "file") // los archivos van en la lista de documentos
           .map((campo) => [

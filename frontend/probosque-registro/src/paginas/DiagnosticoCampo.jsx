@@ -6,7 +6,7 @@ import ZonaArchivo from "../componentes/ZonaArchivo";
 import EditorPoligono from "../componentes/EditorPoligono";
 import { useAlmacen } from "../estado/Almacen";
 import { useSesion } from "../estado/Sesion";
-import { nombreSolicitante } from "../utilidades/resultados";
+import { diferenciaSuperficie, nombreSolicitante } from "../utilidades/resultados";
 import { fechaLarga, hoyISO } from "../utilidades/reglas";
 import { planta, validarDiagnostico } from "../utilidades/restauracion";
 import "./Listados.css";
@@ -301,6 +301,13 @@ function FormularioDiagnostico({ solicitud, onCerrar, onGuardado }) {
       )}
 
       <h3 className="app-subtitulo">Polígono {existente ? "declarado y levantado en campo" : "del registro"}</h3>
+      {/* El polígono del registro es solo referencia: si no cuadra con lo declarado, se levanta el predio completo */}
+      {diferenciaSuperficie(solicitud)?.fuera && (
+        <p className="app-aviso app-aviso--alerta" role="status">
+          {diferenciaSuperficie(solicitud).texto} Levanta en campo la superficie real del predio, aunque no coincida con
+          el archivo del solicitante: esa es la que cuenta (RO 8.1.7 g y 10.1 c). Anota la diferencia en "Desviaciones".
+        </p>
+      )}
       {/* Dos capas: verde = lo que se declaró al registrar · naranja punteado = lo que se midió en campo */}
       <MapaPredio
         poligono={existente?.poligono_declarado ?? solicitud.poligono}

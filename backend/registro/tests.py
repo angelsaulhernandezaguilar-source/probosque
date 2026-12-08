@@ -189,6 +189,9 @@ class ApiRegistroTests(APITestCase):
         lon, lat = s['ubicacion']['coordinates']
         self.assertAlmostEqual(lon, -98.7385, places=3)  # centro del predio, en Amecameca
         self.assertAlmostEqual(lat, 19.118, places=3)
+        # 0.007° × 0.006° cerca de Amecameca ≈ 735 m × 665 m ≈ 49 ha (para compararlas con las declaradas)
+        self.assertTrue(45 < s['superficie_poligono'] < 52, s['superficie_poligono'])
+        self.assertIsNone(self.client.get(f'/api/solicitudes/{self.nueva_solicitud_api()}/').data['superficie_poligono'])
 
     def test_rechaza_archivo_sig_que_no_es_poligono(self):
         r = self.subir_sig(self.nueva_solicitud_api(), 'predio.kml', b'esto no es un kml')

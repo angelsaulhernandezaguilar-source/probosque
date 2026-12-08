@@ -56,6 +56,7 @@ function solicitudDesdeApi(s) {
     programa: s.programa, // clave del programa: "plantaciones", "restauracion"...
     registradaEl: s.fecha_registro,
     origen: s.origen, // "EN_LINEA" o "VENTANILLA" (HU-1.2-02)
+    superficiePoligono: s.superficie_poligono, // ha que mide el polígono subido (lo calcula PostGIS)
     estado: s.estado,
     limiteSubsanacion: s.limite_subsanacion,
     historial: s.historial,

@@ -80,6 +80,9 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
     apoyo = serializers.JSONField(read_only=True)
     # Dictámenes ya emitidos (técnico y jurídico), para saber cuál falta y mostrar el puntaje técnico
     dictamenes = serializers.SerializerMethodField()
+    # Hectáreas que mide el polígono que subió el solicitante. Sirve para compararlas con las declaradas
+    # (ventanilla y visita de campo): el polígono oficial lo levanta la Delegación en campo (RO RHF 10.1 c y f).
+    superficie_poligono = serializers.SerializerMethodField()
 
     class Meta:
         model = Solicitud
@@ -89,11 +92,17 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
             'telefono', 'correo', 'delegacion', 'municipio', 'poligono', 'ubicacion',
             'datos_programa', 'origen', 'estado', 'fecha_registro', 'limite_subsanacion',
             'recibida_en', 'limite_aviso_faltantes', 'fecha_limite_dictamen', 'historial', 'documentos', 'apoyo',
-            'folio_proyecto', 'monto_aprobado', 'fecha_aprobacion_comite', 'dictamenes',
+            'folio_proyecto', 'monto_aprobado', 'fecha_aprobacion_comite', 'dictamenes', 'superficie_poligono',
         ]
         # El estado solo cambia con las acciones (aceptar, rechazar, dictaminar...), nunca editándolo directo.
         # El polígono se llena al subir el archivo SIG.
         read_only_fields = ['estado', 'limite_subsanacion', 'poligono']
+
+    def get_superficie_poligono(self, solicitud) -> float | None:
+        if not solicitud.poligono:
+            return None
+        # Las coordenadas GPS están en grados: se pasan a la proyección oficial de México en metros (EPSG 6372)
+        return round(solicitud.poligono.transform(6372, clone=True).area / 10_000, 2)
 
     def get_dictamenes(self, solicitud) -> list:
         """[{tipo, resultado, puntaje, fecha}] · related_name='dictamenes' de aprobacion.Dictamen."""

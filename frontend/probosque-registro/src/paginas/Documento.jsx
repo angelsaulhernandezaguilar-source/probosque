@@ -7,6 +7,7 @@ import { useAlmacen } from "../estado/Almacen";
 import { useSesion } from "../estado/Sesion";
 import { actaVerificacionDe, acuseDe, diagnosticoTecnicoDe, dictamenDe, dictamenTecnicoRhfDe } from "../utilidades/documentos";
 import { descargarPdf } from "../utilidades/pdf";
+import { diferenciaSuperficie } from "../utilidades/resultados";
 
 // Página de un documento con folio. Muestra la hoja en pantalla y la descarga como PDF.
 //   "acuse"            comprobante de recepción
@@ -93,6 +94,14 @@ export default function Documento({ tipo: tipoFijo }) {
         <p className="app-aviso" role="status">
           Registro guardado con el folio <strong>{solicitud.folio}</strong>. Descarga tu acuse: es tu comprobante
           y trae la fecha en que se liberan los dictámenes.
+        </p>
+      )}
+      {/* HU-1.3-01: si el polígono no cuadra con lo declarado, se avisa de inmediato al solicitante */}
+      {parametros.get("nuevo") && diferenciaSuperficie(solicitud)?.fuera && (
+        <p className="app-aviso app-aviso--alerta" role="status">
+          {diferenciaSuperficie(solicitud).texto} La ventanilla de tu Delegación lo revisará y, si el archivo no
+          corresponde a tu predio, te pedirá corregirlo en 5 días hábiles (RO 8.1.1.2). En la visita de campo el personal
+          técnico mide la superficie real, y esa es la que cuenta para el apoyo (RO 8.1.7 g).
         </p>
       )}
       {error && <p className="app-aviso app-aviso--alerta" role="alert">{error}</p>}
