@@ -196,9 +196,11 @@ export function DetalleSolicitud({ solicitud, onReenviar }) {
           <>
             <dt>Apoyo estimado</dt>
             <dd>
-              {apoyo.total > 0
+              {apoyo.total > 0 && apoyo.primera != null
                 ? `${pesos(apoyo.total)}: ${pesos(apoyo.primera)} en la primera ministración y ${pesos(apoyo.segunda)} en la segunda`
-                : "Sin recurso económico: se entrega planta"}
+                : apoyo.total > 0
+                  ? `${pesos(apoyo.total)} al año, en hasta 4 ministraciones` // Guardabosques, RO PEG 7.1.1
+                  : "Sin recurso económico: se entrega planta"}
             </dd>
           </>
         )}

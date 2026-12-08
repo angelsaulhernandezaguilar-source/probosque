@@ -1,0 +1,58 @@
+/* Pestañas tipo carpeta (cierre de expedientes y expediente completo) */
+.pestanas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-bottom: 2px solid var(--linea);
+  margin: 1rem 0;
+}
+.pestana {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--linea);
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  background: var(--salvia);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  margin-bottom: -2px;
+}
+.pestana--activa {
+  background: var(--superficie);
+  border-color: var(--pino);
+  border-bottom: 2px solid var(--superficie);
+  font-weight: 600;
+}
+.li-total th,
+.li-total td {
+  font-weight: 700;
+  border-top: 2px solid var(--linea);
+}
+.cierre-acuerdo {
+  text-align: left;
+  min-width: 16rem;
+}
+.pestana-cuenta {
+  background: var(--musgo);
+  border-radius: 999px;
+  padding: 0 0.45rem;
+  font-size: 0.75rem;
+}
+.exp-bloque + .exp-bloque {
+  border-top: 1px solid var(--linea);
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+.exp-huella {
+  display: block;
+  font-family: monospace;
+  word-break: break-all;
+  color: var(--tinta-suave);
+}
+.exp-lista {
+  padding-left: 1.2rem;
+  line-height: 1.7;
+}

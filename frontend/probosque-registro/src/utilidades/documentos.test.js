@@ -93,19 +93,21 @@ describe("pantallas por rol", () => {
   const rutas = (usuario) => seccionesDe(usuario).map((s) => s.a);
 
   it("sin sesión se ven las convocatorias y la consulta con folio", () => {
-    expect(rutas(null)).toEqual(["/", "/estatus"]); // consulta con folio + correo
+    expect(rutas(null)).toEqual(["/", "/estatus", "/lista-oficial"]); // consulta con folio + correo y lista pública
   });
 
   it("cada rol ve únicamente sus pantallas de trabajo", () => {
     expect(rutas({ rol: ROLES.SOLICITANTE })).toEqual(["/", "/estatus"]);
     expect(rutas({ rol: ROLES.DELEGACION })).toEqual(["/", "/recepcion", "/pagos-disponibles"]);
     expect(rutas({ rol: ROLES.JURIDICO })).toEqual(["/", "/dictamenes", "/resultados", "/contratos", "/reintegros"]);
-    expect(rutas({ rol: ROLES.COMITE })).toEqual(["/", "/listados", "/resultados", "/adhesion", "/formalizacion", "/beneficiarios", "/ministraciones"]);
+    expect(rutas({ rol: ROLES.COMITE })).toEqual(["/", "/mi-cola", "/listados", "/resultados", "/adhesion", "/formalizacion", "/beneficiarios", "/ministraciones"]);
     expect(rutas({ rol: ROLES.DIRECCION })).toEqual(["/", "/publicar", "/beneficiarios"]);
     expect(rutas({ rol: ROLES.TECNICO })).toEqual(["/", "/dictamen-tecnico", "/seguimiento"]);
     expect(rutas({ rol: ROLES.VIVERO })).toEqual(["/", "/planta"]);
     expect(rutas({ rol: ROLES.SERVICIOS })).toEqual(["/", "/solicitudes-cheque"]);
     expect(rutas({ rol: ROLES.FINANZAS })).toEqual(["/", "/pagos"]);
+    expect(rutas({ rol: ROLES.VOCAL })).toEqual(["/", "/mi-cola"]);
+    expect(rutas({ rol: ROLES.PRESIDENTE })).toEqual(["/", "/cola-comite", "/beneficiarios", "/cierre"]);
   });
 
   it("hay una cuenta de ventanilla por cada delegación", () => {

@@ -667,3 +667,49 @@ export function comprobantePagoDe({ ministracion: m, solicitud, convocatoria, cu
     pie: "Comprobante generado por el sistema con los datos de la operación registrada.",
   };
 }
+
+// ---------- Cierre del expediente e informe final (HU-5.1-01) ----------
+// cierre: { folio, folioProyecto, nombre, programa, cerradoEl, acuerdo, informe }
+export function informeFinalDe(cierre) {
+  const i = cierre.informe ?? {};
+  return {
+    archivo: `Informe_final_${cierre.folioProyecto}.pdf`,
+    titulo: "Informe final y cierre del expediente",
+    subtitulo: `${cierre.programa} · Comité de Admisión y Seguimiento`,
+    folio: cierre.folioProyecto,
+    fecha: fechaLarga(cierre.cerradoEl),
+    secciones: [
+      {
+        titulo: "Expediente",
+        filas: filas([
+          ["Folio de proyecto", cierre.folioProyecto],
+          ["Folio de la solicitud", cierre.folio],
+          ["Persona beneficiaria", cierre.nombre],
+          ["Programa", cierre.programa],
+          ["Contrato formalizado el", fechaLarga(i.formalizadoEl)],
+        ]),
+      },
+      {
+        titulo: "Resultados",
+        filas: filas([
+          ["Monto aprobado", pesos(Number(i.montoAprobado ?? 0))],
+          ["Monto pagado", pesos(Number(i.totalPagado ?? 0))],
+          ["Ministraciones pagadas", String(i.ministracionesPagadas ?? 0)],
+          ["Reportes de cumplimiento entregados", String(i.reportes ?? 0)],
+          ["Inspecciones registradas", String(i.inspecciones ?? 0)],
+          ["Avance verificado en campo", i.porcentajeVerificado != null ? `${i.porcentajeVerificado}%` : ""],
+        ]),
+      },
+      {
+        titulo: "Acuerdo de cierre",
+        parrafos: [
+          `El Comité de Admisión y Seguimiento da por concluido el apoyo, conforme al acuerdo ${cierre.acuerdo}, ` +
+            "una vez que la persona beneficiaria cumplió con las actividades comprometidas en el contrato de adhesión " +
+            "(RO 8.2, graduación de las personas beneficiarias). Sus datos se integran al Padrón de personas beneficiarias.",
+        ],
+      },
+    ],
+    firmas: ["Presidencia del Comité", "Secretaría Técnica del Comité"],
+    pie: "Informe generado por el sistema con los datos del expediente al momento del cierre.",
+  };
+}

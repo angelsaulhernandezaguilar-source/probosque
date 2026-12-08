@@ -230,3 +230,136 @@ def ajustar_segunda_ministracion(verificacion):
     if segunda is not None:
         segunda.monto = verificacion.segunda_ministracion
         segunda.save(update_fields=['monto'])
+
+
+# ---------- Comité de Admisión y Seguimiento: cola de atención ----------
+# RO RHF 9.4.1: Presidencia, Secretaría Técnica y Vocales tienen voz y voto; en empate la Presidencia tiene
+# voto de calidad. Para que el Comité no revise todo junto, cada expediente que llega al listado (dictamen
+# jurídico favorable) se le asigna a UN integrante, repartiendo parejo: así cada quien tiene su cola.
+# Las cuentas son de demostración (igual que src/datos/usuarios.js).
+MIEMBROS_COMITE = [
+    {'correo': 'comite@probosque.test', 'nombre': 'Secretaría Técnica', 'cargo': 'Secretaría Técnica'},
+    {'correo': 'vocal.conafor@probosque.test', 'nombre': 'Vocal CONAFOR', 'cargo': 'Vocal'},
+    {'correo': 'vocal.semarnat@probosque.test', 'nombre': 'Vocal SEMARNAT', 'cargo': 'Vocal'},
+    {'correo': 'vocal.uach@probosque.test', 'nombre': 'Vocal UACh', 'cargo': 'Vocal'},
+]
+PRESIDENCIA = {'correo': 'presidente@probosque.test', 'nombre': 'Presidencia del Comité', 'cargo': 'Presidencia'}
+CORREOS_COMITE = [m['correo'] for m in MIEMBROS_COMITE]
+
+
+class RevisionComite(models.Model):
+    """Un expediente asignado a un integrante del Comité para que lo revise antes de aprobar el listado."""
+
+    class Voto(models.TextChoices):
+        A_FAVOR = 'A_FAVOR', 'A favor'
+        EN_CONTRA = 'EN_CONTRA', 'En contra'
+
+    solicitud = models.OneToOneField(Solicitud, on_delete=models.CASCADE, related_name='revision_comite')
+    miembro = models.EmailField()  # correo del integrante (MIEMBROS_COMITE)
+    asignada_el = models.DateField(default=timezone.localdate)
+    voto = models.CharField(max_length=10, choices=Voto.choices, blank=True)
+    comentario = models.TextField(blank=True)
+    revisada_el = models.DateField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'revisión del Comité'
+        verbose_name_plural = 'revisiones del Comité'
+        ordering = ['asignada_el', 'solicitud_id']
+
+    def __str__(self):
+        return f'{self.solicitud} → {self.miembro}'
+
+    def clean(self):
+        if self.voto == self.Voto.EN_CONTRA and not self.comentario.strip():
+            raise ValidationError({'comentario': 'Explica por qué votas en contra: queda en el acta del Comité.'})
+
+
+def repartir_cola():
+    """Asigna los expedientes con dictamen jurídico favorable que nadie tiene, en orden de llegada, al
+    integrante con menos pendientes (si empatan, el primero de la lista). Regresa cuántos asignó."""
+    nuevas = (Solicitud.objects.filter(estado=Solicitud.Estado.JURIDICO_FAVORABLE, revision_comite__isnull=True)
+              .order_by('fecha_registro', 'recibida_en', 'id'))
+    carga = {c: RevisionComite.objects.filter(miembro=c, revisada_el__isnull=True).count() for c in CORREOS_COMITE}
+    asignadas = 0
+    for solicitud in nuevas:
+        miembro = min(CORREOS_COMITE, key=lambda c: (carga[c], CORREOS_COMITE.index(c)))
+        RevisionComite.objects.create(solicitud=solicitud, miembro=miembro)
+        carga[miembro] += 1
+        asignadas += 1
+    return asignadas
+
+
+def pendientes_de_revision(solicitudes):
+    """Folios de las solicitudes que tienen revisión asignada y sin voto: el listado no se aprueba así."""
+    return list(RevisionComite.objects.filter(solicitud__in=solicitudes, revisada_el__isnull=True)
+                .values_list('solicitud__folio', flat=True))
+
+
+# ---------- HU-5.1-01 · Cierre del expediente e informe final ----------
+
+def motivo_sin_cierre(s):
+    """Por qué todavía no se puede cerrar el expediente ('' = ya se puede). El cierre lo acuerda el Comité
+    (lo registra la Presidencia) cuando la persona cumplió lo comprometido (RO 8.2: graduación)."""
+    if s.estado != Solicitud.Estado.BENEFICIARIO:
+        return 'Solo se cierran expedientes de personas beneficiarias.'
+    if CierreExpediente.objects.filter(solicitud=s).exists():
+        return 'El expediente ya está cerrado.'
+    if formalizacion_de(s) is None:
+        return 'Falta formalizar el contrato (Formalización, HU-2.8-01).'
+    if es_rhf(s):
+        if not VerificacionFinal.objects.filter(solicitud=s).exists():
+            return 'Falta la verificación final en campo de la Delegación (HU-5.2-01).'
+    elif not s.inspecciones.filter(obligacion='FINAL', resultado='CUMPLE').exists():
+        return 'Falta la inspección de obligaciones finales que cumple (Seguimiento, HU-3.2-01).'
+    ministraciones = list(s.ministraciones.all())
+    if not ministraciones:
+        return 'El Comité todavía no asigna las ministraciones (HU-4.1-01).'
+    por_pagar = [m.numero for m in ministraciones if m.estado != 'PAGADA' and m.monto > 0]
+    if por_pagar:
+        return f'Faltan por pagar las ministraciones {", ".join(map(str, por_pagar))} (HU-4.1-03).'
+    return ''
+
+
+class CierreExpediente(models.Model):
+    """HU-5.1-01 · La Presidencia del Comité registra el acuerdo de cierre del expediente. Se guarda una foto
+    del resultado (informe) para el informe final y para el Padrón Único (HU-5.3-01)."""
+
+    solicitud = models.OneToOneField(Solicitud, on_delete=models.PROTECT, primary_key=True, related_name='cierre')
+    cerrado_el = models.DateField(default=timezone.localdate)
+    acuerdo = models.TextField()  # número o texto del acuerdo del Comité
+    informe = models.JSONField(default=dict)  # montos, ministraciones, reportes, inspecciones, verificación
+
+    class Meta:
+        verbose_name = 'cierre de expediente'
+        verbose_name_plural = 'cierres de expedientes'
+
+    def __str__(self):
+        return f'Cierre de {self.solicitud}'
+
+
+def informe_de(s):
+    """Números finales del expediente (lo que se imprime en el informe final y se exporta al padrón)."""
+    pagadas = [m for m in s.ministraciones.all() if m.estado == 'PAGADA']
+    verificacion = VerificacionFinal.objects.filter(solicitud=s).first()
+    return {
+        'monto_aprobado': float(s.monto_aprobado or 0),
+        'total_pagado': float(sum((m.importe or m.monto) for m in pagadas)),
+        'ministraciones_pagadas': len(pagadas),
+        'reportes': s.reportes.count(),
+        'inspecciones': s.inspecciones.count(),
+        'porcentaje_verificado': float(verificacion.porcentaje) if verificacion else None,
+        'formalizado_el': formalizacion_de(s).firmado_el.isoformat(),
+    }
+
+
+def cerrar_expediente(s, acuerdo):
+    motivo = motivo_sin_cierre(s)
+    if motivo:
+        raise ValidationError(motivo)
+    if not (acuerdo or '').strip():
+        raise ValidationError({'acuerdo': 'Escribe el acuerdo del Comité con el que se cierra el expediente.'})
+    with transaction.atomic():
+        cierre = CierreExpediente.objects.create(solicitud=s, acuerdo=acuerdo.strip(), informe=informe_de(s))
+        s.anotar(f'El Comité cerró el expediente (acuerdo: {cierre.acuerdo}). La persona concluyó el programa.',
+                 evento='EXPEDIENTE_CERRADO')
+    return cierre

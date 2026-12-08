@@ -358,6 +358,13 @@ class ListadoViewSet(viewsets.ViewSet):
         faltan = [i for i in ids if i not in encontradas]
         if faltan:
             raise ValidationError({'aprobadas': [f'Las solicitudes {faltan} no son de la convocatoria {convocatoria.pk}.']})
+        # Cola de atención: cada expediente asignado a un integrante del Comité debe estar revisado
+        from cierre.models import pendientes_de_revision  # aquí adentro: cierre ya importa aprobacion
+        sin_revisar = pendientes_de_revision(list(encontradas.values()))
+        if sin_revisar:
+            raise ValidationError({'non_field_errors': [
+                f'Faltan revisiones del Comité: {", ".join(sin_revisar)}. Cada integrante las vota en "Mi cola".'
+            ]})
         try:
             with transaction.atomic():
                 listado, _ = Listado.objects.select_for_update().get_or_create(convocatoria=convocatoria)

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { pedir } from "../api/cliente";
+import { API_URL, pedir } from "../api/cliente";
 
 // El estado ya no vive en localStorage: se pide a la API de Django.
 // Este archivo traduce entre los nombres del frontend (camelCase) y los de la API (snake_case),
@@ -111,6 +111,23 @@ const firmaDesdeApi = (f) =>
     contratoUrl: f.contrato_pdf,
     contratoNombre: nombreDeArchivo(f.contrato_pdf),
   };
+
+// Comité y cierre
+const revisionDesdeApi = (r) => ({
+  id: r.id, solicitud: r.solicitud, folio: r.folio, programa: r.programa, nombre: r.nombre, municipio: r.municipio,
+  estado: r.estado, puntaje: r.puntaje, monto: r.monto, miembro: r.miembro, miembroNombre: r.miembro_nombre,
+  asignadaEl: r.asignada_el, voto: r.voto, comentario: r.comentario, revisadaEl: r.revisada_el,
+});
+const cierreDesdeApi = (c) => ({
+  solicitud: c.solicitud, folio: c.folio, folioProyecto: c.folio_proyecto, nombre: c.nombre, programa: c.programa,
+  cerradoEl: c.cerrado_el, acuerdo: c.acuerdo,
+  informe: c.informe && {
+    montoAprobado: c.informe.monto_aprobado, totalPagado: c.informe.total_pagado,
+    ministracionesPagadas: c.informe.ministraciones_pagadas, reportes: c.informe.reportes,
+    inspecciones: c.informe.inspecciones, porcentajeVerificado: c.informe.porcentaje_verificado,
+    formalizadoEl: c.informe.formalizado_el,
+  },
+});
 
 // ---------- Módulo 3 · Seguimiento ----------
 
@@ -453,6 +470,43 @@ export function ProveedorAlmacen({ children }) {
     async leerFirmas() {
       const lista = await pedir("/firmas-contrato/");
       return Object.fromEntries(lista.map((f) => [f.solicitud, firmaDesdeApi(f)]));
+    },
+
+    // ---------- Comité: cola de atención, cierre (HU-5.1-01), padrón (HU-5.3-01) y lista oficial (HU-2.6-01) ----------
+    // Django ya regresa estos datos listos para mostrarse; solo se cambian las llaves a camelCase.
+    async leerCola(miembro = "") {
+      const lista = await pedir(`/comite/cola/${miembro ? `?miembro=${encodeURIComponent(miembro)}` : ""}`);
+      return lista.map(revisionDesdeApi);
+    },
+    async revisarExpediente(id, voto, comentario) {
+      return revisionDesdeApi(await pedir(`/comite/cola/${id}/revisar/`, { metodo: "POST", datos: { voto, comentario } }));
+    },
+    async leerMiembrosComite() {
+      return pedir("/comite/miembros/");
+    },
+    async leerCierres() {
+      return (await pedir("/cierres/")).map(cierreDesdeApi);
+    },
+    async leerPendientesDeCierre() {
+      return (await pedir("/cierres/pendientes/")).map((p) => ({ ...cierreDesdeApi(p), bloqueo: p.bloqueo }));
+    },
+    async cerrarExpediente(solicitud, acuerdo) {
+      const r = await pedir("/cierres/cerrar/", { metodo: "POST", datos: { solicitud, acuerdo } });
+      actualizar(await pedir(`/solicitudes/${solicitud}/`)); // el cierre queda en el historial
+      return r;
+    },
+    async leerEstadisticas() {
+      return (await pedir("/cierres/estadisticas/")).map((e) => ({
+        programa: e.programa, clave: e.clave, solicitudes: e.solicitudes, porEstado: e.por_estado,
+        beneficiarias: e.beneficiarias, montoAprobado: e.monto_aprobado, montoPagado: e.monto_pagado, cerrados: e.cerrados,
+      }));
+    },
+    urlPadron: `${API_URL}/cierres/padron/`,
+    async leerListaOficial() {
+      return (await pedir("/publico/resultados/")).map((f) => ({
+        folioProyecto: f.folio_proyecto, programa: f.programa, clave: f.clave, ejercicio: f.ejercicio,
+        municipio: f.municipio, delegacion: f.delegacion, monto: f.monto,
+      }));
     },
 
     // Instancia Ejecutora · HU-2.8-01: formalización del contrato.
