@@ -17,7 +17,7 @@ from registro.views import aplicar_regla
 from . import criterios_mfs, criterios_rhf
 from .models import (
     Contrato, CuentaBancaria, DiagnosticoTecnico, Dictamen, FirmaContrato, Formalizacion, Listado, dictamenes_requeridos,
-    es_rhf, estado_contrato, firmar_contrato, hectareas, motivo_sin_diagnostico, registrar_diagnostico, sobreposiciones_de,
+    en_area_elegible, zonas_de, es_rhf, estado_contrato, firmar_contrato, hectareas, motivo_sin_diagnostico, registrar_diagnostico, sobreposiciones_de,
 )
 from .notificaciones import avisar_alta_beneficiario, avisar_faltantes, enviar_contrato
 from .serializers import (
@@ -199,6 +199,12 @@ def tabla_rhf(clave, conceptos, automaticos, sugeridos=None):
             'tipo': criterios_rhf.TABLAS[clave]['tipo'], 'criterios': criterios}
 
 
+def _poligono_vigente(solicitud):
+    """El de la visita de campo si ya existe (es el definitivo); si no, el que se declaró al registrar."""
+    diagnostico = DiagnosticoTecnico.objects.filter(solicitud=solicitud).first()
+    return (diagnostico.poligono if diagnostico and diagnostico.poligono else None) or solicitud.poligono
+
+
 def evaluacion_tecnica_rhf(solicitud):
     """Lo que necesita la pantalla del dictamen técnico de Restauración: el diagnóstico de campo, la superficie
     medida, las sobreposiciones y las dos listas (selección y priorización) con lo automático ya contestado."""
@@ -212,6 +218,7 @@ def evaluacion_tecnica_rhf(solicitud):
     automaticos = diagnostico.respuestas_automaticas()
     sobreposiciones = sobreposiciones_de(solicitud)
     automaticos['SELECCION']['s'] = not sobreposiciones
+    automaticos.setdefault('PRIORIZACION', {})['i'] = en_area_elegible(diagnostico.poligono)  # capa SIG
     grupos = [g for g in (datos.get('gruposPrioritarios') or []) if g != 'Ninguno']
     sugeridos = {'PRIORIZACION': {'n': bool(grupos)}}
     return {
@@ -222,6 +229,7 @@ def evaluacion_tecnica_rhf(solicitud):
         'superficie_minima': None,
         'pide_superficie_arbolada': False,
         'sobreposiciones': sobreposiciones,
+        'zonas': zonas_de(diagnostico.poligono),  # HU-2.2-01: cruce con las capas (ANP, Bosque de Agua...)
         'diagnostico': DiagnosticoTecnicoSerializer(diagnostico).data,
         'apoyo': solicitud.apoyo,
         'tablas': [tabla_rhf(clave, conceptos, automaticos.get(clave, {}), sugeridos.get(clave))
@@ -262,6 +270,8 @@ class DiagnosticoViewSet(viewsets.ViewSet):
         return Response({
             'solicitud': solicitud.id,
             'bloqueo': motivo_sin_diagnostico(solicitud),
+            # HU-2.2-01: capas que toca el predio (con su geometría para el mapa)
+            'zonas': zonas_de(_poligono_vigente(solicitud), con_geometria=True),
             'conceptos': [{'concepto': c, 'nombre': TARIFAS_RHF[c][1], 'pedidas': ha, 'lleva_planta': TARIFAS_RHF[c][3]}
                           for c, ha in pedidas.items()],
             'listas': listas,

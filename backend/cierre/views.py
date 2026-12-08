@@ -54,10 +54,11 @@ class VerificacionFinalViewSet(viewsets.ViewSet):
         d.setdefault('plantas_establecidas', None)
         d.setdefault('sobrevivencia', None)
         d.setdefault('observaciones', '')
+        firmo = d.pop('firmo', False)
         if not isinstance(d['respuestas'], dict):
             raise ValidationError({'respuestas': ['Manda un objeto {clave: true/false}.']})
         try:
-            verificacion = registrar_verificacion(solicitud, d, request.FILES.getlist('fotos'))
+            verificacion = registrar_verificacion(solicitud, d, request.FILES.getlist('fotos'), firmo)
         except DjangoValidationError as error:
             raise ValidationError(getattr(error, 'message_dict', {'non_field_errors': error.messages}))
         return Response(VerificacionFinalSerializer(verificacion, context={'request': request}).data)

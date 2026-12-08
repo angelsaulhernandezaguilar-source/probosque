@@ -300,8 +300,16 @@ function FormularioDiagnostico({ solicitud, onCerrar, onGuardado }) {
       <MapaPredio
         poligono={existente?.poligono_declarado ?? solicitud.poligono}
         capaCampo={existente?.poligono_declarado ? existente.poligono : null}
+        zonas={guia.zonas ?? []}
         alto={280}
       />
+      {/* HU-2.2-01: cruce con las capas del SIG (comando cargar_zonas). Sin capas cargadas no hay nada que cruzar */}
+      <p className="fo-nota">
+        {guia.zonas?.length
+          ? `El predio toca ${guia.zonas.length === 1 ? "una zona especial" : `${guia.zonas.length} zonas especiales`}: ` +
+            guia.zonas.map((z) => `${z.tipo_texto} "${z.nombre}" (${z.hectareas} ha)`).join("; ") + "."
+          : "El predio no toca ninguna zona especial cargada (áreas elegibles, Bosque de Agua, ANP o zonas críticas)."}
+      </p>
       {existente?.coincidencia != null && (
         <p className={`app-aviso ${existente.coincidencia < 90 ? "app-aviso--alerta" : ""}`} role="status">
           El polígono de campo cubre el {existente.coincidencia}% de lo declarado

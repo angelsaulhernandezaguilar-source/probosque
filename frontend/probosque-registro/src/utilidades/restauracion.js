@@ -108,5 +108,6 @@ export function validarVerificacion({ datos, respuestas, guia, hoy, firmadoEl, c
   const faltan = (guia?.lista ?? []).filter((c) => typeof respuestas?.[c.clave] !== "boolean");
   if (faltan.length) errores.respuestas = `Contesta Sí o No en toda la lista de verificación (faltan ${faltan.length}).`;
   if (!conFotos) errores.fotos = "Adjunta al menos una fotografía de la verificación como evidencia.";
+  if (!datos.firmo) errores.firmo = "Marca la casilla para firmar el acta.";
   return errores;
 }

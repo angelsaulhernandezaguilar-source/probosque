@@ -152,6 +152,14 @@ class ApiRegistroTests(APITestCase):
         r = self.client.post('/api/solicitudes/', self.datos_solicitud(convocatoria_id, estado='NO_FACTIBLE'), format='json')
         self.assertEqual(r.data['estado'], 'RECIBIDA')
 
+    def test_ventanilla_registra_y_queda_en_el_historial(self):
+        # HU-1.2-02: la Delegación captura la solicitud de quien llega en persona
+        convocatoria_id = self.publicar_convocatoria().data['id']
+        r = self.client.post('/api/solicitudes/', self.datos_solicitud(convocatoria_id, origen='VENTANILLA'), format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data['origen'], 'VENTANILLA')
+        self.assertIn('ventanilla', r.data['historial'][0]['nota'])
+
     # ---------- HU-1.3-01: polígono del predio ----------
 
     KML = (

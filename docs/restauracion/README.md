@@ -2,7 +2,7 @@
 
 **Idea central:** las Reglas de Operación (RO) de RHF piden cosas físicas, como ir al predio, medir la superficie o revisar escrituras. El sistema no puede hacerlas, pero sí puede **obligar a que cada paso quede registrado**. Cada paso se registra con una lista de Sí/No que cita el inciso de las RO, evidencia (polígono y fotos) y un PDF firmable. Además, el sistema **bloquea el avance cuando una regla no se cumple, y siempre dice por qué y quién sigue**.
 
-Todo lo que está aquí sale de una Historia de Usuario (HU) existente y de un numeral de las RO RHF 2026. No se agregaron servicios nuevos al archivo general.
+Todo lo que está aquí sale de una Historia de Usuario (HU) y de un numeral de las RO RHF 2026. No se agregaron servicios nuevos al archivo general. La lista depurada de HU (sin el certificado de graduación y con la nueva HU-2.2-02 del técnico de campo) está en [`HISTORIAS_RHF.md`](HISTORIAS_RHF.md).
 
 ---
 
@@ -13,14 +13,14 @@ Todo lo que está aquí sale de una Historia de Usuario (HU) existente y de un n
 | 1 | Solicitud con superficie por concepto y modalidad (RO 7.1, 8.1.1.2) | HU-1.2-01 | Solicitante (sin cuenta) | Registro (FO-PB-501A) | Acuse |
 | 2 | Cotejo de documentos y subsanación (RO 8.1.1.2) | HU-2.1-01 | Delegación (ventanilla) | Recepción | — |
 | 3 | **Se desecha si no subsana a tiempo** (RO 8.1.1.2, último párrafo) | HU-2.1-01 | Delegación (ventanilla) | Recepción → "Desechar por plazo vencido" | — |
-| 4 | **Visita técnica: Diagnóstico Técnico** (glosario, RO 8.1.7 b, 10.1 c y f) | HU-2.2-01 | **Técnico de campo (rol nuevo)** | Visitas de campo | Diagnóstico Técnico |
+| 4 | **Visita técnica: Diagnóstico Técnico** (glosario, RO 8.1.7 b, 10.1 c y f) y cruce con capas del SIG (RO 8.1.2 i) | HU-2.2-02 (nueva) y HU-2.2-01 | **Técnico de campo (rol nuevo)** | Visitas de campo | Diagnóstico Técnico |
 | 5 | Dictamen técnico: criterios de selección y priorización (RO 8.1.1.1 y 8.1.2) | HU-2.3-01 | Área Técnica | Dictamen técnico | Dictamen técnico |
 | 6 | Dictamen jurídico: requisitos legales (RO 8.1.1.2, 8.1.1.1 f, g, i, k, n, o, p) | HU-2.4-01 | Unidad Jurídica | Dictámenes | Dictamen jurídico |
 | 7 | Monto según la superficie **verificada** (RO 7.2) | HU-2.5-01 | Comité | Listados | — |
 | 8 | Contrato por la superficie verificada (RO 8.1.7 g) | HU-2.7-01 | Unidad Jurídica | Contratos | Contrato con cláusulas RHF |
 | 9 | Planta: sin planta en modalidad uno; tope de plantas por ha (RO 7.1 y 10.1 s) | HU-3.3-01 | Vivero | Entrega de planta | Vale de planta |
 | 10 | Aviso de término (informe final) (RO 10.1 t) | HU-3.1-01 | Beneficiario | Mis solicitudes | — |
-| 11 | **Verificación final en campo y ajuste de superficie** (RO 10.1 t y u, 8.1.9 c num. 4) | HU-5.2-01 | **Técnico de campo** | Verificación final | Acta de verificación |
+| 11 | **Verificación final en campo, ajuste de superficie y firma del acta** (RO 10.1 t y u, 8.1.9 c num. 4) | HU-5.2-01 | **Técnico de campo** | Verificación final | Acta de verificación firmada |
 | 12 | Segunda ministración ajustada o cancelada (RO 7.2 y 8.1.9 c) | HU-4.1-02 | Servicios Ambientales | Solicitudes de cheque | — |
 
 **Roles (la analogía de "si no puedo correr, no me dejan correr"):** cada cuenta solo ve sus pantallas. Si alguien entra a una pantalla que no es suya, le aparece "Sin acceso". El técnico de campo de Amecameca solo ve los predios de Amecameca (RO 8.1.3).
@@ -33,7 +33,7 @@ Todo lo que está aquí sale de una Historia de Usuario (HU) existente y de un n
 - **Por qué existe:** antes, una solicitud en subsanación se quedaba atorada para siempre si el solicitante no respondía. Las RO dicen "se tendrá por desechada".
 - **Cómo funciona:** mientras el plazo corre, el botón está **deshabilitado** y la pantalla dice hasta cuándo puede subsanar. Al vencer, el botón se habilita. La solicitud pasa a **No factible** y el historial guarda la nota "Solicitud desechada: no se entregó la documentación faltante dentro del plazo".
 
-### Paso 4 · Diagnóstico Técnico (HU-2.2-01): la visita al predio
+### Paso 4 · Diagnóstico Técnico (HU-2.2-02) y cruce con capas (HU-2.2-01): la visita al predio
 La visita es física. En el sistema se vuelve un formulario con:
 
 | Qué se captura | Por qué (RO) | Qué valida el sistema |
@@ -47,6 +47,7 @@ La visita es física. En el sistema se vuelve un formulario con:
 | Fotografías | Evidencia | Al menos una JPG o PNG |
 
 - **Resultado:** el sistema calcula **Factible / No factible** y guarda los **motivos** (por ejemplo, "cobertura 55% mayor al 49%"). También calcula **cuántas plantas** caben (mínimo y máximo, RO 10.1 s).
+- **Capas del SIG (HU-2.2-01):** el mapa dibuja las zonas especiales que toca el predio (áreas elegibles, Bosque de Agua, ANP, zonas críticas) con sus hectáreas. Se cargan con `cargar_zonas`; la capa de `docs/pruebas/zonas_ficticias.geojson` es **ficticia**. El criterio de priorización **i** (RO 8.1.2 i) lo contesta PostGIS.
 - **Cuándo ya no se puede editar:** cuando el Área Técnica emite el dictamen técnico. Es lo justo: el dictamen se emitió con esos datos. La pantalla muestra el motivo en vez de un formulario roto.
 
 ### Paso 5 · Dictamen técnico (HU-2.3-01)
@@ -67,6 +68,7 @@ La visita es física. En el sistema se vuelve un formulario con:
 ### Paso 11 · Verificación final (HU-5.2-01)
 - **No se puede verificar antes de tiempo:** se requiere el contrato formalizado y el **informe final** del beneficiario (aviso de término, RO 10.1 t). La pantalla muestra el motivo y le dice a la persona dónde enviarlo.
 - Se captura: superficie trabajada (no más de la contratada), lista Sí/No con el fundamento de cada punto y fotos.
+- **Firma del acta:** sin marcar "Firmo el acta" no se guarda. Se registran la fecha, la hora y una huella SHA-256 que aparece en el PDF; si los datos cambian después, la huella deja de coincidir.
 - **Cálculo (RO 8.1.9 c num. 4 y 10.1 u):**
 
 | Superficie trabajada | Resultado | Apoyo final | Segunda ministración |

@@ -374,7 +374,7 @@ export default function Listados() {
           <p className="li-nota">
             Orden del listado: primero el puntaje de priorización más alto; si dos empatan, va primero la que llegó
             antes (fecha y hora de recepción). El monto lo fijan las Reglas de Operación cuando el programa tiene
-            cálculo (Guardabosques, Manejo Forestal, Restauración y Plantaciones): el Comité no puede aprobar otro.
+            cálculo (Manejo Forestal y Restauración): el Comité no puede aprobar otro.
           </p>
         </>
       )}

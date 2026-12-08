@@ -68,3 +68,8 @@
 /* Formularios de campo (Restauración): el fieldset solo agrupa para poder deshabilitar todo de una vez */
 .dc-fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .dc-fieldset:disabled { opacity: 0.6; }
+
+/* HU-5.2-01: firma electrónica del acta de verificación */
+.vf-firma { display: flex; gap: 8px; align-items: flex-start; font-weight: 600; }
+.vf-firma input { margin-top: 4px; }
+.vf-huella { display: block; margin-top: 6px; overflow-wrap: anywhere; }

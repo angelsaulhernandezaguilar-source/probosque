@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAlmacen } from "../estado/Almacen";
-import { certificadoGraduacionDe, informeFinalDe } from "../utilidades/documentos";
+import { informeFinalDe } from "../utilidades/documentos";
 import { descargarPdf } from "../utilidades/pdf";
 import { fechaLarga, pesos } from "../utilidades/reglas";
 import "./Listados.css";
@@ -170,9 +170,6 @@ export default function CierreExpedientes() {
                       <td className="li-numero">
                         <button type="button" className="app-boton" onClick={() => descargarPdf(informeFinalDe(c))}>
                           Informe final (PDF)
-                        </button>{" "}
-                        <button type="button" className="app-boton" onClick={() => descargarPdf(certificadoGraduacionDe(c))}>
-                          Certificado (PDF)
                         </button>
                       </td>
                     </tr>

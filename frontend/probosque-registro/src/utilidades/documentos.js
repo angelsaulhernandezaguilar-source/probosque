@@ -138,13 +138,6 @@ function entregableMfs(conceptos = []) {
 // aquí van las que aplican a la ejecución del apoyo, y cada programa agrega las suyas.
 // La persona beneficiaria las ve antes de firmar (componentes/FirmaContrato.jsx).
 const OBLIGACIONES_PROPIAS = {
-  guardabosques: [
-    "Realizar los recorridos de vigilancia en el predio y entregar el reporte mensual de actividades; cada " +
-      "ministración se paga previa entrega de los reportes mensuales (RO PEG 7.2.1).",
-  ],
-  plantaciones: [
-    "Recoger la planta en el vivero dentro de los 30 días naturales del vale de salida (RO PS 8.1.7).",
-  ],
   restauracion: [
     "Ejecutar las obras de restauración en la superficie contratada y dar aviso de término con el informe final " +
       "para la verificación en campo (RO RHF 10.1 t).",
@@ -567,6 +560,17 @@ export function actaVerificacionDe({ solicitud, convocatoria, verificacion, guia
             "ajuste, el apoyo se recalcula con la superficie trabajada y la diferencia se descuenta de la segunda ministración.",
         ],
       },
+      ...(verificacion.huella
+        ? [{
+            titulo: "Firma electrónica del personal técnico",
+            filas: [
+              ["Firmó", verificacion.tecnico],
+              ["Fecha y hora", fechaHora(verificacion.firmada_en)],
+              ["Huella SHA-256", verificacion.huella],
+            ],
+            parrafos: ["La huella se calcula con los datos de la visita y el resultado: si alguno cambia, deja de coincidir."],
+          }]
+        : []),
     ],
     firmas: ["Personal técnico de la Delegación Regional Forestal", "Persona beneficiaria"],
     pie: "Acta levantada conforme a las Reglas de Operación vigentes de Restauración Hidrológico-Forestal.",
@@ -753,30 +757,5 @@ export function reporteCumplimientoDe({ solicitud, tipo, periodoTexto, actividad
     ],
     firmas: [nombre || "Persona beneficiaria"],
     pie: "Reporte generado por el sistema con lo que capturó la persona beneficiaria. Las fotos van como soportes.",
-  };
-}
-
-// HU-5.4-01 · Certificado de graduación: plantilla fija que se llena con el cierre del expediente
-// (persona beneficiaria, programa, folio y acuerdo). Solo existe para expedientes cerrados (RO 8.2).
-export function certificadoGraduacionDe(cierre) {
-  return {
-    archivo: `Certificado_graduacion_${cierre.folioProyecto}.pdf`,
-    titulo: "Certificado de graduación",
-    subtitulo: cierre.programa,
-    folio: cierre.folioProyecto,
-    fecha: fechaLarga(cierre.cerradoEl),
-    secciones: [
-      {
-        titulo: "Se otorga a",
-        parrafos: [
-          `${cierre.nombre}, persona beneficiaria del programa ${cierre.programa} con folio de proyecto ` +
-            `${cierre.folioProyecto}, por haber concluido satisfactoriamente las actividades comprometidas en su ` +
-            `contrato de adhesión, conforme al acuerdo ${cierre.acuerdo} del Comité de Admisión y Seguimiento ` +
-            `(RO 8.2, graduación de las personas beneficiarias).`,
-        ],
-      },
-    ],
-    firmas: ["Presidencia del Comité", "Instancia Ejecutora"],
-    pie: "Certificado generado por el sistema a partir del cierre del expediente.",
   };
 }

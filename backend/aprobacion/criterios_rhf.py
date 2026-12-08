@@ -69,7 +69,8 @@ TABLAS = {
                   'años anteriores y cumplió toda la superficie', GABINETE, [PRESERVACION]),
             ('h', 'Fue persona beneficiaria de Plantaciones Sustentables en los tres años anteriores y cumplió '
                   'toda la superficie', GABINETE, [PRESERVACION]),
-            ('i', 'Se encuentra dentro de las áreas elegibles del Programa', GABINETE, [RFI_UNO]),
+            # Lo contesta PostGIS con la capa de áreas elegibles (ZonaEspecial). Sin capa cargada queda en "No".
+            ('i', 'Se encuentra dentro de las áreas elegibles del Programa', SISTEMA, [RFI_UNO]),
             ('l', 'Acredita fehacientemente la titularidad o representación con documentos de autoridad competente',
              GABINETE, None),
             ('m', 'El predio no es propiedad de dependencias federales, estatales o municipales', GABINETE, None),

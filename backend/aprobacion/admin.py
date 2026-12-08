@@ -2,7 +2,16 @@ from django.contrib import admin
 
 from .models import (
     Contrato, DiagnosticoTecnico, Dictamen, EvidenciaDiagnostico, FirmaContrato, Listado, SuperficieConcepto,
+    ZonaEspecial,
 )
+
+
+@admin.register(ZonaEspecial)
+class ZonaEspecialAdmin(admin.ModelAdmin):
+    """HU-2.2-01: capas del SIG. Se cargan con el comando cargar_zonas; aquí solo se consultan o se borran."""
+    list_display = ['nombre', 'tipo', 'fuente']
+    list_filter = ['tipo']
+    search_fields = ['nombre']
 
 
 @admin.register(Dictamen)

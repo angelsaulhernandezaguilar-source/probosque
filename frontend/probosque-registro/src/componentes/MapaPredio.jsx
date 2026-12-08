@@ -12,7 +12,10 @@ import { DELEGACIONES_FORESTALES, colorDeDelegacion, delegacionDelPredio } from 
 // cada una de su color, con su nombre al pasar el mouse y su oficina y municipios al hacer clic.
 // Si no se dice cuál resaltar, se resalta la delegación donde cae el predio.
 // capaCampo (opcional): segundo polígono, el levantado en campo, en naranja punteado encima del declarado.
-export default function MapaPredio({ poligono, capaCampo = null, alto = 300, mostrarDelegaciones = true, delegacionResaltada }) {
+// HU-2.2-01: color de cada capa del SIG (ZonaEspecial en Django)
+export const COLOR_ZONA = { AREA_ELEGIBLE: "#2563eb", BOSQUE_DE_AGUA: "#0891b2", ANP: "#7c3aed", ZONA_CRITICA: "#dc2626" };
+
+export default function MapaPredio({ poligono, capaCampo = null, zonas = [], alto = 300, mostrarDelegaciones = true, delegacionResaltada }) {
   const contenedor = useRef(null);
   const resaltada = delegacionResaltada ?? delegacionDelPredio(poligono)?.nombre ?? null;
 
@@ -49,6 +52,14 @@ export default function MapaPredio({ poligono, capaCampo = null, alto = 300, mos
       }).addTo(mapa);
     }
 
+    // Zonas especiales (ANP, Bosque de Agua...) debajo del predio, con su nombre al pasar el mouse
+    for (const zona of zonas) {
+      if (!zona.geometria) continue;
+      L.geoJSON(zona.geometria, {
+        style: { color: COLOR_ZONA[zona.tipo] ?? "#555", weight: 2, dashArray: "2 4", fillOpacity: 0.08 },
+      }).bindTooltip(`${zona.tipo_texto}: ${zona.nombre}`, { sticky: true }).addTo(mapa);
+    }
+
     const capa = L.geoJSON(poligono, {
       style: { color: "#1c4a37", weight: 3, fillColor: "#8fc49a", fillOpacity: 0.6 },
       interactive: false, // los clics pasan a la delegación que está debajo
@@ -63,7 +74,7 @@ export default function MapaPredio({ poligono, capaCampo = null, alto = 300, mos
     }
     mapa.fitBounds(limites, { padding: [24, 24] });
     return () => mapa.remove(); // al cambiar de solicitud se destruye el mapa anterior
-  }, [poligono, capaCampo, mostrarDelegaciones, resaltada]);
+  }, [poligono, capaCampo, zonas, mostrarDelegaciones, resaltada]);
 
   if (!poligono) {
     return <p className="mapa-vacio">Esta solicitud no tiene polígono georreferenciado.</p>;
@@ -81,6 +92,16 @@ export default function MapaPredio({ poligono, capaCampo = null, alto = 300, mos
         <ul className="mapa-leyenda" aria-label="Capas del predio">
           <li><span className="mapa-leyenda-color" style={{ background: "#8fc49a" }} />Declarado en la solicitud</li>
           <li><span className="mapa-leyenda-color" style={{ background: "#fdba74", outline: "2px dashed #c2410c" }} />Levantado en campo</li>
+        </ul>
+      )}
+      {zonas.length > 0 && (
+        <ul className="mapa-leyenda" aria-label="Zonas especiales que toca el predio">
+          {zonas.map((z) => (
+            <li key={z.id}>
+              <span className="mapa-leyenda-color" style={{ background: COLOR_ZONA[z.tipo] ?? "#555" }} />
+              {z.tipo_texto}: {z.nombre} ({z.hectareas} ha)
+            </li>
+          ))}
         </ul>
       )}
       {/* Leyenda fuera del mapa para no taparlo */}

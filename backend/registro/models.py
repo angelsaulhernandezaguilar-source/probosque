@@ -13,7 +13,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .apoyos import (
-    APOYO_PEG, PROGRAMA_MFS, PROGRAMA_PEG, PROGRAMA_RHF, calcular_apoyo_mfs, calcular_apoyo_rhf, hectareas_rhf_del_formulario,
+    PROGRAMA_MFS, PROGRAMA_RHF, calcular_apoyo_mfs, calcular_apoyo_rhf, hectareas_rhf_del_formulario,
     validar_formulario_rhf,
 )
 from .geo import leer_poligono, leer_poligono_subido
@@ -144,6 +144,12 @@ class Solicitud(models.Model):
     # En PostgreSQL es una columna JSONB: guarda un diccionario completo.
     datos_programa = models.JSONField(default=dict, blank=True)
 
+    class Origen(models.TextChoices):
+        # HU-1.2-02: la ventanilla de la Delegación también registra solicitudes de quien llega en persona
+        EN_LINEA = 'EN_LINEA', 'En línea (el solicitante)'
+        VENTANILLA = 'VENTANILLA', 'Ventanilla de la Delegación'
+
+    origen = models.CharField(max_length=10, choices=Origen.choices, default=Origen.EN_LINEA)
     estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.RECIBIDA)
     fecha_registro = models.DateField(default=timezone.localdate, editable=False)
     # Fecha y hora exactas de recepción: desempatan el listado cuando dos solicitudes tienen el mismo puntaje
@@ -202,7 +208,8 @@ class Solicitud(models.Model):
             self.historial = [{
                 'fecha': self.fecha_registro.isoformat(),
                 'estado': self.Estado.RECIBIDA,
-                'nota': 'Solicitud registrada.',
+                'nota': ('Solicitud registrada en la ventanilla de la Delegación.'
+                         if self.origen == self.Origen.VENTANILLA else 'Solicitud registrada.'),
             }]
         super().save(*args, **kwargs)  # primer guardado: aquí la base le asigna el id
         if not self.folio:
@@ -215,17 +222,13 @@ class Solicitud(models.Model):
     @property
     def apoyo(self):
         """Monto calculado con las RO: {'conceptos', 'total', 'primera', 'segunda'}.
-        None si el programa aún no tiene cálculo en el backend (por ahora MFS, RHF y Guardabosques)."""
+        None si el programa aún no tiene cálculo en el backend (por ahora MFS y RHF)."""
         clave = self.convocatoria.programa.clave
         try:
             if clave == PROGRAMA_MFS:
                 return calcular_apoyo_mfs(self.datos_programa or {})
             if clave == PROGRAMA_RHF:
                 return calcular_apoyo_rhf(self.hectareas_rhf())
-            if clave == PROGRAMA_PEG:
-                # Monto fijo (RO PEG 7.1.1): así el listado del Comité no puede aprobar otro.
-                # Las ministraciones (hasta 4) las reparte el Comité en Ministraciones (HU-4.1-01).
-                return {'conceptos': [], 'total': APOYO_PEG, 'primera': None, 'segunda': None}
         except ValueError:
             return None  # solicitudes registradas antes de esta regla
         return None

@@ -836,3 +836,14 @@ h3 {
   padding: 0;
   accent-color: var(--pino);
 }
+
+/* HU-1.2-02: accesos de la ventanilla para registrar a quien llega en persona */
+.app-ventanilla {
+  max-width: calc(var(--ancho) - 48px);
+  margin: 24px auto -8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+@media (max-width: 640px) { .app-ventanilla { margin-inline: 16px; } }

@@ -2,6 +2,8 @@
 #   HU-5.2-01 Verificación técnica final → VerificacionFinal + EvidenciaVerificacion (Delegación Regional)
 # Por ahora solo Restauración Hidrológico-Forestal: es el programa cuyas RO piden medir en campo cuánto
 # se hizo y ajustar el pago con ese porcentaje (RO RHF 7.2, 8.1.9 b num. 15 y c num. 4, 10.1 n, o, t, u).
+import hashlib
+import json
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -104,6 +106,11 @@ class VerificacionFinal(models.Model):
     resultado = models.CharField(max_length=15, choices=Resultado.choices, editable=False)
     monto_final = models.DecimalField(max_digits=12, decimal_places=2, editable=False)  # apoyo ajustado
     registrada_el = models.DateField(default=timezone.localdate, editable=False)
+    # HU-5.2-01: la Delegación "registra y firma digitalmente" la verificación. Firma electrónica simple:
+    # el técnico marca "Firmo el acta" y el sistema guarda la fecha y hora y una huella SHA-256 de lo capturado.
+    # Si alguien cambia un dato después, la huella ya no coincide (ver huella_valida()).
+    firmada_en = models.DateTimeField(null=True, blank=True, editable=False)
+    huella = models.CharField(max_length=64, blank=True, editable=False)
 
     class Meta:
         verbose_name = 'verificación técnica final'
@@ -111,6 +118,22 @@ class VerificacionFinal(models.Model):
 
     def __str__(self):
         return f'Verificación final de {self.solicitud}'
+
+    def contenido_firmado(self):
+        """Lo que ampara la firma: los datos de la visita y el resultado, en un orden fijo."""
+        return json.dumps({
+            'folio': self.solicitud.folio, 'fecha_visita': str(self.fecha_visita), 'tecnico': self.tecnico,
+            'superficie_trabajada': str(self.superficie_trabajada), 'superficie_contratada': str(self.superficie_contratada),
+            'porcentaje': str(self.porcentaje), 'resultado': self.resultado, 'respuestas': self.respuestas,
+            'observaciones': self.observaciones, 'firmada_en': self.firmada_en.isoformat() if self.firmada_en else '',
+        }, sort_keys=True, ensure_ascii=False)
+
+    def firmar(self):
+        self.firmada_en = timezone.now()
+        self.huella = hashlib.sha256(self.contenido_firmado().encode('utf-8')).hexdigest()
+
+    def huella_valida(self):
+        return bool(self.huella) and self.huella == hashlib.sha256(self.contenido_firmado().encode('utf-8')).hexdigest()
 
     def listas_que_aplican(self):
         """La pregunta de la planta solo aplica si se entregó planta (HU-3.3-01)."""
@@ -191,8 +214,9 @@ class EvidenciaVerificacion(models.Model):
             raise ValidationError({'foto': 'Las evidencias deben ser fotografías JPG o PNG.'})
 
 
-def registrar_verificacion(solicitud, datos, fotos):
-    """Crea o corrige la verificación final con sus fotos (todo o nada) y ajusta la segunda ministración."""
+def registrar_verificacion(solicitud, datos, fotos, firmo=False):
+    """Crea o corrige la verificación final con sus fotos (todo o nada) y ajusta la segunda ministración.
+    firmo: el técnico marcó "Firmo el acta" (HU-5.2-01). Sin firma no se registra."""
     verificacion = VerificacionFinal.objects.filter(solicitud=solicitud).first()
     nueva = verificacion is None
     if nueva:
@@ -205,6 +229,8 @@ def registrar_verificacion(solicitud, datos, fotos):
             errores['fotos'] = f'{foto.name}: las evidencias deben ser fotografías JPG o PNG.'
     if nueva and not fotos:
         errores['fotos'] = 'Adjunta al menos una fotografía de la verificación como evidencia.'
+    if not firmo:
+        errores['firmo'] = 'Marca "Firmo el acta" para firmar electrónicamente la verificación.'
     verificacion.full_clean(exclude=['superficie_contratada', 'porcentaje', 'resultado', 'monto_final'])
     if errores:
         raise ValidationError(errores)
@@ -214,10 +240,13 @@ def registrar_verificacion(solicitud, datos, fotos):
         for foto in fotos:
             EvidenciaVerificacion.objects.create(verificacion=verificacion, foto=foto)
         ajustar_segunda_ministracion(verificacion)
+        verificacion.firmar()  # al final: la huella ampara el resultado ya calculado
+        verificacion.save(update_fields=['firmada_en', 'huella'])
         nota = (f'La Delegación Regional {"registró" if nueva else "corrigió"} la verificación técnica final del '
                 f'{verificacion.fecha_visita:%d/%m/%Y}: {float(verificacion.superficie_trabajada):g} de '
                 f'{float(verificacion.superficie_contratada):g} ha ({verificacion.porcentaje}%). '
-                f'{verificacion.get_resultado_display()}.')
+                f'{verificacion.get_resultado_display()}. Acta firmada por {verificacion.tecnico} '
+                f'(huella {verificacion.huella[:12]}…).')
         if verificacion.resultado == VerificacionFinal.Resultado.AJUSTE:
             nota += f' Apoyo ajustado a ${verificacion.monto_final:,.2f}.'
         solicitud.anotar(nota, evento='VERIFICACION_FINAL')

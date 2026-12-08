@@ -55,6 +55,7 @@ function solicitudDesdeApi(s) {
     convocatoriaId: s.convocatoria,
     programa: s.programa, // clave del programa: "plantaciones", "restauracion"...
     registradaEl: s.fecha_registro,
+    origen: s.origen, // "EN_LINEA" o "VENTANILLA" (HU-1.2-02)
     estado: s.estado,
     limiteSubsanacion: s.limite_subsanacion,
     historial: s.historial,
@@ -391,9 +392,10 @@ export function ProveedorAlmacen({ children }) {
 
     // Solicitante · HU-1.2-01 y HU-1.3-01
     // respuestas: { campo: valor }   archivos: { campo: [File, File...] }
-    async registrarSolicitud(convocatoria, respuestas, archivos = {}) {
+    // origen: "EN_LINEA" (el solicitante) o "VENTANILLA" (la captura la Delegación, HU-1.2-02)
+    async registrarSolicitud(convocatoria, respuestas, archivos = {}, { origen = "EN_LINEA" } = {}) {
       // 1) Crear la solicitud con los datos (JSON)
-      const cuerpo = { convocatoria: convocatoria.id, datos_programa: {} };
+      const cuerpo = { convocatoria: convocatoria.id, origen, datos_programa: {} };
       for (const [campo, valor] of Object.entries(respuestas)) {
         if (campo in archivos) continue; // los archivos se suben en el paso 2
         if (COLUMNAS[campo]) cuerpo[COLUMNAS[campo]] = valor;
@@ -850,6 +852,7 @@ export function ProveedorAlmacen({ children }) {
       datos.append("fecha_visita", d.fechaVisita);
       datos.append("tecnico", d.tecnico);
       datos.append("superficie_trabajada", d.superficieTrabajada);
+      datos.append("firmo", d.firmo ? "true" : "false"); // HU-5.2-01: firma del acta
       if (d.plantasEstablecidas !== "" && d.plantasEstablecidas != null) datos.append("plantas_establecidas", d.plantasEstablecidas);
       if (d.sobrevivencia !== "" && d.sobrevivencia != null) datos.append("sobrevivencia", d.sobrevivencia);
       datos.append("respuestas", JSON.stringify(d.respuestas));

@@ -106,11 +106,14 @@ function RutaPublicar() {
   );
 }
 
-function RutaRegistro() {
+// HU-1.2-01 (en línea) y HU-1.2-02 (ventanilla): el mismo formulario; con `ventanilla` lo captura la Delegación
+function RutaRegistro({ ventanilla = false }) {
   const { id } = useParams();
   const { convocatorias, solicitudes, cargando, registrarSolicitud } = useAlmacen();
   const navegar = useNavigate();
-  const [aviso, setAviso] = useState("");
+  const [aviso, setAviso] = useState(
+    ventanilla ? "Captura en ventanilla: llena la solicitud con los datos y documentos que entrega la persona; al terminar imprímele su acuse con el folio." : ""
+  );
   const [enviando, setEnviando] = useState(false);
   const convocatoria = convocatorias.find((c) => c.id === Number(id));
 
@@ -132,13 +135,15 @@ function RutaRegistro() {
         }
         campos={camposDeConvocatoria(convocatoria)}
         conConceptos={normalizarProgramaId(convocatoria.programa) === "plantaciones"}
-        onRegresar={() => navegar("/")}
+        onRegresar={() => navegar(ventanilla ? "/recepcion" : "/")}
         onFinalizar={async (respuestas, archivos) => {
           if (enviando) return; // evita registrar dos veces si se da doble clic
           setEnviando(true);
           setAviso("Enviando solicitud y documentos...");
           try {
-            const solicitud = await registrarSolicitud(convocatoria, respuestas, archivos);
+            const solicitud = await registrarSolicitud(convocatoria, respuestas, archivos, {
+              origen: ventanilla ? "VENTANILLA" : "EN_LINEA",
+            });
             navegar(`/acuse/${solicitud.folio}?nuevo=1`); // el acuse con folio es el comprobante del registro
           } catch (error) {
             setAviso(`No se registró: ${error.message}`);
@@ -180,6 +185,9 @@ const estadoDe = (s) => ({
 
 function RutaRecepcion() {
   const { solicitudes: todas, convocatorias, aceptarSolicitud, rechazarSolicitud, desecharSolicitud } = useAlmacen();
+  const abiertas = convocatorias.filter((c) => estadoConvocatoria(c) === "abierta");
+  const [convocatoriaVentanilla, setConvocatoriaVentanilla] = useState("");
+  const navegar = useNavigate();
   const { usuario } = useSesion();
   const [aviso, setAviso] = useState("");
   // Cada ventanilla solo ve los expedientes de los municipios que atiende su delegación
@@ -202,6 +210,7 @@ function RutaRecepcion() {
       detalles: [
         ["Acuse de recepción", <Link key="acuse" to={`/acuse/${s.folio}`}>Ver acuse (PDF)</Link>],
         ["Registrada el", fechaLarga(s.registradaEl)],
+        ["Medio de registro", s.origen === "VENTANILLA" ? "Ventanilla de la Delegación" : "En línea"],
         ["Notificar faltantes a más tardar", fechaLarga(s.limiteAvisoFaltantes)], // N5: 10 días naturales
         ["Ubicación del predio", <EnlaceUbicacion key="ubicacion" ubicacion={s.ubicacion} />],
         ...camposDeConvocatoria(convocatoria)
@@ -231,6 +240,31 @@ function RutaRecepcion() {
   return (
     <>
       {aviso && <p className="app-aviso app-aviso--suelto" role="status">{aviso}</p>}
+      {/* HU-1.2-02: quien llega en persona entrega sus papeles y la ventanilla captura la solicitud por él */}
+      {abiertas.length > 0 && (
+        <form
+          className="app-ventanilla"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (convocatoriaVentanilla) navegar(`/recepcion/registrar/${convocatoriaVentanilla}`);
+          }}
+        >
+          <label htmlFor="ventanilla-convocatoria"><strong>Registrar en ventanilla</strong></label>
+          <select
+            id="ventanilla-convocatoria"
+            value={convocatoriaVentanilla}
+            onChange={(e) => setConvocatoriaVentanilla(e.target.value)}
+          >
+            <option value="">Elige la convocatoria…</option>
+            {abiertas.map((c) => (
+              <option key={c.id} value={c.id}>
+                {nombrePrograma(c.programa)} · cierra el {fechaLarga(c.fechaClausura)}
+              </option>
+            ))}
+          </select>
+          <button type="submit" className="ps-boton" disabled={!convocatoriaVentanilla}>Capturar solicitud</button>
+        </form>
+      )}
       <RecepcionSolicitudes
         delegacion={usuario.delegacion}
         solicitudes={pendientes}
@@ -564,6 +598,7 @@ export default function App() {
               {/* Personal de PROBOSQUE */}
               <Route path="/publicar" element={<Protegida roles={[DIRECCION]}><RutaPublicar /></Protegida>} />
               <Route path="/recepcion" element={<Protegida roles={[DELEGACION]}><RutaRecepcion /></Protegida>} />
+              <Route path="/recepcion/registrar/:id" element={<Protegida roles={[DELEGACION]}><RutaRegistro ventanilla /></Protegida>} />
               <Route path="/dictamen-tecnico" element={<Protegida roles={[TECNICO]}><RutaDictamenTecnico /></Protegida>} />
               <Route path="/dictamenes" element={<Protegida roles={[JURIDICO]}><RutaDictamenes /></Protegida>} />
               <Route path="/dictamen/:folio" element={<Protegida roles={[JURIDICO, COMITE, PRESIDENTE, VOCAL, DIRECCION, TECNICO]}><Documento tipo="dictamen" /></Protegida>} />

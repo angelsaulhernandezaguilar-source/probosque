@@ -3,6 +3,7 @@
 # y HU-2.9-01 (cuenta bancaria).
 # La HU-2.1-01 (cotejo) usa los métodos de Solicitud.
 import hashlib
+import json
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -85,6 +86,55 @@ def sobreposiciones_de(solicitud):
         otra.folio for otra in candidatas
         if hectareas(otra.poligono.intersection(solicitud.poligono)) >= Decimal('0.01')
     ]
+
+
+# ---------- HU-2.2-01 · Capas geográficas (zonas especiales) ----------
+
+class ZonaEspecial(models.Model):
+    """Capa del SIG que PROBOSQUE carga una vez (comando `cargar_zonas`) para cruzarla con los predios.
+    RO RHF, glosario: "Áreas elegibles: superficies determinadas por PROBOSQUE para focalizar los conceptos de
+    apoyo"; RO RHF 8.1.2 i): Restauración Forestal Integral modalidad uno se prioriza dentro de ellas."""
+
+    class Tipo(models.TextChoices):
+        AREA_ELEGIBLE = 'AREA_ELEGIBLE', 'Área elegible del Programa'
+        BOSQUE_DE_AGUA = 'BOSQUE_DE_AGUA', 'Bosque de Agua'
+        ANP = 'ANP', 'Área Natural Protegida'
+        ZONA_CRITICA = 'ZONA_CRITICA', 'Zona crítica'
+
+    nombre = models.CharField(max_length=200)
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    geometria = models.MultiPolygonField(srid=4326)
+    fuente = models.CharField(max_length=200, blank=True)  # de qué archivo salió
+
+    class Meta:
+        verbose_name = 'zona especial'
+        verbose_name_plural = 'zonas especiales'
+        ordering = ['tipo', 'nombre']
+
+    def __str__(self):
+        return f'{self.get_tipo_display()}: {self.nombre}'
+
+
+def zonas_de(geometria, con_geometria=False):
+    """Zonas especiales que toca un polígono, con las hectáreas encimadas. PostGIS filtra con __intersects
+    y se descartan los roces de orilla (menos de 0.01 ha), igual que en las sobreposiciones."""
+    if not geometria:
+        return []
+    resultado = []
+    for zona in ZonaEspecial.objects.filter(geometria__intersects=geometria):
+        ha = hectareas(zona.geometria.intersection(geometria))
+        if ha >= Decimal('0.01'):
+            fila = {'id': zona.id, 'nombre': zona.nombre, 'tipo': zona.tipo,
+                    'tipo_texto': zona.get_tipo_display(), 'hectareas': str(ha)}
+            if con_geometria:  # GeoJSON para dibujar la capa en el mapa
+                fila['geometria'] = json.loads(zona.geometria.geojson)
+            resultado.append(fila)
+    return resultado
+
+
+def en_area_elegible(geometria):
+    """RO RHF 8.1.2 i): ¿el predio se encima con un área elegible cargada?"""
+    return any(z['tipo'] == ZonaEspecial.Tipo.AREA_ELEGIBLE for z in zonas_de(geometria))
 
 
 def dictamenes_requeridos(solicitud):
@@ -476,6 +526,7 @@ class Dictamen(models.Model):
         for clave, valores in diagnostico.respuestas_automaticas().items():
             evaluacion[clave].update(valores)
         evaluacion['SELECCION']['s'] = not self.sobreposiciones
+        evaluacion['PRIORIZACION']['i'] = en_area_elegible(poligono)  # HU-2.2-01: cruce con la capa (PostGIS)
 
         pendientes = criterios_rhf.faltantes(criterios_rhf.TABLAS_TECNICAS, evaluacion, conceptos)
         if pendientes:

@@ -4,12 +4,14 @@
 #   (HU-3.3-01) → verificación final y ajuste del pago (HU-5.2-01 y HU-4.1-02).
 # Correr con: docker compose exec backend python manage.py test cierre
 import json
+from io import StringIO
 import shutil
 import tempfile
 from datetime import timedelta
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
+from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.utils import timezone
@@ -250,6 +252,22 @@ class DictamenesRestauracionTests(BaseRestauracion):
         self.assertNotIn('i', priorizacion)   # áreas elegibles: solo Restauración Integral modalidad uno
         self.assertTrue(priorizacion['n']['sugerido'])  # marcó un grupo prioritario en el formulario
 
+    def test_cruza_el_predio_con_las_capas_de_zonas(self):
+        # HU-2.2-01: se carga la capa de ejemplo (ficticia) y el predio cae en el Bosque de Agua y el área elegible
+        from django.conf import settings
+        from aprobacion.models import ZonaEspecial
+        ruta = settings.BASE_DIR.parent / 'docs' / 'pruebas' / 'zonas_ficticias.geojson'
+        call_command('cargar_zonas', str(ruta), stdout=StringIO())
+        self.assertEqual(ZonaEspecial.objects.count(), 4)
+        guia = self.client.get(f'/api/diagnosticos/guia/?solicitud={self.solicitud.id}').data
+        self.assertEqual(guia['zonas'], [])  # sin polígono todavía no hay cruce
+        self.diagnosticar()
+        guia = self.client.get(f'/api/dictamenes/evaluacion-tecnica/?solicitud={self.solicitud.id}').data
+        self.assertEqual(sorted(z['tipo'] for z in guia['zonas']), ['AREA_ELEGIBLE', 'BOSQUE_DE_AGUA'])
+        # --reemplazar no duplica las zonas del mismo archivo
+        call_command('cargar_zonas', str(ruta), '--reemplazar', stdout=StringIO())
+        self.assertEqual(ZonaEspecial.objects.count(), 4)
+
     def test_puntaje_de_priorizacion_y_factible_con_los_dos_dictamenes(self):
         self.llevar_a_factible()
         tecnico = self.solicitud.dictamenes.get(tipo='TECNICO')
@@ -321,12 +339,27 @@ class BeneficiarioRestauracionTests(BaseRestauracion):
         r = self.client.post('/api/vales-planta/', {**vale, 'cantidad': 4000}, format='multipart')
         self.assertEqual(r.status_code, 201, r.data)
 
-    def verificar(self, ha, **respuestas):
+    def verificar(self, ha, firmo=True, **respuestas):
         lista = {'obligatoria': True, 'alternas': True, 'dentro_poligono': True, 'densidad': True, **respuestas}
         return self.client.post('/api/verificaciones-finales/registrar/', {
             'solicitud': self.solicitud.id, 'fecha_visita': self.hoy.isoformat(), 'tecnico': 'Ing. Laura Pérez',
             'superficie_trabajada': str(ha), 'respuestas': json.dumps(lista), 'fotos': [foto()],
+            'firmo': 'true' if firmo else 'false',
         }, format='multipart')
+
+    def test_el_tecnico_firma_el_acta_y_la_huella_detecta_cambios(self):
+        """HU-5.2-01: la Delegación registra y firma digitalmente la verificación."""
+        self.llevar_a_formalizado()
+        Reporte.objects.create(solicitud=self.solicitud, tipo='FINAL', actividades='Concluí', archivo=archivo('f.pdf'))
+        r = self.verificar(6, firmo=False)
+        self.assertIn('firmo', r.data)
+        r = self.verificar(6)
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(len(r.data['huella']), 64)
+        self.assertIsNotNone(r.data['firmada_en'])
+        self.assertTrue(r.data['huella_valida'])
+        VerificacionFinal.objects.filter(pk=self.solicitud.pk).update(superficie_trabajada=Decimal('2'))  # alteración
+        self.assertFalse(VerificacionFinal.objects.get(pk=self.solicitud.pk).huella_valida())
 
     def test_verificacion_pide_el_aviso_de_termino(self):
         self.llevar_a_formalizado()

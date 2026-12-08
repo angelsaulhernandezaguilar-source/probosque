@@ -1,0 +1,124 @@
+# Historias de usuario de Restauración Hidrológico-Forestal (lista depurada)
+
+Base: `docs/analisis/Historias_de_usuario.pdf` (formato "Como … deseo … considerando … para …").
+Alcance: **solo Restauración Hidrológico-Forestal (RHF)**, RO publicadas el 27 de enero de 2026. Guardabosques lo
+trabaja otro integrante del equipo y no se toca aquí.
+
+Cambios respecto al PDF:
+
+| Cambio | HU | Motivo |
+|---|---|---|
+| 🗑️ Se quita | HU-5.4-01 Generación del certificado de graduación | La RO RHF 8.2 define la graduación como "dar por concluido" el apoyo cuando se cumplió el contrato o su ajuste. No prevé ningún certificado. La conclusión ya queda registrada en el cierre (HU-5.1-01) y en el padrón (HU-5.3-01) |
+| 🗑️ Se quita | HU-5.5-01 Formalización y distribución del certificado | Depende de la 5.4-01. Además, las RO no fijan firmas ni plazo de entrega |
+| ➕ Se agrega | **HU-2.2-02 Diagnóstico técnico en campo** | La HU-2.2-01 junta dos cosas que en RHF hacen personas distintas: la visita física al predio (personal técnico de la Delegación) y el cruce en el SIG. Se separan para que cada una tenga su rol y sus criterios |
+| ✏️ Se precisa | HU-2.2-01 Visita técnica y evaluación espacial | Queda como el **cruce del polígono con las capas geográficas** (áreas elegibles, Bosque de Agua, ANP, zonas críticas) y con otras solicitudes |
+| ✏️ Se precisa | HU-5.2-01 Verificación técnica final | La hace el mismo **técnico de campo** de la HU-2.2-02 y firma el acta electrónicamente |
+
+No se agregan servicios al archivo general: la HU-2.2-02 pertenece al servicio 2.2 que ya existe.
+
+---
+
+## HU nueva
+
+### HU-2.2-02 | Diagnóstico técnico en campo
+
+**Como** personal técnico de campo de la Delegación Regional Forestal **deseo** registrar la visita al predio,
+con la poligonal levantada, la cobertura arbórea, la zona climática, la sobrevivencia (si es preservación), las
+hectáreas aptas por concepto, la lista de criterios que se verifican en campo y las fotografías, **considerando**
+los criterios de selección y priorización de las RO, **para** emitir el Diagnóstico Técnico en el que se basa el
+dictamen técnico.
+
+| Dato | Valor |
+|---|---|
+| Rol | Técnico de campo (Delegación Regional Forestal). En el sistema: `campo.<delegacion>@probosque.test` |
+| Actividad | Pantalla **Visitas de campo** → "Registrar visita" → PDF del Diagnóstico Técnico |
+| API | `GET /api/diagnosticos/guia/?solicitud=<id>`, `POST /api/diagnosticos/registrar/` |
+| Fundamento | RO RHF, glosario ("Diagnóstico Técnico": lo emite la Delegación con visitas a predios y el SIG); 10.1 c y f (levantamiento en campo de la poligonal y datos técnicos); 8.1.1.1 a y d (cobertura máxima de 49% y sobrevivencia); 7.2 (hectáreas por concepto); 10.1 s (plantas por hectárea según la cobertura) |
+
+**Criterios de aceptación**
+
+1. Solo ve los predios de **su** delegación (RO 10.1 c: no se reciben solicitudes de otra delegación) y solo los que ya pasaron el cotejo (HU-2.1-01).
+2. La poligonal de campo (KML, KMZ, GeoJSON o Shapefile en .zip) es obligatoria la primera vez y **sustituye** a la del registro. El mapa muestra las dos capas y el porcentaje que coinciden. Si coinciden menos de 90 %, pide anotar la desviación.
+3. Cobertura arbórea mayor a 49 % o sobrevivencia menor al mínimo de su zona climática → el diagnóstico sale **No factible** con el motivo escrito.
+4. Las hectáreas aptas de un concepto no pasan de lo que se pidió, y la suma no pasa de la superficie de la poligonal.
+5. Todos los criterios de campo se contestan con Sí o No y se adjunta al menos una fotografía.
+6. El sistema calcula el mínimo y el máximo de plantas (RO 10.1 s) y genera el PDF del Diagnóstico Técnico.
+7. Sin diagnóstico, el Área Técnica no puede emitir el dictamen técnico, y la pantalla dice quién sigue. Ya emitido el dictamen, el diagnóstico no se edita.
+
+Estado: ✅. Pruebas: `cierre/tests.py` (`DiagnosticoTecnicoTests`).
+
+---
+
+## HU precisadas
+
+### HU-2.2-01 | Visita técnica y evaluación espacial (cruce con capas)
+
+**Como** Delegación Regional o Área Técnica **deseo** cruzar el polígono del predio con las capas geográficas del
+SIG y con las demás solicitudes, **considerando** las áreas elegibles, Bosque de Agua, ANP y zonas críticas,
+**para** conocer las restricciones y prioridades del predio antes del dictamen.
+
+**Criterios de aceptación**
+
+1. Las capas se cargan una vez con `python manage.py cargar_zonas <archivo> [--tipo ANP] [--reemplazar]` (GeoJSON, KML o Shapefile en .zip) en la tabla `ZonaEspecial`.
+2. La visita de campo y el dictamen técnico muestran cada zona que toca el predio, con las hectáreas encimadas, y el mapa la dibuja.
+3. El criterio de priorización **i** de la RO RHF 8.1.2 (Restauración Integral modalidad uno dentro de las áreas elegibles) lo contesta PostGIS. Si no hay capa cargada, queda en "No".
+4. Un polígono que se encima con otra solicitud vigente impide el dictamen favorable (RO RHF 8.1.9 b, num. 14).
+
+**Por definir:** no tenemos las capas oficiales de PROBOSQUE ni de la CONANP. `docs/pruebas/zonas_ficticias.geojson` es una capa **ficticia** solo para probar.
+
+Estado: ✅ (con la capa de ejemplo).
+
+### HU-5.2-01 | Verificación técnica final (firma del acta)
+
+**Como** técnico de campo de la Delegación Regional **deseo** registrar y **firmar digitalmente** la
+verificación final en campo, **considerando** la superficie contratada y la trabajada, **para** validar el
+cumplimiento antes del cierre (RO RHF 8.2, 10.1 t y u, 8.1.9 c num. 4).
+
+**Criterios de aceptación**
+
+1. Solo se verifica con el contrato formalizado y el informe final del beneficiario.
+2. Sin marcar "Firmo el acta" no se guarda. Al guardar se registran la fecha, la hora y una **huella SHA-256** de los datos de la visita.
+3. El PDF del acta trae la sección "Firma electrónica del personal técnico". Si alguien cambia los datos después, la huella deja de coincidir y la pantalla lo avisa.
+4. Con menos del 70 % de la superficie no hay ajuste: es incumplimiento. Con un ajuste, la segunda ministración se recalcula.
+
+Es una firma electrónica **simple** (botón y huella), igual que la del contrato. No es la e.firma del SAT.
+
+Estado: ✅.
+
+---
+
+## Lista final de Restauración
+
+| HU | Título | Estado |
+|---|---|---|
+| 1.1-01 | Emisión y publicación de convocatorias | ✅ |
+| 1.1-02 | Consulta de convocatorias y requisitos | ✅ |
+| 1.2-01 | Integración de la solicitud y documentación | ✅ |
+| 1.2-02 | Registro de solicitudes en ventanilla | ✅ Recepción → "Registrar en ventanilla" (queda `origen = VENTANILLA`) |
+| 1.3-01 | Carga de información geográfica del predio | ✅ |
+| 2.1-01 | Recepción y validación de expedientes | ✅ |
+| 2.2-01 | Visita técnica y evaluación espacial (cruce con capas) | ✅ |
+| **2.2-02** | **Diagnóstico técnico en campo (nueva)** | ✅ |
+| 2.3-01 | Emisión de dictamen técnico | ✅ |
+| 2.4-01 | Emisión de dictamen jurídico | ✅ |
+| 2.5-01 | Consolidación y aprobación de listados | ✅ |
+| 2.6-01 | Publicación y notificación de resultados | ✅ |
+| 2.7-01 | Estructuración y validación de contratos | ✅ |
+| 2.8-01 | Formalización de contratos y asignación de fechas | ✅ |
+| 2.9-01 | Recepción de datos bancarios | ✅ |
+| 3.1-01 | Reportes de cumplimiento | ✅ |
+| 3.2-01 | Seguimiento e inspecciones | ✅ |
+| 3.3-01 | Vale y entrega de planta | ✅ |
+| 4.1-01 | Gestión de ministraciones | ✅ |
+| 4.1-02 | Soportes de la solicitud de cheque | ✅ |
+| 4.1-03 | Emisión de cheques o depósitos | ✅ |
+| 4.1-04 | Notificación de pago disponible | ✅ |
+| 4.2-01 | Gestión y notificación de reintegros | ✅ (registrar la devolución: hoy en el admin) |
+| 4.2-02 | Consulta del requerimiento de reintegro | ✅ |
+| 5.1-01 | Cierre de expediente e informe final | ✅ |
+| 5.2-01 | Verificación técnica final (con firma) | ✅ |
+| 5.3-01 | Envío de datos finales al Padrón Único | 🟡 Se exporta en CSV. Las RO no definen el formato institucional |
+| ~~5.4-01~~ | ~~Generación del certificado de graduación~~ | 🗑️ No aplica a RHF |
+| ~~5.5-01~~ | ~~Formalización y distribución del certificado~~ | 🗑️ No aplica a RHF |
+
+Total: 27 historias de Restauración (28 del PDF − 2 quitadas + 1 nueva). 26 completas y 1 a medias.

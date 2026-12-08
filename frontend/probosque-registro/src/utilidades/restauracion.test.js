@@ -72,7 +72,7 @@ describe("Verificación final (HU-5.2-01)", () => {
   });
   it("no deja capturar más superficie que la del contrato", () => {
     const errores = validarVerificacion({
-      datos: { fechaVisita: "2026-11-30", tecnico: "Ing. Ruiz", superficieTrabajada: "5" },
+      datos: { fechaVisita: "2026-11-30", tecnico: "Ing. Ruiz", superficieTrabajada: "5", firmo: true },
       respuestas: { obligatoria: true }, guia: { lista, superficie_contratada: "4" }, hoy: "2026-12-01", conFotos: true,
     });
     expect(errores).toEqual({ superficieTrabajada: "No puede pasar de la superficie del contrato (4 ha)." });
@@ -117,5 +117,15 @@ describe("documentos PDF de Restauración", () => {
     expect(doc.folio).toBe("RHF-P-01");
     expect(texto).toContain("Ajuste de superficie");
     expect(texto).toContain("Hizo la actividad (RO 7.2): Sí");
+  });
+});
+
+describe("firma del acta de verificación (HU-5.2-01)", () => {
+  it("sin marcar la firma no se guarda", () => {
+    const errores = validarVerificacion({
+      datos: { fechaVisita: "2026-11-30", tecnico: "Ing. Ruiz", superficieTrabajada: "4" },
+      respuestas: {}, guia: { lista: [] }, hoy: "2026-12-01", conFotos: true,
+    });
+    expect(errores).toEqual({ firmo: "Marca la casilla para firmar el acta." });
   });
 });

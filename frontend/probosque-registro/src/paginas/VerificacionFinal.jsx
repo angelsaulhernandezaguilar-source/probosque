@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import ZonaArchivo from "../componentes/ZonaArchivo";
+import { fechaHora } from "../utilidades/documentos";
 import { useAlmacen } from "../estado/Almacen";
 import { useSesion } from "../estado/Sesion";
 import { beneficiariosDe } from "../utilidades/contratos";
@@ -140,7 +141,7 @@ export default function VerificacionFinal() {
   );
 }
 
-const VACIO = { fechaVisita: "", tecnico: "", superficieTrabajada: "", plantasEstablecidas: "", sobrevivencia: "", observaciones: "" };
+const VACIO = { fechaVisita: "", tecnico: "", superficieTrabajada: "", plantasEstablecidas: "", sobrevivencia: "", observaciones: "", firmo: false };
 
 function FormularioVerificacion({ fila, onCerrar, onGuardada }) {
   const { verificacionDe, registrarVerificacion } = useAlmacen();
@@ -335,6 +336,14 @@ function FormularioVerificacion({ fila, onCerrar, onGuardada }) {
               <label htmlFor="vf-observaciones">Observaciones</label>
               <textarea rows="3" {...campo("observaciones")} />
             </div>
+            {/* HU-5.2-01: la Delegación registra y FIRMA la verificación. Firma electrónica simple con huella SHA-256 */}
+            <div className="app-campo fo-ancho">
+              <label className="vf-firma">
+                <input type="checkbox" checked={datos.firmo} onChange={(e) => setDatos({ ...datos, firmo: e.target.checked })} />
+                Firmo el acta: declaro que lo capturado es lo que verifiqué en el predio.
+              </label>
+              <Error de="firmo" />
+            </div>
           </div>
         </fieldset>
 
@@ -342,6 +351,12 @@ function FormularioVerificacion({ fila, onCerrar, onGuardada }) {
           <p className="fo-nota">
             Guardado: {existente.resultado_texto}. Apoyo final {pesos(existente.monto_final)}; segunda ministración{" "}
             {pesos(existente.segunda_ministracion)}.
+            {existente.huella && (
+              <small className="vf-huella">
+                Firmada por {existente.tecnico} el {fechaHora(existente.firmada_en)} · huella SHA-256 {existente.huella}
+                {existente.huella_valida ? "" : " · ⚠ los datos cambiaron después de firmar"}
+              </small>
+            )}
           </p>
         )}
         {error && <p className="app-aviso app-aviso--alerta" role="alert">{error}</p>}
