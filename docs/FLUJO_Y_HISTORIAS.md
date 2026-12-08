@@ -7,6 +7,7 @@ Dice **qué hace cada rol**, **qué regla de las RO se convirtió en validación
 Alcance: **solo Restauración Hidrológico-Forestal (RHF)**. Guardabosques lo trabaja otro integrante del equipo.
 La lista depurada de historias (cuáles se quitaron, la nueva HU-2.2-02 y sus criterios de aceptación) está en
 `docs/restauracion/HISTORIAS_RHF.md`.
+La bitácora de todo lo que se agregó y cambió está en `docs/restauracion/CAMBIOS_RHF.md`.
 
 ---
 
