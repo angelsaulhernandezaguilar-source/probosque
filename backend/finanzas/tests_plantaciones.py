@@ -199,6 +199,17 @@ class EscenarioPlantacionesTests(BaseFinanzas):
         self.assertEqual(salida.count('Regla comprobada'), 5)  # visita, monto, septiembre, planta y verificación
         self.assertEqual(solicitud.dictamenes.get(tipo='TECNICO').puntaje, Decimal('66.67'))  # 4 de 6 criterios (RO 8.1.2)
 
+    def test_las_estadisticas_suman_lo_aprobado_y_lo_pagado(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+        self.correr(85)
+        salida = StringIO()
+        call_command('estadisticas_plantaciones', stdout=salida)
+        texto = salida.getvalue()
+        self.assertIn('$25,500.00', texto)   # pagado: $21,000 + $4,500
+        self.assertIn('4,700', texto)        # planta entregada
+
     def test_con_100_por_ciento_se_paga_completo(self):
         solicitud, pagado, _ = self.correr(100)
         self.assertEqual(pagado, solicitud.monto_aprobado)

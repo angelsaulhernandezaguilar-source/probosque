@@ -215,6 +215,16 @@ const reintegroDesdeApi = (r) => ({
   notificadoEl: r.notificado_el,
   bloqueo: r.bloqueo,
   determinacionUrl: r.determinacion,
+  // Devolución y salida del Listado de Personas Beneficiarias Incumplidas (RO PS 8.1.9)
+  nombre: r.nombre,
+  situacion: r.situacion, // PENDIENTE | DEVUELTO | EXCLUSION_SOLICITADA | EXCLUIDA
+  devueltoEl: r.devuelto_el,
+  comprobanteDevolucionUrl: r.comprobante_devolucion,
+  exclusionSolicitadaEl: r.exclusion_solicitada_el,
+  escritoExclusionUrl: r.escrito_exclusion,
+  exclusionResueltaEl: r.exclusion_resuelta_el,
+  exclusionAprobada: r.exclusion_aprobada,
+  acuerdoExclusionUrl: r.acuerdo_exclusion,
   determinacionNombre: nombreDeArchivo(r.determinacion),
   soportes: r.soportes.map((url) => ({ url, nombre: nombreDeArchivo(url) })),
 });
@@ -662,6 +672,16 @@ export function ProveedorAlmacen({ children }) {
       const respuesta = await pedir("/reintegros/", { metodo: "POST", datos });
       actualizar(await pedir(`/solicitudes/${solicitudId}/`));
       return { ...reintegroDesdeApi(respuesta), correoEnviado: respuesta.correo_enviado };
+    },
+    // HU-4.2-01 · Devolución y salida del Listado de Personas Beneficiarias Incumplidas (RO PS 8.1.9).
+    //   paso: "devolucion" { devuelto_el, comprobante } · "solicitar-exclusion" { escrito } ·
+    //         "resolver-exclusion" { aprobada, acuerdo }
+    async seguirReintegro(reintegroId, paso, campos) {
+      const datos = new FormData();
+      for (const [nombre, valor] of Object.entries(campos)) datos.append(nombre, valor);
+      const respuesta = await pedir(`/reintegros/${reintegroId}/${paso}/`, { metodo: "POST", datos });
+      actualizar(await pedir(`/solicitudes/${respuesta.solicitud}/`));
+      return reintegroDesdeApi(respuesta);
     },
     // Beneficiario · HU-4.2-02: sus requerimientos de reintegro (con el token de su cuenta)
     async leerMisReintegros() {
