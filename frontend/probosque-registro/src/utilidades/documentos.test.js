@@ -108,6 +108,7 @@ describe("pantallas por rol", () => {
     expect(rutas({ rol: ROLES.FINANZAS })).toEqual(["/", "/pagos", "/nomina", "/expedientes"]);
     expect(rutas({ rol: ROLES.PRESIDENTE })).toEqual(["/", "/resultados", "/beneficiarios", "/nomina"]);
     expect(rutas({ rol: ROLES.CAMPO })).toEqual(["/", "/diagnostico", "/expedientes"]);
+    expect(rutas({ rol: ROLES.CONTROL })).toEqual(["/", "/expedientes"]); // consulta del profesor
   });
 
   it("hay una cuenta de ventanilla por cada delegación", () => {

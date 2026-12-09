@@ -16,6 +16,7 @@ export const ROLES = {
   VIVERO: "vivero", // HU-3.3-01 responsable de entrega de planta
   SERVICIOS: "servicios", // HU-4.1-02 Departamento de Servicios Ambientales
   FINANZAS: "finanzas", // HU-4.1-03 Dirección de Administración, Finanzas y de Gestión Documental
+  CONTROL: "control", // Órgano Interno de Control (RO 9.4.1 d num. 3): solo consulta el expediente completo (cuenta del profesor)
 };
 
 export const NOMBRE_ROL = {
@@ -30,6 +31,7 @@ export const NOMBRE_ROL = {
   [ROLES.VIVERO]: "Responsable de entrega de planta",
   [ROLES.SERVICIOS]: "Departamento de Servicios Ambientales",
   [ROLES.FINANZAS]: "Dirección de Administración y Finanzas",
+  [ROLES.CONTROL]: "Órgano Interno de Control (consulta)",
 };
 
 // Pantalla a la que llega cada rol al iniciar sesión
@@ -45,14 +47,16 @@ export const INICIO_DE_ROL = {
   [ROLES.VIVERO]: "/planta",
   [ROLES.SERVICIOS]: "/solicitudes-cheque",
   [ROLES.FINANZAS]: "/pagos",
+  [ROLES.CONTROL]: "/expedientes",
 };
 
 // Quién abre el expediente completo: todos los roles que agregan un dictamen, documento o evidencia al
 // expediente. Quedan fuera la persona beneficiaria (ve lo suyo en "Mis solicitudes") y la Presidencia del
-// Comité, que solo consulta resultados sin generar documentos. Dirección General entra como supervisión.
+// Comité, que solo consulta resultados sin generar documentos. Dirección General y el Órgano Interno de Control
+// entran como supervisión. Qué carpetas abre cada rol dentro del expediente: utilidades/carpetas.js.
 export const ROLES_EXPEDIENTE = [
   ROLES.DELEGACION, ROLES.CAMPO, ROLES.TECNICO, ROLES.JURIDICO, ROLES.COMITE,
-  ROLES.DIRECCION, ROLES.VIVERO, ROLES.SERVICIOS, ROLES.FINANZAS,
+  ROLES.DIRECCION, ROLES.VIVERO, ROLES.SERVICIOS, ROLES.FINANZAS, ROLES.CONTROL,
 ];
 export const puedeVerExpediente = (usuario) => Boolean(usuario && ROLES_EXPEDIENTE.includes(usuario.rol));
 
@@ -123,6 +127,8 @@ export const CUENTAS_DEMO = [
   { correo: "vivero@probosque.test", nombre: "Viveros de PROBOSQUE", rol: ROLES.VIVERO },
   { correo: "servicios@probosque.test", nombre: "Departamento de Servicios Ambientales", rol: ROLES.SERVICIOS },
   { correo: "finanzas@probosque.test", nombre: "Dirección de Administración y Finanzas", rol: ROLES.FINANZAS },
+  // Consulta de solo lectura: todas las carpetas de todos los expedientes (pensada para el profesor)
+  { correo: "control@probosque.test", nombre: "Órgano Interno de Control", rol: ROLES.CONTROL },
 ];
 
 // "Delegación Regional Forestal · Toluca"

@@ -201,20 +201,42 @@ predios.
   estadístico por programa.
 - **Padrón:** exportación en CSV de quienes concluyeron. Las RO no definen el formato institucional del Padrón Único.
 
-### Expediente como carpeta
-- `/#/expediente/<folio>` tiene pestañas: Solicitud, Dictámenes, Contrato, Pagos, Seguimiento e Historial.
-  Cada documento, foto, firma y comprobante tiene su enlace ahí.
+### Expediente como sistema de carpetas
+- `/#/expediente/<folio>` es un **árbol de 13 carpetas**, una por etapa del trámite. A la izquierda el árbol con el
+  número de elementos de cada carpeta; a la derecha el contenido con sus enlaces (PDF, archivos, fotos, comprobantes).
+- **Cada rol ve solo sus carpetas** según la RO RHF 9.4 y 10.1. La tabla vive en `utilidades/carpetas.js`
+  (`CARPETAS` y `carpetasDe(rol)`), con el numeral de la RO en cada carpeta. Regla: un rol abre la carpeta si la RO
+  le pide generarla, revisarla o usarla para su siguiente paso.
+
+| Carpeta | Ventanilla | Campo | Área Técnica | Jurídica | Vivero | Servicios | Finanzas | Supervisión* |
+|---|---|---|---|---|---|---|---|---|
+| 01 Solicitud y documentos (10.1 c, b) | ✔ | ✔ | ✔ | ✔ | | | | ✔ |
+| 02 Cotejo en ventanilla (10.1 c, d, e) | ✔ | | ✔ | ✔ | | | | ✔ |
+| 03 Visita de campo (10.1 c, f) | ✔ | ✔ | ✔ | | | | | ✔ |
+| 04 Dictamen técnico (10.1 f) | | | ✔ | | | | | ✔ |
+| 05 Dictamen jurídico (10.1 b, f) | | | ✔ | ✔ | | | | ✔ |
+| 06 Comité y listado (9.4.3 b, 10.1 g-i) | ✔ | | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| 07 Contrato de adhesión (10.1 j, k, m, n) | ✔ | ✔ | ✔ | ✔ | | ✔ | ✔ | ✔ |
+| 08 Datos bancarios (10.1 a, m) | | | | | | ✔ | ✔ | ✔ |
+| 09 Planta (10.1 i, s) | ✔ | ✔ | ✔ | | ✔ | | | ✔ |
+| 10 Seguimiento (10.1 n, t, u, b) | ✔ | ✔ | ✔ | ✔ | | ✔ | | ✔ |
+| 11 Pagos (10.1 a, l, m, o) | ✔ | | ✔ | ✔ | | ✔ | ✔ | ✔ |
+| 12 Reintegros (10.1 b; 9.4.3 d, e) | | | | ✔ | | | ✔ | ✔ |
+| 13 Historial | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+
+  \* Supervisión = Secretaría Técnica del Comité, Dirección General y Órgano Interno de Control.
+- **Carpeta raíz "Expediente completo (de inicio a fin)":** la tienen los roles que ven las 13 carpetas. Muestra todas
+  las subcarpetas seguidas, en el orden del trámite, como un solo expediente. Es la vista para el profesor.
+- **Cuenta del profesor:** `control@probosque.test` (rol nuevo `control`, "Órgano Interno de Control (consulta)",
+  invitado del Comité según RO 9.4.1 d num. 3). Solo consulta: su menú es Convocatorias y Expedientes, y entra
+  directo a la lista de expedientes.
 - **Menú "Expedientes"** (`/#/expedientes`) con buscador (folio, nombre, municipio o correo) y filtros de programa y
-  estado. Lo tienen **todos los roles que agregan algo al expediente**: ventanilla, técnico de campo, Área Técnica,
-  Unidad Jurídica, Comité (Secretaría Técnica), Dirección General, Vivero, Servicios Ambientales y Finanzas
-  (`ROLES_EXPEDIENTE` en `datos/usuarios.js`). **No** lo tienen la persona beneficiaria (ve lo suyo en "Mis
-  solicitudes") ni la Presidencia del Comité, que solo consulta sin generar documentos. La ventanilla y el técnico de
-  campo solo ven su delegación.
-- El expediente **se actualiza** cada vez que se abre y con el botón "Actualizar": muestra lo que se haya agregado en
-  ese momento del trámite. Se agregaron los documentos que faltaban: los archivos que entregó el solicitante, el
-  contrato elaborado por Jurídica, el envío del contrato de adhesión, los datos bancarios (solo la terminación de la
-  CLABE) y los vales de planta con su PDF.
-- Para el profesor: la cuenta `direccion@probosque.test` ve todos los expedientes de todos los programas.
+  estado (`ROLES_EXPEDIENTE` en `datos/usuarios.js`). **No** lo tienen la persona beneficiaria (ve lo suyo en "Mis
+  solicitudes") ni la Presidencia del Comité. La ventanilla y el técnico de campo solo ven su delegación.
+- El expediente **se actualiza** cada vez que se abre y con el botón "Actualizar". Las carpetas de etapas que no han
+  llegado dicen qué las va a llenar ("Se llena cuando…").
+- **Límite honesto:** el filtro por carpetas vive en React. La API sigue abierta (`AllowAny`, decisión del equipo; la
+  N10 queda fuera). Para que fuera seguridad real habría que dar token a cada rol y filtrar también en Django.
 
 ### Purga de historias
 - **Se quitaron HU-5.4-01 y HU-5.5-01** (certificado de graduación): la RO RHF 8.2 define la graduación como "dar
@@ -291,12 +313,13 @@ Formalización, Pagos y Estatus.
 | `servicios@` | Servicios Ambientales |
 | `finanzas@` | Finanzas |
 | `vivero@` | Viveros |
+| `control@` | Órgano Interno de Control: consulta del expediente completo (para el profesor) |
 
 Todas terminan en `@probosque.test`. El beneficiario del escenario es `escenario-restauracion-1@datos-prueba.mx`.
 
 ### Pruebas automáticas
 - Backend: **137 pruebas** (`registro aprobacion seguimiento finanzas cierre`).
-- Frontend: **117 pruebas** (`npx vitest run`).
+- Frontend: **122 pruebas** (`npx vitest run`).
 - Todas pasan.
 
 ---
