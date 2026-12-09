@@ -396,6 +396,7 @@ completó el proceso de Restauración según la RO RHF, sin callejones sin salid
 | Cierre: el aviso de término cuenta como informe final; Restauración no tiene certificado | 5.1-01, 5.3-01 | 8.2 | `expediente_de()`, `Certificado.clean()`, pantalla Certificados |
 | **Nueva HU-2.7-02:** PTRFI actualizado en 10 días hábiles si cambió la superficie de Restauración Integral; sin él no hay contrato | 2.7-02 | 8.1.1.2, 8.1.9 b num. 4 | `ptrfi_actualizado()`, `motivo_ptrfi()`, `componentes/PtrfiActualizado.jsx` |
 | El contrato propone la superficie verificada en campo | 2.7-01 | 8.1.7 g | `paginas/Contratos.jsx` |
+| **Hueco cerrado:** el Comité podía enviar el contrato sin que Jurídica lo generara y validara. Ahora no se puede, y ya enviado no se le quita la validación (aplica a los 6 programas) | 2.7-01 | 10.1 j y k | `aprobacion/views.py`, `paginas/ContratosAdhesion.jsx` |
 | `escenario_completo` llega al Padrón Único (`--porcentaje 85` prueba el ajuste) | todas | — | `aprobacion/management/commands/escenario_completo.py` |
 
 **Se tomó del `main` sin cambios:** priorización por fecha de registro para Restauración (RO 8.1.2 n, punto 7),

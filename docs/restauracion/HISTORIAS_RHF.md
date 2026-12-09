@@ -326,7 +326,7 @@ límite de conclusión (RO 10.1 t) …
 | 2.4-01 | Emisión de dictamen jurídico | ✅ |
 | 2.5-01 | Consolidación y aprobación de listados | ✅ |
 | 2.6-01 | Publicación y notificación de resultados | ✅ |
-| 2.7-01 | Estructuración y validación de contratos | ✅ (la superficie verificada se propone sola) |
+| 2.7-01 | Estructuración y validación de contratos | ✅ (la superficie verificada se propone sola; sin la validación de Jurídica el Comité no puede enviarlo) |
 | **2.7-02** | **Entrega del PTRFI actualizado** (nueva) | ✅ Mis solicitudes → "PTRFI actualizado"; sin él no hay contrato |
 | 2.8-01 | Formalización de contratos y asignación de fechas | ✅ |
 | 2.9-01 | Recepción de datos bancarios | ✅ |

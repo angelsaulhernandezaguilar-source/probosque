@@ -67,6 +67,7 @@ roles que le agregan algo (menos el beneficiario y la Presidencia), y se actuali
 | La verificación final lleva nombre y cargo de quien firma y un sello HMAC (HU-5.2-01) | `VerificacionFinal.clean()` y `firmar()` | 400 con el campo que falta |
 | Monto del listado igual al de la tabla de las RO (RO RHF 7.2) | `Solicitud.aprobar_por_comite()` | 400 con el monto correcto |
 | PTRFI actualizado antes del contrato si cambió la superficie de Restauración Integral (RO 8.1.1.2) | `motivo_ptrfi()` en `Contrato.clean()` y al enviar | 400 con la fecha límite y quién sigue |
+| El Comité solo envía el contrato que Jurídica generó y validó; ya enviado, no se le quita la validación (HU-2.7-01) | `enviar_contrato` y `ContratoViewSet.validar` | 400; en pantalla el botón se deshabilita y dice qué falta |
 | La formalización exige el contrato enviado y los datos bancarios | `Formalizacion.clean()` | 400 |
 | Ministraciones en orden; la anterior pagada; soportes completos; la segunda pide la verificación final (RO RHF 7.2) | `Ministracion.revisar_turno()` | 400 con lo que falta |
 | Pago = importe de la ministración, con comprobante | `Ministracion.clean()` | 400 |

@@ -126,6 +126,8 @@ export default function ContratosAdhesion() {
                 </tr>
                 {delGrupo.map((f) => {
                   const ocupado = trabajando === f.id;
+                  // HU-2.7-01: solo se envía el contrato que la Unidad Jurídica generó y validó
+                  const validado = Boolean(contratos[f.id]?.validadoEl);
                   return (
                     <tr key={f.id}>
                       <td className="li-folio">
@@ -142,6 +144,13 @@ export default function ContratosAdhesion() {
                           <li>Ventanilla: aceptada el {fechaLarga(f.fechas.ventanilla)}</li>
                           <li>Dictamen jurídico favorable: {fechaLarga(f.fechas.dictamen)}</li>
                           <li>Listado definitivo: {fechaLarga(f.fechas.listado)}</li>
+                          <li>
+                            {validado
+                              ? `Contrato validado por Jurídica: ${fechaLarga(contratos[f.id].validadoEl)}`
+                              : contratos[f.id]
+                                ? "Falta que la Unidad Jurídica valide el contrato (pantalla Contratos)"
+                                : "Falta que la Unidad Jurídica genere el contrato (pantalla Contratos)"}
+                          </li>
                         </ul>
                       </td>
                       <td className="li-numero">{f.monto > 0 ? pesos(f.monto) : "Solo planta"}</td>
@@ -157,7 +166,8 @@ export default function ContratosAdhesion() {
                           <button
                             type="button"
                             className={`app-boton ${f.envio ? "" : "app-boton--primario"}`}
-                            disabled={trabajando !== null}
+                            disabled={trabajando !== null || !validado}
+                            title={validado ? undefined : "Primero la Unidad Jurídica genera y valida el contrato"}
                             aria-label={`Generar y enviar el contrato de ${f.folioProyecto}`}
                             onClick={() => enviar(f)}
                           >

@@ -89,6 +89,13 @@ class ExpedienteViewSet(viewsets.GenericViewSet):
         ptrfi = motivo_ptrfi(solicitud)  # RO RHF 8.1.1.2: el contrato se elabora con el PTRFI actualizado
         if ptrfi:
             raise ValidationError({'non_field_errors': [ptrfi]})
+        # HU-2.7-01: el Comité solo envía el contrato que la Unidad Jurídica estructuró y validó
+        contrato = Contrato.objects.filter(solicitud=solicitud).first()
+        if contrato is None or not contrato.validado_el:
+            raise ValidationError({'non_field_errors': [
+                'La Unidad Jurídica todavía no ' + ('genera' if contrato is None else 'valida')
+                + ' el contrato de adhesión (pantalla "Contratos", HU-2.7-01). Se envía cuando esté validado.'
+            ]})
         numero = datos.validated_data['numero']
         try:
             enviar_contrato(solicitud, datos.validated_data['contrato'], numero, datos.validated_data['folio_proyecto'])
@@ -524,6 +531,10 @@ class ContratoViewSet(viewsets.ViewSet):
         contrato = Contrato.objects.filter(solicitud_id=datos.validated_data['solicitud']).first()
         if contrato is None:
             raise ValidationError({'non_field_errors': ['Primero genera el contrato con la plantilla.']})
+        if not datos.validated_data['validado'] and any(
+                h.get('evento') == 'CONTRATO_ENVIADO' for h in contrato.solicitud.historial or []):
+            raise ValidationError({'non_field_errors': [
+                'El Comité ya envió este contrato a la persona beneficiaria: ya no se le quita la validación.']})
         contrato.validado_el = timezone.localdate() if datos.validated_data['validado'] else None
         return self._guardar(contrato)
 
