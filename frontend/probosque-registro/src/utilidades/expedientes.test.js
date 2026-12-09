@@ -12,21 +12,20 @@ const solicitudes = [
 ];
 
 describe("quién abre el expediente", () => {
-  it("todos los roles que agregan documentos, menos el beneficiario y la Presidencia", () => {
-    for (const rol of [ROLES.DELEGACION, ROLES.CAMPO, ROLES.TECNICO, ROLES.JURIDICO, ROLES.COMITE,
+  it("todos los roles que agregan documentos o autorizan, menos la persona beneficiaria", () => {
+    for (const rol of [ROLES.DELEGACION, ROLES.TECNICO, ROLES.JURIDICO, ROLES.COMITE, ROLES.CAPITAN,
       ROLES.DIRECCION, ROLES.VIVERO, ROLES.SERVICIOS, ROLES.FINANZAS]) {
       expect(puedeVerExpediente({ rol })).toBe(true);
     }
     expect(puedeVerExpediente({ rol: ROLES.SOLICITANTE })).toBe(false);
-    expect(puedeVerExpediente({ rol: ROLES.PRESIDENTE })).toBe(false);
     expect(puedeVerExpediente(null)).toBe(false);
   });
 });
 
 describe("pantalla Expedientes", () => {
-  it("la ventanilla y el técnico de campo solo ven su delegación; los demás, todo", () => {
+  it("la Delegación solo ve su delegación; los demás, todo", () => {
     expect(expedientesVisibles(solicitudes, { rol: ROLES.DELEGACION, delegacion: "Amecameca" }).map((s) => s.id)).toEqual([3, 1]);
-    expect(expedientesVisibles(solicitudes, { rol: ROLES.CAMPO, delegacion: "Toluca" }).map((s) => s.id)).toEqual([2]);
+    expect(expedientesVisibles(solicitudes, { rol: ROLES.DELEGACION, delegacion: "Toluca" }).map((s) => s.id)).toEqual([2]);
     expect(expedientesVisibles(solicitudes, { rol: ROLES.TECNICO })).toHaveLength(3);
   });
   it("busca por folio, folio de proyecto o nombre sin importar acentos, y filtra por programa y estado", () => {

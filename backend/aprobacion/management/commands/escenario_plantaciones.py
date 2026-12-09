@@ -104,6 +104,13 @@ class Command(EscenarioRestauracion):
         apoyo, planta = solicitud.apoyo, solicitud.planta
         monto = Decimal(str(apoyo['total']))
         self.stdout.write(f'  ✓ Solicitud registrada: {solicitud.folio} ({correo})')
+        # Documentos de la Solicitud Única (los sube el portal con el formulario); el cierre revisa que estén
+        for tipo in ('identificacionOficial', 'curp', 'registroPersona', 'acreditaPropiedad'):
+            respuesta = api.post('/api/documentos/', {'solicitud': sid, 'tipo': tipo, 'archivo': pdf(f'{tipo}.pdf')},
+                                 format='multipart')
+            if respuesta.status_code != 201:
+                raise CommandError(f'Documento {tipo}: HTTP {respuesta.status_code} {getattr(respuesta, "data", "")}')
+        self.stdout.write('  ✓ Documentos de la Solicitud Única')
         self.stdout.write(f"    {apoyo['conceptos'][0]['modalidad']} → ${monto:,.2f} "
                           f"(${apoyo['primera']:,.2f} y ${apoyo['segunda']:,.2f}); "
                           f"planta: de {planta['minimo']:,} a {planta['maximo']:,} piezas")
@@ -145,15 +152,17 @@ class Command(EscenarioRestauracion):
             'evaluacion': contestar_todo(ev['tablas'])}, format='json'))
 
         # 6. Listado definitivo: el monto es tarifa × superficie; el Comité no puede aprobar otro (RO PS 7.2)
-        folio_proyecto = f'{solicitud.folio}-E'
-
         def listado(cantidad):
             return api.post('/api/listados/aprobar/', {
                 'convocatoria': convocatoria.id, 'techo': str(cantidad), 'comprometido': str(cantidad), 'disponible': '0',
-                'filas': [], 'aprobadas': [{'solicitud': sid, 'folio_proyecto': folio_proyecto, 'monto': str(cantidad)}],
+                'filas': [], 'aprobadas': [{'solicitud': sid, 'monto': str(cantidad)}],
             }, format='json')
         self.regla(f'el Comité no aprueba un monto distinto (${monto + 5000:,.2f})', listado(monto + 5000))
         self.paso(f'Comité aprueba el listado (${monto:,.2f})', listado(monto))
+        # El folio de proyecto lo asigna el servidor, consecutivo por programa y año (PS-2026-P001, P002...)
+        solicitud.refresh_from_db()
+        folio_proyecto = solicitud.folio_proyecto
+        self.stdout.write(f'    folio de proyecto {folio_proyecto}')
 
         # 7. Contrato (HU-2.7-01), firma con botón (HU-2.8-01) y datos bancarios (HU-2.9-01)
         token = self.paso('Beneficiario crea su cuenta', api.post('/api/cuentas/beneficiarios/registrar/', {
@@ -219,6 +228,29 @@ class Command(EscenarioRestauracion):
             self.regla('con menos del 70% no hay segunda ministración',
                        api.post(f"/api/ministraciones/{segunda['id']}/turnar/"))
             cierre = 'sin segunda ministración: corresponde el reintegro (HU-4.2-01)'
+
+        # 13. Cierre (módulo 5): acta de verificación final firmada, expediente comprobatorio, cierre y Padrón Único.
+        #     RO PS 8.2: el apoyo se da por concluido cuando se cumplió el contrato o su ajuste.
+        if cumple:
+            # En Plantaciones los compromisos del acta son las obligaciones del contrato (los arma el portal)
+            compromisos = [
+                'Estableció la plantación o su mantenimiento en la superficie del contrato o su ajuste (RO PS 7.2)',
+                'La planta quedó distribuida en toda la superficie (RO PS 8.1.9 c)',
+                'Entregó su informe final de actividades (RO PS 8.1.7)',
+            ]
+            self.paso('Delegación firma el acta de verificación final', api.post('/api/verificaciones-finales/firmar/', {
+                'solicitud': sid, 'fecha': hoy.isoformat(), 'resultado': 'CUMPLE',
+                'compromisos': json.dumps([{'texto': c, 'cumplido': True} for c in compromisos]),
+                'firmante': 'Ing. de campo (escenario)', 'cargo': 'Personal técnico de la Delegación Regional',
+            }, format='multipart'))
+            expediente = self.paso('Expediente comprobatorio', api.get(f'/api/cierres/expediente/?solicitud={sid}'))
+            faltan = [d['documento'] for d in expediente if not d['listo']]
+            if faltan:
+                raise CommandError('Expediente incompleto: ' + '; '.join(faltan))
+            self.paso('Instancia Ejecutora cierra el expediente como concluido (RO PS 8.2)', api.post(
+                '/api/cierres/cerrar/', {'solicitud': sid, 'resultado': 'CONCLUIDO'}, format='json'))
+            self.paso('Envío de los datos finales al Padrón Único', api.post(
+                '/api/cierres/padron/', {'solicitudes': [sid]}, format='json'))
 
         pagadas = [m for m in api.get(f'/api/ministraciones/?solicitud={sid}').data if m['estado'] == 'PAGADA']
         pagado = sum(Decimal(str(m['importe'] or m['monto'])) for m in pagadas)

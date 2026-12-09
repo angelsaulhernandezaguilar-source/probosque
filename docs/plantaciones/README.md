@@ -145,14 +145,14 @@ programa) · ⏳ falta para Plantaciones
 | Cola de atención del Comité | ➖ | Se quitó en la rama de Restauración (el Comité queda con Secretaría Técnica y Presidencia); Plantaciones sigue ese cambio |
 | Dictámenes aprobados y que el monto concuerde | ✅ | El listado rechaza un monto distinto a tarifa × superficie |
 | Número del criterio de priorización para ir sumando | ✅ | El dictamen técnico de Plantaciones contesta los criterios del RO 8.1.2 por inciso y suma el puntaje (en el escenario: 4 de 6 = 66.67) |
-| Desempate por fecha y hora de la solicitud | ✅ | El listado ordena por puntaje y, si empatan, por `recibida_en` (inciso g del RO 8.1.2) |
+| Desempate por fecha y hora de la solicitud | ✅ | El listado ordena por el puntaje del dictamen técnico y, si empatan, va primero la que se registró antes (fecha de registro y, el mismo día, orden de llegada). La base del equipo ya no guarda la hora exacta |
 | Rol Presidencia y cierre de acciones del Comité | ⏳ | La cuenta `presidente@` existe; el cierre es del módulo 5 (PR #14), no se duplica aquí |
 | Flujo y reglas de operación | ✅ | Secciones 1 y 3 de este documento |
 | Todo lo generado se revisa en el expediente | ✅ | `/#/expediente/<folio>`, la carpeta con pestañas (revisada con un expediente PS) |
 | Ministraciones como una nómina | ✅ | Pantalla Nómina; el escenario paga las dos ministraciones con comprobante |
 | Avisar que hay dinero, listado de pagados y comprobante | ✅ | Paso "Ventanilla avisa que hay dinero" del escenario |
 | Contrato: obligaciones según el programa | ✅ | El contrato y su PDF usan las 8 cláusulas propias de Plantaciones; tope de septiembre en la formalización |
-| Firma con botón e identificador; en firma, firmado y PDF guardado | ✅ | Paso "Beneficiario firma con el botón" (huella SHA-256) |
+| Firma con botón e identificador; en firma, firmado y PDF guardado | ✅ | Paso "Beneficiario firma con el botón" (huella SHA-256). Solo en Plantaciones: los demás programas firman en papel en su Delegación |
 | Formato de reporte simple | ✅ | En Plantaciones solo se usa el informe final (aviso de término) |
 | Solicitudes como un folder con pestañas | ✅ | El mismo expediente con pestañas |
 | Anotar desviaciones de la parte técnica | ✅ | La visita de campo tiene el campo "Desviaciones"; se ve en el dictamen técnico y en el expediente |
@@ -196,3 +196,19 @@ del listado decía un orden distinto al real.
 | Reasignar recursos a la lista de espera | Hoy solo se logra reabriendo el listado | Decisión del equipo |
 | Concepto II sin presupuesto ("solo planta") | El monto es siempre $5,000/ha | Definir con PROBOSQUE |
 | Inventario de planta por especie en el vivero | No hay historia de usuario que lo pida | Decisión del equipo |
+
+## Ajuste a la base del equipo (9 de diciembre de 2026)
+
+La rama se juntó con Restauración (PR #13) y con el módulo 5 (PR #14 y #17), que ya están en la base del equipo.
+Lo que cambió para Plantaciones:
+
+| Tema | Cómo quedó |
+|---|---|
+| Folio de proyecto | Lo asigna el servidor, consecutivo por programa y año (`PS-2026-P001`). El portal y el escenario ya no lo inventan |
+| Orden del listado | Regla `DICTAMEN_TECNICO` en `aprobacion/priorizacion.py`: el puntaje sale de `criterios_ps.py` (visita de campo y gabinete), no se captura dos veces |
+| Firma con botón | Se conserva solo para Plantaciones (`aprobacion/0016`); Restauración la quitó porque su RO pide firma en papel |
+| Visita de campo | La registra la cuenta de la Delegación Regional (ya no existe la cuenta de técnico de campo) |
+| Contrato | El Comité no lo puede enviar sin que la Unidad Jurídica lo genere y valide |
+| Comprobante de pago | Finanzas adjunta el comprobante del banco; el sistema ya no genera uno |
+| Cola de votos del Comité | Se quitó en la base; el listado lo aprueba el Capitán del Comité |
+| Cierre | El escenario ahora llega al acta de verificación final, el cierre del expediente y el Padrón Único (módulo 5) |

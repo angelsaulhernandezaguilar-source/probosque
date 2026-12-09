@@ -7,7 +7,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .models import Inspeccion, Reporte, SoporteReporte, ValePlanta, formalizacion_de
+from .models import Inspeccion, Reporte, SoporteReporte, ValePlanta, formalizacion_de, tipos_de_reporte
 from .serializers import (
     EntregaPlantaSerializer, EnviarReporteSerializer, InspeccionSerializer, ReporteSerializer, ValePlantaSerializer,
 )
@@ -46,6 +46,7 @@ class ReporteViewSet(viewsets.GenericViewSet, mixins.ListModelMixin):
             return Response({
                 'firmado_el': formalizacion and formalizacion.firmado_el,
                 'fecha_limite_obligaciones': formalizacion and formalizacion.fecha_limite_obligaciones,
+                'tipos': tipos_de_reporte(solicitud),  # MFS: entregable e informe final; los demás: periódico y final
                 'reportes': self.get_serializer(self.get_queryset().filter(solicitud=solicitud), many=True).data,
             })
 
@@ -69,8 +70,9 @@ class ReporteViewSet(viewsets.GenericViewSet, mixins.ListModelMixin):
             for soporte in soportes:
                 soporte.reporte = reporte
                 soporte.save()
-            cual = f'del periodo {reporte.periodo}' if reporte.tipo == Reporte.Tipo.PERIODICO else 'final de actividades'
-            solicitud.anotar(f'La persona beneficiaria envió su reporte {cual} con {len(soportes)} soporte(s).', evento='REPORTE_ENVIADO')
+            cual = (f'su reporte del periodo {reporte.periodo}' if reporte.tipo == Reporte.Tipo.PERIODICO
+                    else f'su {reporte.get_tipo_display().lower()}')
+            solicitud.anotar(f'La persona beneficiaria envió {cual} con {len(soportes)} soporte(s).', evento='REPORTE_ENVIADO')
         return Response(self.get_serializer(reporte).data)
 
 

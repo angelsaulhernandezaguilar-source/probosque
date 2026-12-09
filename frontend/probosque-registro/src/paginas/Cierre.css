@@ -1,0 +1,83 @@
+/* Módulo 5 · Cierre (reutiliza la tabla de Listados.css y el editor de Contratos.css y Formalizacion.css) */
+.ci-compromisos {
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+
+.ci-compromiso {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--linea, #d9e1d8);
+}
+
+.ci-compromiso p {
+  flex: 1 1 320px;
+  margin: 0;
+}
+
+.ci-opciones {
+  display: flex;
+  gap: 16px;
+  white-space: nowrap;
+}
+
+.ci-resultado {
+  margin: 12px 0 20px;
+}
+
+.ci-sello {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8em;
+}
+
+.ci-nota {
+  margin-top: 16px;
+}
+
+/* Expediente comprobatorio: lista de documentos con su estado */
+.ci-expediente {
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+}
+
+.ci-expediente li {
+  display: grid;
+  grid-template-columns: 1.5em minmax(0, 1fr);
+  gap: 2px 8px;
+  padding: 6px 0;
+}
+
+.ci-expediente small {
+  grid-column: 2;
+  color: var(--tinta-suave);
+}
+
+.ci-listo {
+  color: var(--verde, #1c4a37);
+}
+
+.ci-falta {
+  color: var(--rojo);
+}
+
+.ci-informe {
+  margin-top: 40px;
+}
+
+.ci-encabezado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fo-acciones.ci-acciones-padron {
+  margin: 0 0 16px;
+}

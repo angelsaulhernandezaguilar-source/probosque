@@ -15,7 +15,7 @@ from rest_framework.test import APITestCase
 from registro.models import Convocatoria, Documento, Programa, Solicitud
 from registro.plazos import sumar_dias_habiles
 
-from .models import CuentaBancaria, FirmaContrato, Formalizacion, Listado
+from .models import Contrato, CuentaBancaria, Formalizacion, Listado
 
 
 MEDIA_PRUEBAS = tempfile.mkdtemp()  # los archivos de prueba no ensucian backend/media
@@ -109,6 +109,26 @@ class FlujoAprobacionTests(APITestCase):
         r = self.aprobar_listado()
         self.assertEqual(r.status_code, 200, r.data)
         return r
+
+    def test_folio_de_proyecto_sigue_entre_convocatorias_del_mismo_programa_y_anio(self):
+        self.llevar_a_beneficiario()  # primera convocatoria: PEG-2026-P001
+        otra = Convocatoria.objects.create(
+            programa=self.convocatoria.programa, texto='Segunda convocatoria del año',
+            fecha_apertura=self.convocatoria.fecha_apertura, fecha_clausura=self.convocatoria.fecha_clausura,
+        )
+        segunda = Solicitud.objects.create(convocatoria=otra, tipo_persona='Núcleo Agrario', nombres='Ejido',
+                                           primer_apellido='Dos', telefono='7221234567', correo='dos@correo.mx', delegacion='Toluca')
+        Solicitud.objects.filter(pk=segunda.pk).update(estado=Solicitud.Estado.JURIDICO_FAVORABLE)
+        # El navegador manda P001 (su consecutivo empieza en 1), pero Django asigna el siguiente libre
+        r = self.client.post('/api/listados/aprobar/', {
+            'convocatoria': otra.id, 'techo': '100000.00', 'comprometido': '25550.00', 'disponible': '74450.00',
+            'filas': [{'id': segunda.id, 'resultado': 'APROBADA', 'monto': '25550.00', 'folioProyecto': 'PEG-2026-P001'}],
+            'aprobadas': [{'solicitud': segunda.id, 'folio_proyecto': 'PEG-2026-P001', 'monto': '25550.00'}],
+        }, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        ejercicio = otra.fecha_apertura.year
+        self.assertEqual(r.data['solicitudes'][0]['folio_proyecto'], f'PEG-{ejercicio}-P002')
+        self.assertEqual(r.data['listado']['filas'][0]['folioProyecto'], f'PEG-{ejercicio}-P002')  # la foto también
 
     def test_aprobar_listado_la_vuelve_beneficiaria(self):
         r = self.llevar_a_beneficiario()
@@ -258,7 +278,11 @@ class FlujoAprobacionTests(APITestCase):
 
     # ---------- HU-2.7-01 · Envío del contrato de adhesión ----------
 
-    def enviar_contrato(self, archivo=None):
+    def enviar_contrato(self, archivo=None, validado=True):
+        """El Comité envía el contrato. Con validado=True, antes deja el contrato de Jurídica validado (HU-2.7-01)."""
+        if validado and not Contrato.objects.filter(solicitud=self.solicitud).exists():
+            Contrato.objects.create(solicitud=self.solicitud, superficie=10, fundamento='RO vigentes',
+                                    validado_el=timezone.localdate())
         archivo = archivo or SimpleUploadedFile('Contrato.pdf', b'%PDF-1.4 contrato', content_type='application/pdf')
         return self.client.post(self.url('enviar-contrato'), {
             'contrato': archivo, 'numero': 'CA-PEG-2026-P001', 'folio_proyecto': 'PEG-2026-P001',
@@ -280,6 +304,22 @@ class FlujoAprobacionTests(APITestCase):
         # Queda en el historial, pero el estado no cambia
         self.assertEqual(r.data['estado'], 'BENEFICIARIO')
         self.assertEqual(r.data['historial'][-1]['evento'], 'CONTRATO_ENVIADO')
+
+    def test_no_se_envia_contrato_sin_validacion_de_juridica(self):
+        self.llevar_a_beneficiario()
+        mail.outbox.clear()
+        r = self.enviar_contrato(validado=False)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('todavía no genera', str(r.data))
+        Contrato.objects.create(solicitud=self.solicitud, superficie=10, fundamento='RO vigentes')
+        self.assertIn('todavía no valida', str(self.enviar_contrato(validado=False).data))
+        self.assertEqual(len(mail.outbox), 0)
+        # Validado y enviado, Jurídica ya no le puede quitar la validación
+        Contrato.objects.filter(solicitud=self.solicitud).update(validado_el=timezone.localdate())
+        self.assertEqual(self.enviar_contrato().status_code, 200)
+        r = self.client.post('/api/contratos/validar/', {'solicitud': self.solicitud.id, 'validado': False}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('ya envió', str(r.data))
 
     def test_no_se_envia_contrato_si_no_es_beneficiario(self):
         self.client.post(self.url('aceptar'))  # cotejada, pero sin dictamen
@@ -587,43 +627,6 @@ class FlujoAprobacionTests(APITestCase):
         self.assertEqual(r.status_code, 400)
         self.assertEqual(CuentaBancaria.objects.get().clabe, self.CLABE)
 
-    # ---------- Firma electrónica del contrato (botón + huella SHA-256) ----------
-
-    def firmar(self, acepto=True):
-        return self.client.post('/api/firmas-contrato/mia/', {
-            'acepto': acepto, 'contrato': SimpleUploadedFile('contrato.pdf', b'%PDF contrato a firmar'),
-        }, format='multipart')
-
-    def test_beneficiario_firma_con_boton_y_la_formalizacion_usa_la_firma(self):
-        self.listo_para_formalizar()
-        token = Solicitud.objects.get(pk=self.solicitud.pk).usuario.auth_token.key
-        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token}')
-        self.assertEqual(self.client.get('/api/firmas-contrato/mia/').data['estado'], 'EN_FIRMA')
-        self.assertIn('acepto', self.firmar(acepto=False).data)  # sin marcar la casilla no firma
-        r = self.firmar()
-        self.assertEqual(r.status_code, 200, r.data)
-        self.assertEqual(r.data['estado'], 'FIRMADO')
-        self.assertEqual(len(r.data['firma']['huella']), 64)
-        self.assertEqual(self.firmar().status_code, 400)  # no se firma dos veces
-        firma = FirmaContrato.objects.get()
-        self.assertTrue(firma.huella_valida(firma.solicitud.usuario_id))
-        self.assertFalse(firma.huella_valida(999))  # otra cuenta da otra huella
-
-        # La Instancia Ejecutora ya no adjunta PDF ni captura la fecha: salen de la firma
-        self.client.credentials()
-        r = self.client.post('/api/formalizaciones/registrar/', {
-            'solicitud': self.solicitud.id,
-            'fecha_limite_obligaciones': (timezone.localdate() + timedelta(days=300)).isoformat(),
-        }, format='multipart')
-        self.assertEqual(r.status_code, 200, r.data)
-        self.assertEqual(r.data['firmado_el'], timezone.localtime(firma.firmado_en).date().isoformat())
-        self.assertEqual(Formalizacion.objects.get().contrato_firmado.name, firma.contrato_pdf.name)
-
-    def test_no_se_firma_un_contrato_que_no_se_ha_enviado(self):
-        self.entrar_como_beneficiario()
-        self.assertEqual(self.client.get('/api/firmas-contrato/mia/').data['estado'], 'PENDIENTE')
-        self.assertIn('Todavía no te envían', str(self.firmar().data))
-
     def test_beneficiario_no_crea_dos_cuentas_ni_con_otro_correo(self):
         self.llevar_a_beneficiario()
         self.assertEqual(self.crear_cuenta(correo='otro@correo.mx').status_code, 400)  # no coincide
@@ -735,6 +738,29 @@ class DictamenTecnicoMfsTests(APITestCase):
         self.assertEqual(self.estado(), 'JURIDICO_FAVORABLE')
         r = self.client.get(f'/api/solicitudes/{otra.id}/')
         self.assertEqual({d['tipo'] for d in r.data['dictamenes']}, {'TECNICO', 'JURIDICO'})
+
+    def test_el_area_trazada_se_guarda_y_la_ve_la_solicitante(self):
+        area = {'type': 'Polygon', 'coordinates': [[[-99.70, 19.30], [-99.695, 19.30], [-99.695, 19.305], [-99.70, 19.30]]]}
+        r = self.client.post('/api/dictamenes/', {
+            'solicitud': self.solicitud.id, 'tipo': 'TECNICO', 'resultado': 'FAVORABLE',
+            'superficie_arbolada': '80', 'evaluacion': self.todo_si(), 'area_trazada': area,
+        }, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        tecnico = next(d for d in self.client.get(f'/api/solicitudes/{self.solicitud.id}/').data['dictamenes'] if d['tipo'] == 'TECNICO')
+        self.assertEqual(tecnico['area_trazada']['type'], 'Polygon')
+        self.assertGreater(tecnico['area_trazada_ha'], 0)
+
+    def test_area_trazada_invalida_o_en_el_juridico(self):
+        moño = {'type': 'Polygon', 'coordinates': [[[-99.70, 19.30], [-99.69, 19.31], [-99.69, 19.30], [-99.70, 19.31], [-99.70, 19.30]]]}
+        r = self.client.post('/api/dictamenes/', {
+            'solicitud': self.solicitud.id, 'tipo': 'TECNICO', 'resultado': 'FAVORABLE',
+            'superficie_arbolada': '80', 'evaluacion': self.todo_si(), 'area_trazada': moño,
+        }, format='json')
+        self.assertIn('no deben cruzarse', str(r.data))
+        bien = {'type': 'Polygon', 'coordinates': [[[-99.70, 19.30], [-99.695, 19.30], [-99.695, 19.305], [-99.70, 19.30]]]}
+        r = self.client.post('/api/dictamenes/', {'solicitud': self.solicitud.id, 'tipo': 'JURIDICO', 'resultado': 'FAVORABLE',
+                                                   'area_trazada': bien}, format='json')
+        self.assertIn('Solo el dictamen técnico', str(r.data))
 
     def test_tecnico_desfavorable_queda_no_factible(self):
         self.assertEqual(self.tecnico('DESFAVORABLE').status_code, 400)  # sin motivo

@@ -2,8 +2,9 @@
 from rest_framework.routers import SimpleRouter
 
 from .views import (
-    FirmaContratoViewSet, PublicoViewSet,
-    ContratoViewSet, CuentaBancariaViewSet, DiagnosticoViewSet, DictamenViewSet, ExpedienteViewSet, FormalizacionViewSet, ListadoViewSet,
+    FirmaContratoViewSet,
+    ContratoViewSet, CuentaBancariaViewSet, DiagnosticoViewSet, DictamenViewSet, ExpedienteViewSet, FormalizacionViewSet,
+    ListadoViewSet, PriorizacionViewSet, PublicoViewSet, SustitucionViewSet,
 )
 
 router = SimpleRouter()
@@ -13,8 +14,12 @@ router.register('dictamenes', DictamenViewSet)      # /api/dictamenes/
 router.register('listados', ListadoViewSet, basename='listados')  # /api/listados/aprobar/ y /reabrir/
 router.register('contratos', ContratoViewSet, basename='contratos')  # /api/contratos/generar/ y /validar/
 router.register('cuentas-bancarias', CuentaBancariaViewSet, basename='cuentas-bancarias')  # HU-2.9-01 /mia/
-router.register('firmas-contrato', FirmaContratoViewSet, basename='firmas-contrato')  # firma con botón
+router.register('firmas-contrato', FirmaContratoViewSet, basename='firmas-contrato')  # Plantaciones: firma con botón
 router.register('formalizaciones', FormalizacionViewSet, basename='formalizaciones')  # HU-2.8-01
 router.register('publico', PublicoViewSet, basename='publico')  # HU-2.6-01 lista oficial
+
+router.register('priorizaciones', PriorizacionViewSet, basename='priorizaciones')  # HU-2.5-01 RO 8.1.2
+
+router.register('sustituciones', SustitucionViewSet, basename='sustituciones')  # N21 · RO 10.2
 
 urlpatterns = router.urls

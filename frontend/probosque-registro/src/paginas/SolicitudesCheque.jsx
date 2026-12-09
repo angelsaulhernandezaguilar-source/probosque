@@ -15,7 +15,7 @@ import "./Formalizacion.css";
 import "./Finanzas.css";
 import "../componentes/ReportesCumplimiento.css"; // lista .rc-lista
 
-// HU-4.1-02 · Soportes de la solicitud de cheque (Departamento de Servicios Ambientales).
+// HU-4.1-02 · Soportes de la solicitud de cheque (Área Responsable del Programa, RO RHF 10.1 l y o; la HU la llama "Departamento de Servicios Ambientales").
 // Por cada ministración por pagar se integran y consultan los soportes, junto con lo que ya está en el expediente
 // (contrato firmado y datos bancarios). Cuando no falta nada, la solicitud de cheque se turna a Finanzas.
 export default function SolicitudesCheque() {

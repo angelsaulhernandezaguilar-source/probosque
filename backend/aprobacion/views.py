@@ -1,32 +1,39 @@
+import json
 import logging
+from decimal import Decimal
 
+from django.contrib.gis.gdal.error import GDALException
+from django.contrib.gis.geos import GEOSException, GEOSGeometry
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema
-from rest_framework import status, viewsets
+from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from registro.models import Convocatoria, Solicitud
+from registro.models import Convocatoria, Solicitud, folios_de_proyecto
 from registro.serializers import SolicitudSerializer
 from registro.views import aplicar_regla
 
-from . import criterios_mfs, criterios_ps, criterios_rhf
+from . import criterios_mfs, criterios_ps, criterios_rhf, priorizacion
 from .models import (
-    Contrato, CuentaBancaria, DiagnosticoTecnico, Dictamen, FirmaContrato, Formalizacion, Listado, dictamenes_requeridos,
-    criterios_de, es_ps, hectareas_pedidas, nombre_concepto,
-    en_area_elegible, zonas_de, es_rhf, estado_contrato, firmar_contrato, hectareas, motivo_sin_diagnostico, registrar_diagnostico, sobreposiciones_de,
+    Contrato, CuentaBancaria, DiagnosticoTecnico, Dictamen, FirmaContrato, Formalizacion, Listado, Priorizacion, Sustitucion,
+    dictamenes_requeridos, criterios_de, es_ps, hectareas_pedidas, nombre_concepto, estado_contrato, firmar_contrato,
+    en_area_elegible, zonas_de, es_rhf, hectareas, motivo_ptrfi, motivo_sin_diagnostico,
+    registrar_diagnostico, sobreposiciones_de,
 )
 from .notificaciones import avisar_alta_beneficiario, avisar_faltantes, avisar_no_factible, enviar_contrato
 from .serializers import (
     AprobarListadoSerializer, BorradorListadoSerializer, ContratoSerializer, CuentaBancariaSerializer,
     DiagnosticoTecnicoSerializer, RegistrarDiagnosticoSerializer,
-    DatosBancariosSerializer, DictamenSerializer, FirmaContratoSerializer, FirmarContratoSerializer, FormalizacionSerializer, RegistrarFormalizacionSerializer,
-    EnvioContratoSerializer, FaltantesSerializer, GenerarContratoSerializer, ImportarListadoSerializer,
-    ListadoSerializer, ReabrirListadoSerializer, ValidarContratoSerializer,
+    DatosBancariosSerializer, DictamenSerializer, FirmaContratoSerializer, FirmarContratoSerializer,
+    FormalizacionSerializer, RegistrarFormalizacionSerializer,
+    EnvioContratoSerializer, EvaluarPrioridadSerializer, FaltantesSerializer, GenerarContratoSerializer, ImportarListadoSerializer,
+    ListadoSerializer, ReabrirListadoSerializer, SustitucionSerializer, ValidarContratoSerializer,
 )
 
 logger = logging.getLogger(__name__)
@@ -81,6 +88,16 @@ class ExpedienteViewSet(viewsets.GenericViewSet):
             ]})
         if datos.validated_data['folio_proyecto'] != solicitud.folio_proyecto:
             raise ValidationError({'folio_proyecto': [f'El folio de proyecto de esta solicitud es {solicitud.folio_proyecto}.']})
+        ptrfi = motivo_ptrfi(solicitud)  # RO RHF 8.1.1.2: el contrato se elabora con el PTRFI actualizado
+        if ptrfi:
+            raise ValidationError({'non_field_errors': [ptrfi]})
+        # HU-2.7-01: el Comité solo envía el contrato que la Unidad Jurídica estructuró y validó
+        contrato = Contrato.objects.filter(solicitud=solicitud).first()
+        if contrato is None or not contrato.validado_el:
+            raise ValidationError({'non_field_errors': [
+                'La Unidad Jurídica todavía no ' + ('genera' if contrato is None else 'valida')
+                + ' el contrato de adhesión (pantalla "Contratos", HU-2.7-01). Se envía cuando esté validado.'
+            ]})
         numero = datos.validated_data['numero']
         try:
             enviar_contrato(solicitud, datos.validated_data['contrato'], numero, datos.validated_data['folio_proyecto'])
@@ -124,6 +141,30 @@ class DictamenViewSet(viewsets.ModelViewSet):
         parameters=[OpenApiParameter('solicitud', int, required=True, description='id de la solicitud')],
         responses=None,
     )
+    @extend_schema(request=None, responses=None)
+    @action(detail=False, methods=['post'], url_path='medir-area')
+    def medir_area(self, request):
+        """POST /api/dictamenes/medir-area/ {solicitud, area} · HU-2.3-01: el área técnica dibuja un área en el mapa
+        (por ejemplo, la parte arbolada) y PostGIS calcula sus hectáreas en EPSG 6372, igual que la superficie del
+        polígono. `area` es una geometría GeoJSON Polygon en coordenadas GPS. No guarda nada."""
+        try:
+            solicitud = Solicitud.objects.get(pk=request.data.get('solicitud'))
+        except (Solicitud.DoesNotExist, ValueError, TypeError):
+            raise ValidationError({'solicitud': ['No existe esa solicitud.']})
+        try:
+            area = GEOSGeometry(json.dumps(request.data.get('area')), srid=4326)
+        except (GEOSException, GDALException, ValueError, TypeError):
+            raise ValidationError({'area': ['Dibuja un área con al menos 3 puntos.']})
+        if area.geom_type != 'Polygon' or area.num_coords < 4:  # el primer punto se repite al final: 3 puntos = 4
+            raise ValidationError({'area': ['Dibuja un área con al menos 3 puntos.']})
+        if not area.valid:
+            raise ValidationError({'area': ['Las orillas del área se cruzan entre sí. Bórrala y dibújala sin cruzar líneas.']})
+        dentro = None
+        if solicitud.poligono:
+            comun = area.intersection(solicitud.poligono)
+            dentro = hectareas(comun) if not comun.empty else Decimal('0')
+        return Response({'hectareas': hectareas(area), 'dentro_del_predio': dentro})
+
     @action(detail=False, methods=['get'], url_path='evaluacion-tecnica')
     def evaluacion_tecnica(self, request):
         """GET /api/dictamenes/evaluacion-tecnica/?solicitud=<id> · HU-2.3-01: lo que necesita la pantalla
@@ -431,13 +472,19 @@ class ListadoViewSet(viewsets.ViewSet):
                 listado, _ = Listado.objects.select_for_update().get_or_create(convocatoria=convocatoria)
                 if listado.aprobado:
                     raise ValidationError({'non_field_errors': ['El listado ya estaba aprobado.']})
+                # Folios de proyecto en el orden del listado (prioridad), siguiendo al más alto del programa y año
+                folios = dict(zip(ids, folios_de_proyecto(convocatoria, len(ids))))
+                filas = [{**f, 'folioProyecto': folios.get(f.get('id'), '')} for f in d['filas']]
                 listado.techo, listado.comprometido, listado.disponible = d['techo'], d['comprometido'], d['disponible']
-                listado.filas, listado.aprobado_el = d['filas'], timezone.localdate()
+                listado.filas, listado.aprobado_el = filas, timezone.localdate()
                 self._guardar(listado)
                 for a in aprobadas:
-                    encontradas[a['solicitud']].aprobar_por_comite(a['folio_proyecto'], a['monto'])
+                    encontradas[a['solicitud']].aprobar_por_comite(folios[a['solicitud']], a['monto'])
         except DjangoValidationError as error:
             raise ValidationError({'non_field_errors': error.messages})
+        except IntegrityError:
+            # Otra convocatoria del mismo programa se aprobó en el mismo instante y tomó esos folios
+            raise ValidationError({'non_field_errors': ['Otro listado del programa se aprobó al mismo tiempo. Vuelve a aprobar.']})
         # Los correos van después de guardar: si uno falla, la aprobación no se deshace
         sin_correo = [s.folio for s in encontradas.values() if not avisar_alta_beneficiario(s)]
         return Response({
@@ -542,6 +589,10 @@ class ContratoViewSet(viewsets.ViewSet):
         contrato = Contrato.objects.filter(solicitud_id=datos.validated_data['solicitud']).first()
         if contrato is None:
             raise ValidationError({'non_field_errors': ['Primero genera el contrato con la plantilla.']})
+        if not datos.validated_data['validado'] and any(
+                h.get('evento') == 'CONTRATO_ENVIADO' for h in contrato.solicitud.historial or []):
+            raise ValidationError({'non_field_errors': [
+                'El Comité ya envió este contrato a la persona beneficiaria: ya no se le quita la validación.']})
         contrato.validado_el = timezone.localdate() if datos.validated_data['validado'] else None
         return self._guardar(contrato)
 
@@ -606,6 +657,8 @@ class CuentaBancariaViewSet(viewsets.ViewSet):
         cuenta.banco = d.get('banco', '').strip()
         if d.get('estado_cuenta'):
             cuenta.estado_cuenta = d['estado_cuenta']  # si no manda archivo nuevo, se conserva el anterior
+        if d.get('contrato_mancomunado'):
+            cuenta.contrato_mancomunado = d['contrato_mancomunado']
         cuenta.fecha_registro = timezone.localdate()
         try:
             cuenta.full_clean()  # campos obligatorios + CuentaBancaria.clean() (BENEFICIARIO, CLABE, formato)
@@ -616,13 +669,13 @@ class CuentaBancariaViewSet(viewsets.ViewSet):
 
 
 class FirmaContratoViewSet(viewsets.ViewSet):
-    """HU-2.8-01 · La persona beneficiaria firma su contrato con un botón (firma electrónica simple).
+    """Plantaciones · HU-2.8-01 · La persona beneficiaria firma su contrato con un botón (firma electrónica simple).
+    Solo aplica a Plantaciones Sustentables; los demás programas firman en papel en su Delegación.
       GET  /api/firmas-contrato/mia/ → {estado, firma} de SU contrato (con token)
       POST /api/firmas-contrato/mia/ → multipart {acepto: true, contrato: PDF}: firma y guarda el PDF
       GET  /api/firmas-contrato/      → todas las firmas (para el expediente y la formalización)"""
 
     def get_permissions(self):
-        # Solo "mia" pide token: como un middleware de Express aplicado a una sola ruta
         return [IsAuthenticated()] if self.action == 'mia' else []
 
     @extend_schema(responses=FirmaContratoSerializer(many=True))
@@ -683,17 +736,21 @@ class FormalizacionViewSet(viewsets.ViewSet):
         formalizacion = Formalizacion.objects.filter(solicitud=solicitud).first()
         correccion = formalizacion is not None
         formalizacion = formalizacion or Formalizacion(solicitud=solicitud)
+        # RO RHF 10.1 k: el contrato se firma y sella en papel a través de la Delegación Regional;
+        # aquí se registra la fecha de esa firma y se adjunta el contrato firmado escaneado (HU-2.8-01)
         firma = FirmaContrato.objects.filter(solicitud=solicitud).first()
         if firma is not None:
-            # Firmado en el sistema: la fecha y el PDF salen de la firma electrónica, no se capturan
+            # Plantaciones, firmado con el botón: la fecha y el PDF salen de la firma electrónica, no se capturan
             formalizacion.firmado_el = timezone.localtime(firma.firmado_en).date()
             formalizacion.contrato_firmado = firma.contrato_pdf.name
         else:
-            # Sin firma electrónica (firma en papel): se captura la fecha y se adjunta el PDF escaneado
-            formalizacion.firmado_el = d.get('firmado_el')
+            if not d.get('firmado_el'):
+                raise ValidationError({'firmado_el': ['Indica la fecha en que se firmó el contrato.']})
+            formalizacion.firmado_el = d['firmado_el']
             if d.get('contrato_firmado'):
                 formalizacion.contrato_firmado = d['contrato_firmado']
         formalizacion.fecha_limite_obligaciones = d['fecha_limite_obligaciones']
+        formalizacion.causa_firma_tardia = d.get('causa_firma_tardia', '').strip()
         formalizacion.registrada_el = timezone.localdate()
         try:
             formalizacion.full_clean()  # campos obligatorios + Formalizacion.clean()
@@ -728,3 +785,100 @@ class PublicoViewSet(viewsets.ViewSet):
              'municipio': s.municipio, 'delegacion': s.delegacion, 'monto': float(s.monto_aprobado or 0)}
             for s in aprobadas
         ])
+
+
+# ---------- HU-2.5-01 · Priorización (RO 8.1.2) y N21 · Sustituciones (RO 10.2) ----------
+
+class PriorizacionViewSet(viewsets.ViewSet):
+    """HU-2.5-01 · Criterios de priorización del listado (RO 8.1.2). Ver priorizacion.py.
+      GET  /api/priorizaciones/criterios/?solicitud=<id> → {regla, explicacion, criterios, respuestas, sugeridas,
+                                                            puntaje, maximo}
+      POST /api/priorizaciones/evaluar/                  → {solicitud, respuestas}: guarda y calcula el puntaje"""
+
+    @staticmethod
+    def _detalle(solicitud):
+        programa = solicitud.convocatoria.programa.clave
+        regla = priorizacion.regla_de(programa)
+        guardada = Priorizacion.objects.filter(solicitud=solicitud).first()
+        return {
+            'regla': regla,
+            'explicacion': priorizacion.EXPLICACION[regla],
+            'criterios': [
+                {'clave': clave, 'texto': texto, 'opciones': [{'valor': v, 'etiqueta': e, 'puntos': p} for v, e, p in opciones]}
+                for clave, texto, opciones, _ in priorizacion.criterios_de(programa)
+            ],
+            'respuestas': guardada.respuestas if guardada else {},
+            'sugeridas': priorizacion.sugerencias(programa, solicitud.datos_programa or {}),
+            'puntaje': float(guardada.puntaje) if guardada else None,
+            'maximo': priorizacion.maximo(programa),
+        }
+
+    @extend_schema(parameters=[OpenApiParameter('solicitud', int, required=True)], responses=None)
+    @action(detail=False, methods=['get'])
+    def criterios(self, request):
+        solicitud = get_object_or_404(Solicitud.objects.select_related('convocatoria__programa'), pk=request.query_params.get('solicitud'))
+        return Response(self._detalle(solicitud))
+
+    @extend_schema(request=EvaluarPrioridadSerializer, responses=None)
+    @action(detail=False, methods=['post'])
+    def evaluar(self, request):
+        datos = EvaluarPrioridadSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        solicitud = get_object_or_404(Solicitud, pk=datos.validated_data['solicitud'])
+        evaluacion = Priorizacion.objects.filter(solicitud=solicitud).first() or Priorizacion(solicitud=solicitud)
+        evaluacion.respuestas = datos.validated_data['respuestas']
+        evaluacion.evaluada_el = timezone.localdate()
+        try:
+            evaluacion.full_clean()
+        except DjangoValidationError as error:
+            raise ValidationError(getattr(error, 'message_dict', {'non_field_errors': error.messages}))
+        evaluacion.save()
+        return Response(self._detalle(solicitud))
+
+
+class SustitucionViewSet(viewsets.GenericViewSet, mixins.ListModelMixin):
+    """N21 · RO 10.2 · Sustitución de personas beneficiarias, previa aprobación del Comité.
+      GET  /api/sustituciones/            → las registradas
+      POST /api/sustituciones/ multipart  → SEGUNDA {sale, nueva_titular, acuerdo}
+                                            LISTA_ESPERA {sale (dada de baja), entra, monto, acuerdo}"""
+
+    queryset = Sustitucion.objects.select_related('sale', 'entra')
+    serializer_class = SustitucionSerializer
+    filterset_fields = ['sale', 'tipo']
+
+    @extend_schema(request={'multipart/form-data': SustitucionSerializer}, responses=SustitucionSerializer)
+    def create(self, request):
+        datos = SustitucionSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        sustitucion = Sustitucion(**datos.validated_data)
+        sustitucion.nueva_titular = sustitucion.nueva_titular.strip()
+        try:
+            sustitucion.full_clean()
+        except DjangoValidationError as error:
+            raise ValidationError(getattr(error, 'message_dict', {'non_field_errors': error.messages}))
+        sale, entra = sustitucion.sale, sustitucion.entra
+        try:
+            with transaction.atomic():
+                sustitucion.save()
+                if sustitucion.tipo == Sustitucion.Tipo.SEGUNDA:
+                    sale.anotar(f'Sustitución aprobada (RO 10.2 a): la segunda persona beneficiaria, '
+                                f'{sustitucion.nueva_titular}, asume los derechos y obligaciones del programa.',
+                                evento='SUSTITUCION')
+                else:
+                    folio = folios_de_proyecto(sale.convocatoria, 1)[0]
+                    entra.aprobar_por_comite(folio, sustitucion.monto)
+                    entra.anotar(f'Entra en sustitución de {sale.folio} (RO 10.2 b), por acuerdo del Comité.', evento='SUSTITUCION')
+                    sale.anotar(f'Su lugar en el listado se asignó a {entra.folio} (RO 10.2 b).', evento='SUSTITUCION')
+                    # La foto del listado aprobado también la registra
+                    listado = Listado.objects.filter(convocatoria=sale.convocatoria).first()
+                    if listado:
+                        listado.filas = [*listado.filas, {
+                            'id': entra.id, 'folio': entra.folio, 'resultado': 'APROBADA', 'monto': str(sustitucion.monto),
+                            'folioProyecto': folio, 'sustituyeA': sale.folio,
+                        }]
+                        listado.save(update_fields=['filas'])
+        except DjangoValidationError as error:
+            raise ValidationError({'non_field_errors': error.messages})
+        if entra is not None:
+            avisar_alta_beneficiario(entra)  # como al aprobar el listado: su folio para crear la cuenta
+        return Response(self.get_serializer(sustitucion).data, status=status.HTTP_201_CREATED)

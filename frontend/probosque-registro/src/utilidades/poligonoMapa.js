@@ -1,4 +1,4 @@
-// HU-2.2-02 · Lógica del trazo de la poligonal en el mapa (sin Leaflet, para poder probarla).
+// HU-2.2-01 · Lógica del trazo de la poligonal en el mapa (sin Leaflet, para poder probarla).
 // Un punto es [latitud, longitud], como los usa Leaflet. GeoJSON los guarda al revés: [longitud, latitud].
 
 // Puntos del primer polígono de un GeoJSON (Polygon o MultiPolygon), sin repetir el último (que cierra el anillo)
@@ -42,7 +42,7 @@ export function geojsonDe(puntos) {
   const anillo = [...puntos, puntos[0]].map(([lat, lon]) => [Number(lon.toFixed(7)), Number(lat.toFixed(7))]);
   return {
     type: "FeatureCollection",
-    features: [{ type: "Feature", properties: { origen: "Trazado en el mapa por el técnico de campo" },
+    features: [{ type: "Feature", properties: { origen: "Trazado en el mapa por la Delegación Regional" },
       geometry: { type: "Polygon", coordinates: [anillo] } }],
   };
 }

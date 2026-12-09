@@ -8,13 +8,14 @@ from registro.serializers import ReglasDelModeloMixin
 
 from .models import (
     Concepto, Contrato, CuentaBancaria, DiagnosticoTecnico, Dictamen, EvidenciaDiagnostico, FirmaContrato, Formalizacion, Listado,
-    SuperficieConcepto, ZonaClimatica, nombre_concepto,
+    SuperficieConcepto, Sustitucion, ZonaClimatica, nombre_concepto,
 )
 
 
 class AprobadaSerializer(serializers.Serializer):
     solicitud = serializers.IntegerField()
-    folio_proyecto = serializers.CharField(max_length=30)
+    # Lo asigna Django al aprobar (registro.models.folios_de_proyecto); si el navegador lo manda, se ignora
+    folio_proyecto = serializers.CharField(max_length=30, required=False)
     monto = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
 
 
@@ -72,7 +73,7 @@ class CuentaBancariaSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CuentaBancaria
-        fields = ['folio', 'clabe', 'titular', 'banco', 'estado_cuenta', 'fecha_registro']
+        fields = ['folio', 'clabe', 'titular', 'banco', 'estado_cuenta', 'contrato_mancomunado', 'fecha_registro']
 
 
 class DatosBancariosSerializer(serializers.Serializer):
@@ -82,17 +83,20 @@ class DatosBancariosSerializer(serializers.Serializer):
     titular = serializers.CharField(max_length=200)
     banco = serializers.CharField(max_length=100, required=False, allow_blank=True)
     estado_cuenta = serializers.FileField(required=False, help_text='Carátula del estado de cuenta (PDF, JPG o PNG).')
+    contrato_mancomunado = serializers.FileField(
+        required=False, help_text='Núcleos agrarios de MFS: contrato de la cuenta mancomunada entre sus autoridades.')
 
 
 class FormalizacionSerializer(serializers.ModelSerializer):
     """HU-2.8-01: lo que regresa GET /api/formalizaciones/ (contrato_firmado es la URL del PDF)."""
     class Meta:
         model = Formalizacion
-        fields = ['solicitud', 'firmado_el', 'contrato_firmado', 'fecha_limite_obligaciones', 'registrada_el']
+        fields = ['solicitud', 'firmado_el', 'contrato_firmado', 'fecha_limite_obligaciones', 'registrada_el',
+                  'causa_firma_tardia']
 
 
 class FirmaContratoSerializer(serializers.ModelSerializer):
-    """Firma electrónica del contrato (contrato_pdf es la URL del PDF que se firmó)."""
+    """Plantaciones: firma electrónica del contrato (contrato_pdf es la URL del PDF que se firmó)."""
     class Meta:
         model = FirmaContrato
         fields = ['solicitud', 'firmado_en', 'firmante', 'huella', 'contrato_pdf']
@@ -114,10 +118,14 @@ class RegistrarFormalizacionSerializer(serializers.Serializer):
     registrada, el PDF es opcional: si no se manda, se conserva el anterior."""
     solicitud = serializers.IntegerField()
     firmado_el = serializers.DateField(
-        required=False, help_text='Fecha de firma en papel. Si el beneficiario firmó en el sistema, se toma de su firma.'
+        required=False,
+        help_text='Fecha en que se firmó el contrato en papel (RO RHF 10.1 k). En Plantaciones, si la persona firmó '
+                  'con el botón, se toma de su firma.',
     )
     fecha_limite_obligaciones = serializers.DateField(help_text='Fecha límite para cumplir las obligaciones.')
     contrato_firmado = serializers.FileField(required=False, help_text='Contrato firmado escaneado (PDF).')
+    causa_firma_tardia = serializers.CharField(required=False, allow_blank=True,
+                                               help_text='Solo si se firmó después de los 10 días hábiles.')
 
 
 class GenerarContratoSerializer(serializers.Serializer):
@@ -170,6 +178,7 @@ class DictamenSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
             'id', 'solicitud', 'folio', 'tipo', 'resultado', 'observaciones', 'fecha',
             # HU-2.3-01: solo el dictamen técnico. Superficie total, sobreposiciones y puntaje los calcula el sistema.
             'superficie_arbolada', 'evaluacion', 'superficie_total', 'sobreposiciones', 'puntaje', 'desglose',
+            'area_trazada',  # GeoJSON Polygon dibujado en el mapa (opcional); rest_framework_gis lo traduce
         ]
         read_only_fields = ['superficie_total', 'sobreposiciones', 'puntaje']
 
@@ -265,3 +274,22 @@ class RegistrarDiagnosticoSerializer(serializers.Serializer):
         if not isinstance(valor, dict):
             raise serializers.ValidationError('Manda un objeto {tabla: {inciso: true/false}}.')
         return valor
+
+
+# ---------- HU-2.5-01 · Priorización (RO 8.1.2) y N21 · Sustituciones (RO 10.2) ----------
+
+class EvaluarPrioridadSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/priorizaciones/evaluar/: {solicitud, respuestas: {"a": "SI", "1": "TEMPLADO", ...}}."""
+    solicitud = serializers.IntegerField()
+    respuestas = serializers.DictField(child=serializers.CharField())
+
+
+class SustitucionSerializer(serializers.ModelSerializer):
+    """N21 · RO 10.2. acuerdo es la URL de la carta poder notariada (a) o del acuerdo del Comité (b)."""
+    folio_sale = serializers.CharField(source='sale.folio', read_only=True)
+    folio_entra = serializers.CharField(source='entra.folio', read_only=True, default=None)
+
+    class Meta:
+        model = Sustitucion
+        fields = ['id', 'tipo', 'sale', 'folio_sale', 'entra', 'folio_entra', 'nueva_titular', 'monto', 'acuerdo', 'fecha']
+        read_only_fields = ['fecha']

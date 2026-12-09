@@ -17,24 +17,33 @@ export const ETIQUETA_RESULTADO = {
 const centavos = (monto) => Math.round(Number(monto) * 100);
 
 // Las solicitudes se atienden conforme se fueron recibiendo (RO: "la dictaminación se realizará
-// conforme se vayan recibiendo"): primero la fecha de registro, luego la hora exacta y, si no hay hora
-// (solicitudes de antes de guardarla), el id, que también crece en el orden en que llegaron.
-const instante = (s) => (s.recibidaEn ? new Date(s.recibidaEn).getTime() : Number.POSITIVE_INFINITY);
+// conforme se vayan recibiendo"): primero la fecha de registro y, si empatan, el id.
 export function ordenCronologico(solicitudes) {
   return [...solicitudes].sort(
-    (a, b) =>
-      String(a.registradaEl).localeCompare(String(b.registradaEl)) ||
-      (instante(a) === instante(b) ? 0 : instante(a) < instante(b) ? -1 : 1) ||
-      a.id - b.id
+    (a, b) => String(a.registradaEl).localeCompare(String(b.registradaEl)) || a.id - b.id
   );
 }
 
-// Orden del listado preliminar. Si las solicitudes tienen puntaje del dictamen técnico (MFS y RHF),
-// va primero el puntaje más alto y, si empatan, la que llegó antes por fecha y hora (RO MFS 8.1.1.3).
-// Sin puntaje (los demás programas) queda el orden cronológico.
+// Orden del listado preliminar (RO 8.1.2 de cada programa): primero el puntaje más alto y, si empatan,
+// la que se registró antes. El puntaje lo manda Django en solicitud.prioridad: el del dictamen técnico (MFS)
+// o el de los criterios de priorización que marca el Comité. Las que todavía no tienen puntaje van al final,
+// y si nadie tiene (Restauración: la RO manda asignar por fecha de registro) queda el orden cronológico.
+// Si Django mandó la regla, manda ella: en Restauración el dictamen técnico también trae un puntaje (sus
+// criterios de preferencia), pero la regla FECHA dice que no ordena. puntajeTecnico solo se usa sin regla.
+export const puntajeDe = (s) => (s.prioridad ? s.prioridad.puntaje : s.puntajeTecnico) ?? null;
+
+// Los predios de dependencias públicas quedan en lista de espera → al final, sin importar el puntaje.
+//   MFS (RO 8.1.1.1): lo declara el formulario (predioPublico).
+//   Restauración (RO 8.1.2 m): lo contesta el Área Técnica en el dictamen técnico (criterio m en "No").
+export const esPredioPublico = (s) =>
+  s.predioPublico === "Sí" ||
+  (s.programa === "restauracion" && (s.desglosePuntaje ?? []).some((c) => c.criterio === "8.1.2 m)" && !c.cumple));
+
 export function ordenPrioridad(solicitudes) {
-  const puntaje = (s) => (s.puntajeTecnico === null || s.puntajeTecnico === undefined ? -1 : Number(s.puntajeTecnico));
-  return ordenCronologico(solicitudes).sort((a, b) => puntaje(b) - puntaje(a)); // sort es estable: respeta la fecha
+  const puntaje = (s) => (puntajeDe(s) === null ? -1 : Number(puntajeDe(s)));
+  return ordenCronologico(solicitudes).sort(
+    (a, b) => esPredioPublico(a) - esPredioPublico(b) || puntaje(b) - puntaje(a) // sort es estable: respeta la fecha
+  );
 }
 
 // Recorre la lista en orden y va restando del techo presupuestal.
@@ -63,15 +72,3 @@ export function asignarPresupuesto(solicitudes, techo) {
 // Folio de proyecto de las solicitudes aprobadas: PS-2026-P001, PS-2026-P002...
 export const folioProyecto = (siglas, ejercicio, consecutivo) =>
   `${siglas}-${ejercicio}-P${String(consecutivo).padStart(3, "0")}`;
-
-// ¿Por qué quedó antes? Compara cada fila con la anterior y explica el desempate.
-// Devuelve el texto para la fila i del listado ya ordenado ("" si no empata con la anterior).
-export function motivoDesempate(filas, i) {
-  if (i === 0) return "";
-  const a = filas[i - 1];
-  const b = filas[i];
-  const pa = a.puntajeTecnico ?? null;
-  const pb = b.puntajeTecnico ?? null;
-  if (pa !== pb) return "";
-  return "Empata en puntaje con la anterior: va después porque su solicitud llegó más tarde.";
-}

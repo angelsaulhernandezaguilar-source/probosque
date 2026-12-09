@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ESTADOS, ESTADO_CORTO, ETIQUETA_ESTADO, TONO_ESTADO, nombrePrograma } from "../datos/catalogos";
 import { campoVisible, camposDeConvocatoria, etiquetaCompleta, formatearRespuesta } from "../datos/camposFormulario";
 import ZonaArchivo from "../componentes/ZonaArchivo";
 import DatosBancarios from "../componentes/DatosBancarios";
 import FirmaContrato from "../componentes/FirmaContrato";
+import PtrfiActualizado from "../componentes/PtrfiActualizado";
 import ReportesCumplimiento from "../componentes/ReportesCumplimiento";
 import RequerimientoReintegro from "../componentes/RequerimientoReintegro";
 import { estaFormalizada } from "../utilidades/seguimiento";
@@ -175,7 +176,7 @@ export function DetalleSolicitud({ solicitud, onReenviar }) {
       )}
 
       <h3 className="app-subtitulo">Polígono del predio</h3>
-      <MapaPredio poligono={solicitud.poligono} />
+      <MapaPredio poligono={solicitud.poligono} areaTrazada={solicitud.areaTrazada} areaTrazadaHa={solicitud.areaTrazadaHa} />
 
       <h3 className="app-subtitulo">Datos de la solicitud</h3>
       <dl className="app-datos">
@@ -217,6 +218,50 @@ export function DetalleSolicitud({ solicitud, onReenviar }) {
   );
 }
 
+// Pestañas de la solicitud abierta. La elegida va en la dirección (?pestana=), así sobrevive a recargar la página.
+const PESTANAS = [
+  { id: "estado", texto: "Estado de solicitud" },
+  { id: "bancarios", texto: "Contrato y datos bancarios" },
+  { id: "reportes", texto: "Reportes de cumplimiento" },
+];
+
+// Patrón de pestañas de WAI-ARIA: con las flechas se cambia de pestaña y solo la activa entra en el Tab
+function Pestanas({ activa, onCambiar }) {
+  const botones = useRef([]);
+  const mover = (e, i) => {
+    const destino = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: PESTANAS.length - 1 }[e.key];
+    if (destino === undefined) return;
+    e.preventDefault();
+    const j = (destino + PESTANAS.length) % PESTANAS.length;
+    onCambiar(PESTANAS[j].id);
+    botones.current[j]?.focus();
+  };
+  return (
+    <div className="estatus-pestanas" role="tablist" aria-label="Información de tu solicitud">
+      {PESTANAS.map((p, i) => (
+        <button
+          key={p.id}
+          ref={(el) => (botones.current[i] = el)}
+          type="button"
+          role="tab"
+          id={`pestana-${p.id}`}
+          aria-controls={`panel-${p.id}`}
+          aria-selected={activa === p.id}
+          tabIndex={activa === p.id ? 0 : -1}
+          className="estatus-pestana"
+          onClick={() => onCambiar(p.id)}
+          onKeyDown={(e) => mover(e, i)}
+        >
+          {p.texto}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Mensaje de una pestaña que todavía no aplica a la solicitud
+const Pendiente = ({ children }) => <p className="app-vacio estatus-pendiente">{children}</p>;
+
 // Mis solicitudes (necesidad #17): la persona solicitante ve solo las solicitudes
 // registradas con el correo de su cuenta y abre la que quiera consultar.
 export default function Estatus() {
@@ -228,6 +273,17 @@ export default function Estatus() {
   const folio = (parametros.get("folio") ?? "").toUpperCase();
   // Con una sola solicitud se abre directo; con varias, la que diga la dirección (?folio=)
   const solicitud = mias.find((s) => s.folio === folio) ?? (mias.length === 1 ? mias[0] : undefined);
+  const pestana = PESTANAS.some((p) => p.id === parametros.get("pestana")) ? parametros.get("pestana") : "estado";
+  const cambiarPestana = (id) => {
+    const nuevos = new URLSearchParams(parametros);
+    nuevos.set("pestana", id);
+    setParametros(nuevos, { replace: true }); // replace: cambiar de pestaña no llena el historial del navegador
+  };
+  const esBeneficiaria = solicitud?.estado === ESTADOS.BENEFICIARIO;
+  // HU-2.9-01: los datos bancarios y los reportes piden el token de la cuenta de beneficiario de ESA solicitud
+  // (sesiones viejas no traen folio)
+  const esSuCuenta = !usuario.folio || usuario.folio === solicitud?.folio;
+  const formalizada = esBeneficiaria && estaFormalizada(solicitud);
   const programaDe = (s) => {
     const c = convocatorias.find((item) => item.id === s.convocatoriaId);
     return c ? nombrePrograma(c.programa) : "";
@@ -277,25 +333,57 @@ export default function Estatus() {
         </ul>
       )}
 
-      {/* HU-2.9-01: ya aprobada, el siguiente paso es capturar la cuenta donde se deposita el apoyo.
-          Solo para la solicitud ligada a esta cuenta de beneficiario (sesiones viejas no traen folio). */}
-      {solicitud?.estado === ESTADOS.BENEFICIARIO && (!usuario.folio || usuario.folio === solicitud.folio) && (
-        <>
-          {/* HU-2.8-01: firma del contrato con la casilla "Acepto" y el botón "Firmar" */}
-          <FirmaContrato solicitud={solicitud} />
-          <DatosBancarios />
-          {/* HU-3.1-01: con el contrato formalizado empieza la entrega de reportes de cumplimiento */}
-          {estaFormalizada(solicitud) && <ReportesCumplimiento solicitudId={solicitud.id} />}
-          {/* HU-4.2-02: si la Unidad Jurídica le requirió un reintegro, aquí ve el importe y la cuenta de PROBOSQUE */}
-          {estaFormalizada(solicitud) && <RequerimientoReintegro />}
-        </>
-      )}
-
       {solicitud && (
-        <DetalleSolicitud
-          solicitud={solicitud}
-          onReenviar={(id, archivos) => reenviarDocumentacion(id, archivos, usuario.correo)}
-        />
+        <>
+          <Pestanas activa={pestana} onCambiar={cambiarPestana} />
+          <div role="tabpanel" id={`panel-${pestana}`} aria-labelledby={`pestana-${pestana}`} className="estatus-panel">
+            {pestana === "estado" && (
+              <>
+                {/* HU-4.2-02: si la Unidad Jurídica le requirió un reintegro, aquí ve el importe y la cuenta de PROBOSQUE */}
+                {formalizada && esSuCuenta && <RequerimientoReintegro />}
+                {/* RO RHF 8.1.1.2: Restauración Forestal Integral con superficie ajustada → PTRFI actualizado */}
+                {esBeneficiaria && !formalizada && esSuCuenta && solicitud.ptrfiActualizado && (
+                  <PtrfiActualizado solicitud={solicitud} />
+                )}
+                <DetalleSolicitud
+                  solicitud={solicitud}
+                  onReenviar={(id, archivos) => reenviarDocumentacion(id, archivos, usuario.correo)}
+                />
+              </>
+            )}
+
+            {/* HU-2.9-01: ya aprobada, captura la cuenta donde se deposita el apoyo */}
+            {pestana === "bancarios" &&
+              (!esBeneficiaria ? (
+                <Pendiente>
+                  Podrás capturar tus datos bancarios cuando el Comité apruebe tu solicitud en el listado definitivo.
+                </Pendiente>
+              ) : !esSuCuenta ? (
+                <Pendiente>Los datos bancarios de {solicitud.folio} se capturan con la cuenta de esa solicitud.</Pendiente>
+              ) : (
+                <>
+                  {/* Plantaciones: la persona firma su contrato con un botón (queda la huella del documento) */}
+                  {solicitud.programa === "plantaciones" && <FirmaContrato solicitud={solicitud} />}
+                  <DatosBancarios
+                    mancomunada={solicitud.programa === "manejo-forestal" && solicitud.tipoPersona === "Núcleo Agrario"}
+                  />
+                </>
+              ))}
+
+            {/* HU-3.1-01: con el contrato formalizado empieza la entrega de reportes de cumplimiento */}
+            {pestana === "reportes" &&
+              (!formalizada ? (
+                <Pendiente>
+                  Los reportes de cumplimiento se entregan cuando se formaliza tu contrato de adhesión.
+                  {esBeneficiaria ? " Tu contrato todavía está en proceso de firma." : ""}
+                </Pendiente>
+              ) : !esSuCuenta ? (
+                <Pendiente>Los reportes de {solicitud.folio} se envían con la cuenta de esa solicitud.</Pendiente>
+              ) : (
+                <ReportesCumplimiento solicitudId={solicitud.id} />
+              ))}
+          </div>
+        </>
       )}
     </div>
   );

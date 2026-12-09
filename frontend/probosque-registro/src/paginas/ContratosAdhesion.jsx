@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { nombrePrograma } from "../datos/catalogos";
 import { useAlmacen } from "../estado/Almacen";
-import { beneficiariosDe, documentoContrato } from "../utilidades/contratos";
+import { beneficiariosDe, documentoContrato, porConvocatoria } from "../utilidades/contratos";
 import { descargarPdf, pdfComoArchivo } from "../utilidades/pdf";
 import { fechaLarga, hoyISO, pesos } from "../utilidades/reglas";
 import "./Listados.css"; // misma tabla que los listados del Comité
@@ -15,8 +15,13 @@ export default function ContratosAdhesion() {
   const { solicitudes, convocatorias, contratos, cargando, enviarContrato } = useAlmacen();
   const [trabajando, setTrabajando] = useState(null); // id de la fila que está generando o enviando
   const [aviso, setAviso] = useState(null); // { texto, error }
+  const [filtro, setFiltro] = useState(""); // id de la convocatoria elegida; "" = todas
 
-  const filas = beneficiariosDe(convocatorias, solicitudes);
+  const todas = porConvocatoria(beneficiariosDe(convocatorias, solicitudes), convocatorias); // una sección por convocatoria
+  // Si la convocatoria elegida ya no tiene beneficiarios (por ejemplo, se reabrió su listado), se muestran todas
+  const elegido = todas.find((g) => String(g.convocatoria?.id ?? "") === filtro);
+  const grupos = elegido ? [elegido] : todas;
+  const filas = grupos.flatMap((g) => g.filas);
   const enviados = filas.filter((f) => f.envio).length;
 
   // El mismo modelo de documento sirve para descargar y para enviar: así lo que se ve es lo que llega
@@ -61,13 +66,31 @@ export default function ContratosAdhesion() {
         <p className={`app-aviso ${aviso.error ? "app-aviso--alerta" : ""}`} role="status">{aviso.texto}</p>
       )}
 
-      {filas.length === 0 ? (
+      {todas.length === 0 ? (
         <p className="app-vacio">
           Todavía no hay personas beneficiarias. Aparecen aquí cuando el Comité aprueba el listado definitivo de una
           convocatoria.
         </p>
       ) : (
         <>
+          {todas.length > 1 && (
+            <div className="li-controles">
+              <div className="app-campo">
+                <label htmlFor="co-convocatoria">Convocatoria</label>
+                <select id="co-convocatoria" value={elegido ? filtro : ""} onChange={(e) => setFiltro(e.target.value)}>
+                  <option value="">Todas las convocatorias</option>
+                  {todas.map(({ convocatoria: c, filas: delGrupo }) => (
+                    <option key={c?.id ?? "sin"} value={c?.id ?? ""} disabled={!c}>
+                      {c
+                        ? `${nombrePrograma(c.programa)} ${String(c.fechaApertura).slice(0, 4)} · desde el ${fechaLarga(c.fechaApertura)} (${delGrupo.length})`
+                        : `Sin convocatoria (${delGrupo.length})`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
           <dl className="li-resumen co-resumen">
             <div><dt>Listas para contrato</dt><dd>{filas.length}</dd></div>
             <div><dt>Por enviar</dt><dd>{filas.length - enviados}</dd></div>
@@ -86,9 +109,25 @@ export default function ContratosAdhesion() {
                   <th scope="col"><span className="co-oculto">Acciones</span></th>
                 </tr>
               </thead>
-              <tbody>
-                {filas.map((f) => {
+              {grupos.map(({ convocatoria, filas: delGrupo }) => (
+              <tbody key={convocatoria?.id ?? "sin-convocatoria"}>
+                <tr className="co-grupo">
+                  <th scope="colgroup" colSpan={6}>
+                    {convocatoria
+                      ? `${nombrePrograma(convocatoria.programa)} ${String(convocatoria.fechaApertura).slice(0, 4)}`
+                      : "Sin convocatoria"}
+                    {convocatoria && (
+                      <small>
+                        Convocatoria del {fechaLarga(convocatoria.fechaApertura)} al {fechaLarga(convocatoria.fechaClausura)} ·{" "}
+                        {delGrupo.length} beneficiario(s), {delGrupo.filter((f) => f.envio).length} con contrato enviado
+                      </small>
+                    )}
+                  </th>
+                </tr>
+                {delGrupo.map((f) => {
                   const ocupado = trabajando === f.id;
+                  // HU-2.7-01: solo se envía el contrato que la Unidad Jurídica generó y validó
+                  const validado = Boolean(contratos[f.id]?.validadoEl);
                   return (
                     <tr key={f.id}>
                       <td className="li-folio">
@@ -105,6 +144,13 @@ export default function ContratosAdhesion() {
                           <li>Ventanilla: aceptada el {fechaLarga(f.fechas.ventanilla)}</li>
                           <li>Dictamen jurídico favorable: {fechaLarga(f.fechas.dictamen)}</li>
                           <li>Listado definitivo: {fechaLarga(f.fechas.listado)}</li>
+                          <li>
+                            {validado
+                              ? `Contrato validado por Jurídica: ${fechaLarga(contratos[f.id].validadoEl)}`
+                              : contratos[f.id]
+                                ? "Falta que la Unidad Jurídica valide el contrato (pantalla Contratos)"
+                                : "Falta que la Unidad Jurídica genere el contrato (pantalla Contratos)"}
+                          </li>
                         </ul>
                       </td>
                       <td className="li-numero">{f.monto > 0 ? pesos(f.monto) : "Solo planta"}</td>
@@ -120,7 +166,8 @@ export default function ContratosAdhesion() {
                           <button
                             type="button"
                             className={`app-boton ${f.envio ? "" : "app-boton--primario"}`}
-                            disabled={trabajando !== null}
+                            disabled={trabajando !== null || !validado}
+                            title={validado ? undefined : "Primero la Unidad Jurídica genera y valida el contrato"}
                             aria-label={`Generar y enviar el contrato de ${f.folioProyecto}`}
                             onClick={() => enviar(f)}
                           >
@@ -140,6 +187,7 @@ export default function ContratosAdhesion() {
                   );
                 })}
               </tbody>
+              ))}
             </table>
           </div>
         </>

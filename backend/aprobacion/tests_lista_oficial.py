@@ -1,5 +1,5 @@
 # Pruebas de la lista oficial pública (HU-2.6-01) y el escenario completo,
-# todo con Restauración Hidrológico-Forestal. (El cierre y el padrón son del módulo 5: ver PENDIENTE_MODULO5.md)
+# todo con Restauración Hidrológico-Forestal. El escenario termina con la verificación final, el cierre y el Padrón.
 # Correr con: docker compose exec backend python manage.py test aprobacion
 from io import StringIO
 
@@ -17,7 +17,7 @@ class EscenarioYListaOficialTests(BaseRestauracion):
         salida = StringIO()
         call_command('escenario_completo', stdout=salida)
         self.assertIn('terminado: sí', salida.getvalue(), salida.getvalue())
-        s = Solicitud.objects.get(folio_proyecto__endswith='-E')
+        s = Solicitud.objects.get(correo__startswith='escenario-restauracion')  # el expediente del escenario
         pagado = sum(m.importe for m in s.ministraciones.filter(estado='PAGADA'))
         self.assertEqual(pagado, s.monto_aprobado)  # se pagó todo
         # HU-2.6-01: la lista pública no trae datos personales

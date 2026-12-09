@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { diagnosticoTecnicoDe, seccionesDeTablas } from "./documentos";
-import { planta, validarDiagnostico } from "./restauracion";
+import { avisoPtrfi, documentoPtrfi, planta, validarDiagnostico } from "./restauracion";
 
 // Misma forma que GET /api/diagnosticos/guia/
 const guia = {
@@ -81,3 +81,22 @@ describe("documentos PDF de Restauración", () => {
   });
 });
 
+
+describe("RO RHF 8.1.1.2 · PTRFI actualizado", () => {
+  const ptrfi = { solicitadas: 6, asignadas: 5, fechaLimite: "2026-12-15", entregado: false };
+
+  it("avisa el plazo y, vencido, la posible baja", () => {
+    expect(avisoPtrfi(null, "2026-12-09")).toBe("");
+    expect(avisoPtrfi(ptrfi, "2026-12-09")).toMatch(/asignaron 5 ha .* pidieron 6 ha: ajusta el PTRFI/);
+    expect(avisoPtrfi(ptrfi, "2026-12-16")).toMatch(/8\.1\.9 b num\. 4/);
+    expect(avisoPtrfi({ ...ptrfi, entregado: true }, "2026-12-16")).toMatch(/ya se entregó/);
+  });
+
+  it("toma el último PTRFI que subió la persona", () => {
+    const solicitud = { documentos: [
+      { tipo: "ptrfiActualizado", nombre: "v1.pdf" }, { tipo: "curp", nombre: "curp.pdf" }, { tipo: "ptrfiActualizado", nombre: "v2.pdf" },
+    ] };
+    expect(documentoPtrfi(solicitud).nombre).toBe("v2.pdf");
+    expect(documentoPtrfi({ documentos: [] })).toBeNull();
+  });
+});

@@ -60,8 +60,16 @@ def esquemas_de(solicitud):
         if hectareas is not None and hectareas <= 5:
             return [{'clave': 'UNICO', 'nombre': 'Pago único (5 ha o menos)', 'montos': [total]}]
     montos = _repartir(total, [70, 30])
-    # PENDIENTE (módulo 5, ver docs/restauracion/PENDIENTE_MODULO5.md): en RHF la segunda es "la parte
-    # proporcional del porcentaje realizado" (RO RHF 7.2) y sale de la verificación final (HU-5.2-01).
+    if clave == PROGRAMA_RHF:
+        # RO RHF 7.2: la segunda es el 30% "o en su caso la parte proporcional del porcentaje realizado". Si la
+        # Delegación ya verificó con ajuste (HU-5.2-01), el esquema nace ajustado; con 70% exacto no hay segunda.
+        from cierre.models import VerificacionFinal  # aquí adentro: cierre importa finanzas
+        verificacion = VerificacionFinal.objects.filter(solicitud=solicitud, resultado='CUMPLE',
+                                                        monto_final__isnull=False).first()
+        if verificacion is not None and verificacion.monto_final < total:
+            segunda = max(Decimal(0), verificacion.monto_final - montos[0])
+            return [{'clave': '70-30', 'nombre': f'70% y la parte proporcional de lo realizado ({float(verificacion.porcentaje):g}%)',
+                     'montos': [montos[0], segunda] if segunda > 0 else [montos[0]]}]
     return [{'clave': '70-30', 'nombre': 'Dos ministraciones (70% y 30%)', 'montos': montos}]
 
 
@@ -70,7 +78,7 @@ def esquemas_de(solicitud):
 class Ministracion(models.Model):
     """Una entrega del apoyo económico. El Comité las crea todas juntas al asignar el esquema (HU-4.1-01);
     después cada una avanza sola:
-      PROGRAMADA  → Servicios Ambientales integra los soportes de la solicitud de cheque y la turna (HU-4.1-02)
+      PROGRAMADA  → el Área Responsable del Programa integra los soportes de la solicitud de cheque y la turna (HU-4.1-02)
       EN_TRAMITE  → Finanzas emite el cheque o el depósito y registra la operación (HU-4.1-03)
       PAGADA      → la Ventanilla avisa a la persona que su pago está disponible (HU-4.1-04, notificada_el)"""
 
@@ -90,7 +98,7 @@ class Ministracion(models.Model):
     monto = models.DecimalField(max_digits=12, decimal_places=2)
     estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.PROGRAMADA)
     asignada_el = models.DateField(default=timezone.localdate)
-    # HU-4.1-02: Servicios Ambientales turnó la solicitud de cheque con sus soportes a Finanzas
+    # HU-4.1-02: el Área Responsable del Programa turnó la solicitud de cheque con sus soportes a Finanzas
     turnada_el = models.DateField(null=True, blank=True)
     # HU-4.1-03: la operación que registra Finanzas
     forma_pago = models.CharField(max_length=15, choices=FormaPago.choices, blank=True)
@@ -135,6 +143,9 @@ class Ministracion(models.Model):
         faltan = self.soportes_faltantes()
         if faltan:
             motivos.append('Faltan soportes: ' + ', '.join(faltan) + '.')
+        impedimento = impedimento_de_pago(solicitud)
+        if impedimento:
+            motivos.append(impedimento)
         clave = solicitud.convocatoria.programa.clave
         if clave == PROGRAMA_PEG and not solicitud.reportes.filter(tipo=Reporte.Tipo.PERIODICO).exists():
             # RO PEG 7.2.1: el apoyo se entrega "previa entrega de reportes mensuales"
@@ -155,6 +166,9 @@ class Ministracion(models.Model):
     def clean(self):
         if self.estado != self.Estado.PAGADA:
             return
+        impedimento = impedimento_de_pago(self.solicitud)
+        if impedimento:
+            raise ValidationError(impedimento)
         errores = {}
         if not self.forma_pago:
             errores['forma_pago'] = 'Elige si se pagó con cheque o por transferencia.'
@@ -182,12 +196,22 @@ class Ministracion(models.Model):
 
 
 def motivos_segunda_rhf(ministracion):
-    """RO RHF 10.1 t: la segunda ministración se tramita cuando el beneficiario avisa que terminó (informe final).
-    PENDIENTE (módulo 5, ver docs/restauracion/PENDIENTE_MODULO5.md): además pedía la verificación técnica final
-    en campo (RO 10.1 n), el monto ajustado y no pagar si hubo incumplimiento (RO 8.1.9 c)."""
-    if not ministracion.solicitud.reportes.filter(tipo=Reporte.Tipo.FINAL).exists():
-        return ['Falta el informe final del beneficiario (aviso de término, RO RHF 10.1 t).']
-    return []
+    """RO RHF 10.1 n, o y t: la segunda ministración se tramita después del aviso de término (informe final) y de la
+    verificación final en campo de la Delegación (HU-5.2-01), ya con el monto ajustado al porcentaje realizado
+    (RO 7.2; lo ajusta la verificación al firmarse). Si no cumple, no se paga y procede el reintegro (RO 8.1.9 c)."""
+    from cierre.models import VerificacionFinal  # aquí adentro: cierre importa finanzas
+    solicitud = ministracion.solicitud
+    verificacion = VerificacionFinal.objects.filter(solicitud=solicitud).first()
+    if verificacion is not None and verificacion.resultado != VerificacionFinal.Resultado.CUMPLE:
+        return [f'La verificación final no cumple ({verificacion.resultado_texto.lower()}): no se paga la segunda '
+                'ministración y procede el reintegro (RO RHF 8.1.9 c), que gestiona la Unidad Jurídica (HU-4.2-01). '
+                'Si la persona termina dentro del plazo, la Delegación puede registrar una nueva visita.']
+    motivos = []
+    if not solicitud.reportes.filter(tipo=Reporte.Tipo.FINAL).exists():
+        motivos.append('Falta el aviso de término de actividades del beneficiario (informe final, RO RHF 10.1 t).')
+    if verificacion is None:
+        motivos.append('Falta la verificación final en campo de la Delegación Regional (HU-5.2-01, RO RHF 10.1 n).')
+    return motivos
 
 
 def verificacion_ps(solicitud):
@@ -277,7 +301,7 @@ def asignar_esquema(solicitud, clave):
 # ---------- HU-4.1-02 · Soportes de la solicitud de cheque ----------
 
 class SoporteMinistracion(models.Model):
-    """Documentación comprobatoria que integra el Departamento de Servicios Ambientales para tramitar el pago.
+    """Documentación comprobatoria que integra el Área Responsable del Programa (RO RHF 10.1 l y o) para tramitar el pago.
     El contrato firmado y el estado de cuenta ya están en el expediente (HU-2.8-01 y HU-2.9-01): no se repiten.
     Por definir: la lista oficial de soportes; por ahora se piden la solicitud de cheque y el recibo."""
 
@@ -492,6 +516,118 @@ def bloqueo_de(correo, nombres, primer_apellido, segundo_apellido=''):
     )
     return (
         Reintegro.objects.filter(bloqueo=True)
+        .filter(Q(solicitud__correo__iexact=(correo or '').strip()) | mismo_nombre)
+        .select_related('solicitud').first()
+    )
+
+
+# ---------- N9 · Suspensión temporal y baja del programa (RO MFS 8.1.9) ----------
+
+class Sancion(models.Model):
+    """El Comité suspende o da de baja a una persona beneficiaria (servicio 4.2, N9).
+    SUSPENSION (8.1.9.1): los pagos se detienen hasta la fecha que fija el Comité para subsanar; si subsana,
+      se levanta; si no, procede la baja.
+    BAJA (8.1.9.2): la solicitud pasa a estado BAJA. Si la causa es un incumplimiento, la persona entra al
+      Listado de Personas Beneficiarias Incumplidas y no puede volver a postularse (RO 8.1.1.3, inelegibles a)
+      hasta que compruebe que cumplió; entonces se "levanta" (sale del listado) y su estado sigue en BAJA."""
+
+    class Tipo(models.TextChoices):
+        SUSPENSION = 'SUSPENSION', 'Suspensión temporal'
+        BAJA = 'BAJA', 'Baja del programa'
+
+    class Causa(models.TextChoices):
+        INFORMACION_FALSA = 'INFORMACION_FALSA', 'Información falsa o no veraz (8.1.9.1; 8.1.9.2 b y f)'
+        INCUMPLIMIENTO = 'INCUMPLIMIENTO', 'Incumplimiento de obligaciones o de las condiciones de elegibilidad (8.1.8; 8.1.9.2 a y g)'
+        CONFLICTO = 'CONFLICTO', 'Conflicto o litigio de propiedad, posesión o representación (8.1.9.2 c)'
+        DESVIO = 'DESVIO', 'Uso de los recursos para fines distintos (8.1.9.2 d)'
+        SIN_FIRMA = 'SIN_FIRMA', 'No firmó el contrato en 10 días hábiles o no entregó la documentación (8.1.9.2 e)'
+        DESISTIMIENTO = 'DESISTIMIENTO', 'Desistimiento por escrito (8.1.9.2 h)'
+        FALLECIMIENTO = 'FALLECIMIENTO', 'Fallecimiento sin aviso de la segunda persona beneficiaria en 30 días hábiles (8.1.9.2 i)'
+        VENTA_ILEGAL = 'VENTA_ILEGAL', 'Venta ilegal de producto forestal maderable (8.1.9.2 j)'
+        DOBLE_APOYO = 'DOBLE_APOYO', 'Otro programa con el mismo propósito en la misma área (8.1.9.2 k)'
+        SIN_ACTA = 'SIN_ACTA', 'Sin acta de elección de órganos de representación (8.1.9.2 l)'
+
+    # Bajas que no son incumplimiento: no meten a la persona al Listado de Incumplidas
+    SIN_BLOQUEO = {Causa.DESISTIMIENTO, Causa.FALLECIMIENTO}
+
+    solicitud = models.ForeignKey(Solicitud, on_delete=models.PROTECT, related_name='sanciones')
+    tipo = models.CharField(max_length=10, choices=Tipo.choices)
+    causa = models.CharField(max_length=20, choices=Causa.choices)
+    motivo = models.TextField()  # lo que se informa a la persona
+    determinacion = models.FileField(upload_to='sanciones/%Y/')  # acuerdo del Comité (PDF)
+    fecha = models.DateField(default=timezone.localdate)
+    hasta = models.DateField(null=True, blank=True)  # suspensión: plazo para subsanar que fija el Comité
+    levantada_el = models.DateField(null=True, blank=True)  # suspensión subsanada o salida del Listado de Incumplidas
+    nota_levantamiento = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ['-fecha', '-id']
+        verbose_name = 'sanción'
+        verbose_name_plural = 'sanciones'
+
+    def __str__(self):
+        return f'{self.get_tipo_display()} · {self.solicitud}'
+
+    @property
+    def vigente(self):
+        return self.levantada_el is None
+
+    @property
+    def bloquea(self):
+        """¿Deja a la persona en el Listado de Personas Beneficiarias Incumplidas?"""
+        return self.tipo == self.Tipo.BAJA and self.vigente and self.causa not in self.SIN_BLOQUEO
+
+    def clean(self):
+        if not self.solicitud_id:
+            return
+        errores = {}
+        if self._state.adding:
+            if self.solicitud.estado != Solicitud.Estado.BENEFICIARIO:
+                raise ValidationError('Solo se suspende o da de baja a personas beneficiarias en el programa.')
+            if (self.tipo == self.Tipo.SUSPENSION
+                    and self.solicitud.sanciones.filter(tipo=self.Tipo.SUSPENSION, levantada_el__isnull=True).exists()):
+                raise ValidationError('La persona ya tiene una suspensión vigente. Levántala o da de baja.')
+        if not (self.motivo or '').strip():
+            errores['motivo'] = 'Escribe el motivo que se le informará a la persona.'
+        if self.fecha and self.fecha > timezone.localdate():
+            errores['fecha'] = 'La fecha del acuerdo no puede ser posterior a hoy.'
+        if self.tipo == self.Tipo.SUSPENSION:
+            if not self.hasta:
+                errores['hasta'] = 'Fija hasta cuándo tiene para subsanar (periodo que determina el Comité, RO 8.1.9.1).'
+            elif self.fecha and self.hasta <= self.fecha:
+                errores['hasta'] = 'El plazo para subsanar debe ser posterior a la fecha del acuerdo.'
+        else:
+            self.hasta = None
+        if not self.determinacion:
+            errores['determinacion'] = 'Adjunta el acuerdo del Comité (PDF).'
+        elif not es_pdf(self.determinacion):
+            errores['determinacion'] = 'El acuerdo debe ser un PDF.'
+        if errores:
+            raise ValidationError(errores)
+
+
+def impedimento_de_pago(solicitud):
+    """Motivo por el que no se puede pagar (baja o suspensión vigente), o None."""
+    if solicitud.estado == Solicitud.Estado.BAJA:
+        return 'La persona fue dada de baja del programa: ya no se le paga (RO 8.1.9.2).'
+    suspension = solicitud.sanciones.filter(tipo=Sancion.Tipo.SUSPENSION, levantada_el__isnull=True).first()
+    if suspension:
+        return (f'El apoyo está suspendido desde el {suspension.fecha:%d/%m/%Y} (plazo para subsanar: '
+                f'{suspension.hasta:%d/%m/%Y}). Se paga cuando el Comité levante la suspensión (RO 8.1.9.1).')
+    return None
+
+
+def baja_que_bloquea(correo, nombres, primer_apellido, segundo_apellido=''):
+    """Baja vigente por incumplimiento de la misma persona (mismo correo o nombre completo), o None.
+    Es el Listado de Personas Beneficiarias Incumplidas (RO 8.1.1.3, inelegibles a)."""
+    mismo_nombre = Q(
+        solicitud__nombres__iexact=(nombres or '').strip(),
+        solicitud__primer_apellido__iexact=(primer_apellido or '').strip(),
+        solicitud__segundo_apellido__iexact=(segundo_apellido or '').strip(),
+    )
+    return (
+        Sancion.objects.filter(tipo=Sancion.Tipo.BAJA, levantada_el__isnull=True)
+        .exclude(causa__in=Sancion.SIN_BLOQUEO)
         .filter(Q(solicitud__correo__iexact=(correo or '').strip()) | mismo_nombre)
         .select_related('solicitud').first()
     )

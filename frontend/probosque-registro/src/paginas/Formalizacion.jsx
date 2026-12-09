@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { nombrePrograma } from "../datos/catalogos";
 import ZonaArchivo from "../componentes/ZonaArchivo";
 import { useAlmacen } from "../estado/Almacen";
-import { beneficiariosDe, numeroContrato, validarFormalizacion } from "../utilidades/contratos";
+import { beneficiariosDe, firmaTardia, numeroContrato, validarFormalizacion } from "../utilidades/contratos";
 import { fechaHora } from "../utilidades/documentos";
 import { PROGRAMA_PS, ultimoDiaHabilDeSeptiembre } from "../utilidades/plantaciones";
-import { fechaLarga, hoyISO } from "../utilidades/reglas";
 import "../componentes/FirmaContrato.css"; // .fc-huella
+import { fechaLarga, hoyISO } from "../utilidades/reglas";
 import "./Listados.css"; // misma tabla y resumen que los listados del Comité
 import "./Contratos.css";
 import "./Formalizacion.css";
@@ -18,17 +18,17 @@ import "./Formalizacion.css";
 export default function Formalizacion() {
   const { solicitudes, convocatorias, cargando, leerFormalizaciones, leerFirmas } = useAlmacen();
   const [formalizaciones, setFormalizaciones] = useState(null); // null = cargando
-  const [firmas, setFirmas] = useState({}); // { [idSolicitud]: firma electrónica del beneficiario }
+  const [firmas, setFirmas] = useState({}); // Plantaciones: { [idSolicitud]: firma con botón del beneficiario }
   const [abierta, setAbierta] = useState(null); // id de la solicitud que se está formalizando
   const [aviso, setAviso] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
     let vigente = true;
-    leerFirmas().then((f) => vigente && setFirmas(f)).catch(() => {}); // sin firmas se formaliza como antes
     leerFormalizaciones()
       .then((f) => vigente && setFormalizaciones(f))
       .catch((e) => vigente && (setFormalizaciones({}), setError(e.message)));
+    leerFirmas().then((f) => vigente && setFirmas(f)).catch(() => {}); // sin firmas se formaliza en papel
     return () => {
       vigente = false;
     };
@@ -97,7 +97,6 @@ export default function Formalizacion() {
                   <th scope="col">Folio de proyecto</th>
                   <th scope="col">Beneficiario</th>
                   <th scope="col">Contrato enviado</th>
-                  <th scope="col">Firma del beneficiario</th>
                   <th scope="col">Formalización</th>
                   <th scope="col"><span className="co-oculto">Acciones</span></th>
                 </tr>
@@ -120,19 +119,9 @@ export default function Formalizacion() {
                         <small>{fechaLarga(f.envio.fecha)}</small>
                       </td>
                       <td>
-                        {firmas[f.id] ? (
-                          <>
-                            <span className="app-etiqueta">Firmado</span>
-                            <small>{fechaHora(firmas[f.id].firmadoEn)}</small>
-                          </>
-                        ) : (
-                          <span className="app-etiqueta app-etiqueta--alerta">En firma</span>
-                        )}
-                      </td>
-                      <td>
                         {formalizacion ? (
                           <>
-                            <span className="app-etiqueta">Formalizado</span>
+                            <span className="app-etiqueta">Firmado el {fechaLarga(formalizacion.firmadoEl)}</span>
                             <small>Obligaciones hasta el {fechaLarga(formalizacion.fechaLimite)}</small>
                           </>
                         ) : (
@@ -172,6 +161,7 @@ function EditorFormalizacion({ fila, formalizacion, firma, onCancelar, onGuardad
   const [datos, setDatos] = useState({
     firmadoEl: formalizacion?.firmadoEl ?? "",
     fechaLimite: formalizacion?.fechaLimite ?? "",
+    causaFirmaTardia: formalizacion?.causaFirmaTardia ?? "",
   });
   const [archivo, setArchivo] = useState([]);
   const [errores, setErrores] = useState({});
@@ -197,12 +187,11 @@ function EditorFormalizacion({ fila, formalizacion, firma, onCancelar, onGuardad
 
   const guardar = async (e) => {
     e.preventDefault();
-    // Con firma electrónica la fecha y el PDF salen de la firma: solo se revisa la fecha límite
     const nuevos = validarFormalizacion(
       firma
         ? { ...datos, firmadoEl: firma.firmadoEn.slice(0, 10), contratoFirmado: true }
         : { ...datos, contratoFirmado: archivo[0] },
-      { envio: fila.envio.fecha, hoy, yaTieneArchivo: Boolean(formalizacion), tope }
+      { envio: fila.envio.fecha, hoy, yaTieneArchivo: Boolean(formalizacion), limiteFirma: fila.fechaLimiteFirma, tope }
     );
     setErrores(nuevos);
     if (Object.keys(nuevos).length) return;
@@ -211,7 +200,7 @@ function EditorFormalizacion({ fila, formalizacion, firma, onCancelar, onGuardad
     try {
       onGuardada(fila.id, await registrarFormalizacion(fila.id, {
         ...datos,
-        firmadoEl: firma ? "" : datos.firmadoEl, // con firma electrónica la fecha la pone Django
+        firmadoEl: firma ? "" : datos.firmadoEl, // con firma de botón la fecha la pone Django
         contratoFirmado: firma ? null : archivo[0] ?? null,
       }));
     } catch (e) {
@@ -241,21 +230,21 @@ function EditorFormalizacion({ fila, formalizacion, firma, onCancelar, onGuardad
             <dd>{fechaLarga(fila.envio.fecha)}</dd>
             {firma && (
               <>
-                <dt>Firmado electrónicamente</dt>
+                <dt>Firmó con el botón</dt>
                 <dd>{fechaHora(firma.firmadoEn)} · {firma.firmante}</dd>
                 <dt>Huella SHA-256</dt>
                 <dd className="fc-huella">{firma.huella}</dd>
-                <dt>PDF firmado</dt>
+                <dt>Contrato que firmó</dt>
                 <dd><a href={firma.contratoUrl} target="_blank" rel="noreferrer">{firma.contratoNombre}</a></dd>
               </>
             )}
-            {!firma && !formalizacion && (
+            {!firma && !formalizacion && fila.programa === PROGRAMA_PS && (
               <>
                 <dt>Firma</dt>
-                <dd>El beneficiario todavía no firma en el sistema. Puedes esperar a que firme o registrar una firma en papel.</dd>
+                <dd>La persona todavía no firma en el sistema. Puedes esperar a que firme o registrar una firma en papel.</dd>
               </>
             )}
-            {formalizacion && !firma && (
+            {formalizacion && (
               <>
                 <dt>Contrato firmado</dt>
                 <dd>
@@ -297,7 +286,7 @@ function EditorFormalizacion({ fila, formalizacion, firma, onCancelar, onGuardad
         <div className="fo-campos">
           {!firma && (
           <div className="app-campo">
-            <label htmlFor="fo-firmado">Fecha de firma del contrato (en papel)</label>
+            <label htmlFor="fo-firmado">Fecha de firma del contrato</label>
             <input
               id="fo-firmado"
               type="date"
@@ -307,6 +296,9 @@ function EditorFormalizacion({ fila, formalizacion, firma, onCancelar, onGuardad
               onChange={(e) => setDatos({ ...datos, firmadoEl: e.target.value })}
               aria-invalid={Boolean(errores.firmadoEl)}
             />
+            {fila.fechaLimiteFirma && (
+              <small className="fo-nota">Plazo para firmar: {fechaLarga(fila.fechaLimiteFirma)} (10 días hábiles, RO 8.1.9.2 e)</small>
+            )}
             {errores.firmadoEl && <small className="fo-error">{errores.firmadoEl}</small>}
           </div>
           )}
@@ -326,7 +318,7 @@ function EditorFormalizacion({ fila, formalizacion, firma, onCancelar, onGuardad
           </div>
           {!firma && (
           <div className="app-campo fo-ancho">
-            <label htmlFor="fo-contrato">Contrato firmado en papel y escaneado (PDF)</label>
+            <label htmlFor="fo-contrato">Contrato firmado (PDF)</label>
             <ZonaArchivo
               id="fo-contrato"
               archivos={archivo}
@@ -341,6 +333,20 @@ function EditorFormalizacion({ fila, formalizacion, firma, onCancelar, onGuardad
             />
             {errores.contratoFirmado && <small className="fo-error">{errores.contratoFirmado}</small>}
           </div>
+          )}
+          {firmaTardia(firmadoEl, fila.fechaLimiteFirma) && (
+            <div className="app-campo fo-ancho">
+              <label htmlFor="fo-causa">Causa justificada de la firma fuera de plazo</label>
+              <textarea
+                id="fo-causa"
+                rows={2}
+                value={datos.causaFirmaTardia}
+                onChange={(e) => setDatos({ ...datos, causaFirmaTardia: e.target.value })}
+                aria-invalid={Boolean(errores.causaFirmaTardia)}
+              />
+              <small className="fo-nota">Sin causa justificada procede la baja del programa (RO 8.1.9.2 e).</small>
+              {errores.causaFirmaTardia && <small className="fo-error">{errores.causaFirmaTardia}</small>}
+            </div>
           )}
         </div>
 

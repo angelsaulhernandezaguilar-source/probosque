@@ -23,6 +23,7 @@ from .plazos import sumar_dias_habiles
 DIAS_SUBSANACION = 5        # hábiles para entregar faltantes (RO Restauración; la RO de PEG no lo define)
 DIAS_AVISO_FALTANTES = 10   # naturales para notificar faltantes (RO PEG 10.1, fracc. VII)
 DIAS_DICTAMEN = 45          # hábiles para dictaminar (Convocatoria PEG, Base QUINTA, fracc. II)
+DIAS_FIRMA_CONTRATO = 10    # hábiles para firmar el contrato tras ser beneficiaria (RO MFS 8.1.9.2 e, RO PEG 10.1 XII)
 
 
 class Programa(models.Model):
@@ -103,6 +104,7 @@ class Solicitud(models.Model):
         JURIDICO_FAVORABLE = 'JURIDICO_FAVORABLE', 'Dictamen jurídico favorable'
         NO_FACTIBLE = 'NO_FACTIBLE', 'No factible'
         BENEFICIARIO = 'BENEFICIARIO', 'Beneficiario (aprobada por el Comité)'  # HU-2.5-01 listado definitivo
+        BAJA = 'BAJA', 'Baja del programa'  # N9 · RO MFS 8.1.9.2: la registra el Comité (finanzas.Sancion)
 
     # Máquina de estados: desde cada estado, a cuáles se puede pasar.
     # Es como el switch de un reducer: cualquier otro cambio se rechaza.
@@ -111,7 +113,7 @@ class Solicitud(models.Model):
         Estado.SUBSANACION: [Estado.RECIBIDA, Estado.NO_FACTIBLE],              # reenvía, o se desecha si vence el plazo
         Estado.EN_DICTAMEN: [Estado.JURIDICO_FAVORABLE, Estado.NO_FACTIBLE],    # HU-2.4-01 dictamen
         Estado.JURIDICO_FAVORABLE: [Estado.BENEFICIARIO],                       # HU-2.5-01 el Comité aprueba
-        Estado.BENEFICIARIO: [Estado.JURIDICO_FAVORABLE],                       # el Comité reabre el listado
+        Estado.BENEFICIARIO: [Estado.JURIDICO_FAVORABLE, Estado.BAJA],          # reabre el listado o da de baja
     }
 
     # null=True solo mientras se guarda por primera vez: el folio necesita el id (ver save()).
@@ -152,9 +154,6 @@ class Solicitud(models.Model):
     origen = models.CharField(max_length=10, choices=Origen.choices, default=Origen.EN_LINEA)
     estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.RECIBIDA)
     fecha_registro = models.DateField(default=timezone.localdate, editable=False)
-    # Fecha y hora exactas de recepción: desempatan el listado cuando dos solicitudes tienen el mismo puntaje
-    # (se atiende primero la que llegó antes, Convocatoria Base QUINTA: orden cronológico)
-    recibida_en = models.DateTimeField(default=timezone.now, editable=False, null=True)
     limite_subsanacion = models.DateField(null=True, blank=True)
     historial = models.JSONField(default=list, blank=True, editable=False)  # [{fecha, estado, nota}]
 
@@ -189,6 +188,33 @@ class Solicitud(models.Model):
                     f'La persona tiene un bloqueo por el reintegro pendiente de la solicitud {bloqueo.solicitud.folio}: '
                     'no puede presentar nuevas solicitudes. Acuda a la Unidad Jurídica de PROBOSQUE.'
                 )
+        # FO-PB-501B, III: se pide UN concepto, a) estudios técnicos o b) certificación FSC, no los dos.
+        # Solo al registrar: las solicitudes anteriores a esta regla se quedan como están.
+        if self._state.adding and self.convocatoria_id and self.convocatoria.programa.clave == PROGRAMA_MFS:
+            datos = self.datos_programa or {}
+            if datos.get('estudiosTecnicos') and datos.get('certificacionesFsc'):
+                raise ValidationError({'datos_programa': 'Elige solo un concepto de apoyo: a) Estudios técnicos '
+                                                         'forestales o b) Certificación internacional FSC, no los dos.'})
+        # RO MFS 8.1.1.3, inelegibles: baja por incumplimiento (Listado de Personas Beneficiarias Incumplidas),
+        # apoyo de CONAFOR con el mismo propósito y haber sido beneficiaria antes para la misma modalidad
+        if self._state.adding:
+            from finanzas.models import baja_que_bloquea
+            baja = baja_que_bloquea(self.correo, self.nombres, self.primer_apellido, self.segundo_apellido)
+            if baja:
+                raise ValidationError(
+                    f'La persona está en el Listado de Personas Beneficiarias Incumplidas por la baja de la solicitud '
+                    f'{baja.solicitud.folio}: no puede presentar nuevas solicitudes (RO 8.1.1.3, inelegibles a).'
+                )
+        if self._state.adding and self.convocatoria_id and self.convocatoria.programa.clave == PROGRAMA_MFS:
+            datos = self.datos_programa or {}
+            if datos.get('apoyoConafor') == 'Sí':
+                raise ValidationError({'datos_programa': 'El predio ya recibe apoyos de CONAFOR con el mismo propósito: '
+                                                         'no es elegible (RO MFS 8.1.1.3, inelegibles e).'})
+            repetida = beneficiaria_anterior_mfs(self)
+            if repetida:
+                raise ValidationError({'datos_programa': f'Ya fuiste persona beneficiaria del programa para '
+                                                         f'"{repetida[1]}" (solicitud {repetida[0]}): no se apoya dos '
+                                                         f'veces la misma modalidad (RO MFS 8.1.1.3, inelegibles c).'})
         # RO MFS 7.2: el monto sale de la tabla; si la solicitud no encaja en ninguna modalidad, no se registra
         if self.convocatoria_id and self.convocatoria.programa.clave == PROGRAMA_MFS:
             try:
@@ -281,6 +307,14 @@ class Solicitud(models.Model):
     def fecha_limite_dictamen(self):
         """Fecha máxima para emitir los dictámenes técnico y jurídico (45 días hábiles)."""
         return sumar_dias_habiles(self.fecha_registro, DIAS_DICTAMEN)
+
+    @property
+    def fecha_limite_firma(self):
+        """Último día para firmar el contrato de adhesión: 10 días hábiles después de que el Comité la aprobó
+        (la notificación de ser beneficiaria). Firmar después sin causa justificada es causa de baja."""
+        if not self.fecha_aprobacion_comite:
+            return None
+        return sumar_dias_habiles(self.fecha_aprobacion_comite, DIAS_FIRMA_CONTRATO)
 
     # ---------- Cambios de estado ----------
 
@@ -396,6 +430,45 @@ class Solicitud(models.Model):
             self.cambiar_estado(self.Estado.RECIBIDA, nota)
 
 
+def folios_de_proyecto(convocatoria, cuantos):
+    """HU-2.5-01: los siguientes `cuantos` folios de proyecto del programa y ejercicio: ['MFS-2026-P013', ...].
+    El consecutivo sigue desde el más alto que ya exista, aunque sea de otra convocatoria del mismo programa y
+    año: así dos convocatorias de MFS 2026 nunca reparten el mismo P001 (el folio es único en la base)."""
+    prefijo = f'{convocatoria.programa.siglas}-{convocatoria.ejercicio}-P'
+    usados = Solicitud.objects.filter(folio_proyecto__startswith=prefijo).values_list('folio_proyecto', flat=True)
+    ultimo = max((int(f[len(prefijo):]) for f in usados if f[len(prefijo):].isdigit()), default=0)
+    return [f'{prefijo}{n:03d}' for n in range(ultimo + 1, ultimo + 1 + cuantos)]
+
+
+def modalidades_mfs(datos):
+    """Estudios técnicos y certificaciones que pidió una solicitud de MFS."""
+    def lista(campo):
+        valor = (datos or {}).get(campo) or []
+        return valor if isinstance(valor, list) else [valor]
+    return set(lista('estudiosTecnicos')) | set(lista('certificacionesFsc'))
+
+
+def beneficiaria_anterior_mfs(solicitud):
+    """(folio, modalidad) si la misma persona (mismo correo o nombre completo) ya fue beneficiaria de MFS en otra
+    convocatoria para alguna de las modalidades que pide ahora; si no, None. RO MFS 8.1.1.3, inelegibles c)."""
+    pide = modalidades_mfs(solicitud.datos_programa)
+    if not pide:
+        return None
+    misma_persona = models.Q(correo__iexact=(solicitud.correo or '').strip()) | models.Q(
+        nombres__iexact=(solicitud.nombres or '').strip(),
+        primer_apellido__iexact=(solicitud.primer_apellido or '').strip(),
+        segundo_apellido__iexact=(solicitud.segundo_apellido or '').strip(),
+    )
+    anteriores = (Solicitud.objects.filter(misma_persona, convocatoria__programa__clave=PROGRAMA_MFS,
+                                           estado__in=[Solicitud.Estado.BENEFICIARIO, Solicitud.Estado.BAJA])
+                  .exclude(convocatoria_id=solicitud.convocatoria_id).order_by('id'))
+    for anterior in anteriores:
+        comunes = pide & modalidades_mfs(anterior.datos_programa)
+        if comunes:
+            return anterior.folio, sorted(comunes)[0]
+    return None
+
+
 class Documento(models.Model):
     """HU-1.2-01 y HU-1.3-01: archivos de la solicitud (requisitos y polígono SIG en KML o Shapefile)."""
 
@@ -405,6 +478,9 @@ class Documento(models.Model):
     fecha_carga = models.DateTimeField(auto_now_add=True)
 
     TIPO_POLIGONO = 'validacionSig'  # id del campo "Validación de polígonos (SIG)" en React
+    # RO RHF 8.1.1.2 (último párrafo): PTRFI ajustado a la superficie asignada. Se entrega ya como persona
+    # beneficiaria, para elaborar el contrato (HU-2.7-01); es el único documento que entra después del cotejo.
+    TIPO_PTRFI_ACTUALIZADO = 'ptrfiActualizado'
 
     def __str__(self):
         return f'{self.tipo} · {self.solicitud}'
@@ -414,7 +490,12 @@ class Documento(models.Model):
         # ya en dictamen, los documentos quedan fijos.
         editables = [Solicitud.Estado.RECIBIDA, Solicitud.Estado.SUBSANACION]
         if self.solicitud_id and self._state.adding and self.solicitud.estado not in editables:
-            raise ValidationError('El expediente ya pasó el cotejo: no se le pueden agregar documentos.')
+            ptrfi = (self.tipo == self.TIPO_PTRFI_ACTUALIZADO and self.solicitud.estado == Solicitud.Estado.BENEFICIARIO
+                     and self.solicitud.convocatoria.programa.clave == 'restauracion')
+            if not ptrfi:
+                raise ValidationError('El expediente ya pasó el cotejo: no se le pueden agregar documentos.')
+            if not str(self.archivo.name).lower().endswith('.pdf'):
+                raise ValidationError({'archivo': 'El PTRFI actualizado debe ser un PDF.'})
         # HU-1.3-01: si es el polígono, se revisa que GDAL lo pueda leer ANTES de guardarlo
         if self.tipo == self.TIPO_POLIGONO and self.archivo and not self.archivo._committed:
             try:

@@ -86,6 +86,7 @@ export function beneficiariosDe(convocatorias, solicitudes) {
         monto: s.montoAprobado ?? 0,
         folioProyecto: s.folioProyecto,
         fecha: s.fechaAprobacionComite,
+        fechaLimiteFirma: s.fechaLimiteFirma ?? null,
         solicitud: s,
         fechas: {
           ventanilla: fechaDeEstado(s, ESTADOS.EN_DICTAMEN),
@@ -96,6 +97,25 @@ export function beneficiariosDe(convocatorias, solicitudes) {
       };
     })
     .sort((a, b) => a.folioProyecto.localeCompare(b.folioProyecto));
+}
+
+// Agrupa las filas de beneficiarios por convocatoria: la más reciente primero (por fecha de apertura; si abren
+// el mismo día, por programa) y dentro de cada una el orden que ya traen (folio de proyecto).
+// → [{ convocatoria, filas }]. Una fila sin convocatoria conocida va en un grupo con convocatoria null, al final.
+export function porConvocatoria(filas, convocatorias) {
+  const grupos = new Map();
+  for (const f of filas) {
+    if (!grupos.has(f.convocatoriaId)) {
+      grupos.set(f.convocatoriaId, { convocatoria: convocatorias.find((c) => c.id === f.convocatoriaId) ?? null, filas: [] });
+    }
+    grupos.get(f.convocatoriaId).filas.push(f);
+  }
+  const apertura = (g) => String(g.convocatoria?.fechaApertura ?? "");
+  return [...grupos.values()].sort(
+    (a, b) =>
+      apertura(b).localeCompare(apertura(a)) ||
+      String(a.convocatoria?.programa ?? "").localeCompare(String(b.convocatoria?.programa ?? ""))
+  );
 }
 
 // Datos del contrato que genera el Comité. Si la Unidad Jurídica ya lo trabajó en su pantalla
@@ -124,8 +144,12 @@ export const documentoContrato = (fila, { convocatorias, contratos, hoy, firma =
 // Revisa lo que captura la Instancia Ejecutora; son las mismas reglas que Formalizacion.clean() en Django.
 //   envio: fecha (AAAA-MM-DD) en que se mandó el contrato · hoy: fecha de hoy · yaTieneArchivo: corrección
 // Devuelve { campo: mensaje }; vacío = todo bien. Las fechas ISO se comparan como texto sin problema.
+// limiteFirma: 10 días hábiles después de la aprobación; si se firmó después, se pide la causa (RO 8.1.9.2 e)
 // tope: último día permitido para la fecha límite (Plantaciones: último día hábil de septiembre, RO PS 7.2)
-export function validarFormalizacion({ firmadoEl, fechaLimite, contratoFirmado }, { envio, hoy, yaTieneArchivo = false, tope = "" }) {
+export function validarFormalizacion(
+  { firmadoEl, fechaLimite, contratoFirmado, causaFirmaTardia = "" },
+  { envio, hoy, yaTieneArchivo = false, limiteFirma = null, tope = "" }
+) {
   const errores = {};
   if (!firmadoEl) errores.firmadoEl = "Captura la fecha en que se firmó el contrato.";
   else if (firmadoEl > hoy) errores.firmadoEl = "La fecha de firma no puede ser posterior a hoy.";
@@ -136,5 +160,11 @@ export function validarFormalizacion({ firmadoEl, fechaLimite, contratoFirmado }
     errores.fechaLimite = "En Plantaciones Sustentables las actividades concluyen a más tardar el último día hábil de septiembre.";
   }
   if (!contratoFirmado && !yaTieneArchivo) errores.contratoFirmado = "Adjunta el contrato firmado en PDF.";
+  if (firmaTardia(firmadoEl, limiteFirma) && !causaFirmaTardia.trim()) {
+    errores.causaFirmaTardia = "Se firmó después de los 10 días hábiles: escribe la causa justificada (RO 8.1.9.2 e).";
+  }
   return errores;
 }
+
+// ¿Se firmó después del plazo de 10 días hábiles? (fechas AAAA-MM-DD se comparan como texto)
+export const firmaTardia = (firmadoEl, limiteFirma) => Boolean(firmadoEl && limiteFirma && firmadoEl > limiteFirma);

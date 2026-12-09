@@ -8,13 +8,16 @@ Hidrológico-Forestal. El punto de partida es el `main` del equipo después del 
 Documentos relacionados:
 
 - `docs/restauracion/README.md`: cada regla de las RO, convertida en mecanismo y su justificación.
-- `docs/restauracion/HISTORIAS_RHF.md`: lista depurada de historias de usuario, con la nueva HU-2.2-02.
+- `docs/restauracion/HISTORIAS_RHF.md`: lista depurada de historias de usuario.
 - `docs/FLUJO_Y_HISTORIAS.md`: flujo de principio a fin y concordancia HU por HU.
 
-> ⚠️ **Módulo 5 en espera.** La verificación final (HU-5.2-01), el cierre (HU-5.1-01), el padrón (HU-5.3-01) y el
-> informe estadístico **se quitaron** para no chocar con la app `cierre` que hizo otro integrante en la rama
-> `formularios`. Lo que este documento dice de ellos describe lo que había y hay que volver a poner:
-> **[PENDIENTE_MODULO5.md](PENDIENTE_MODULO5.md)** tiene la lista y la copia del código.
+> 🧹 **Depuración contra las RO y las HU (diciembre de 2026).** Se quitó todo lo de Restauración que no sale de
+> la RO RHF 2026 ni de `Historias_de_usuario.pdf` (menos el trazo de la poligonal en el mapa). Detalle en la
+> sección 8. Lo que este documento cuenta de esas piezas es historia: ya no están en el código.
+
+> ✅ **Módulo 5 de vuelta (sección 9).** La verificación final, el cierre y el padrón de Restauración ya están sobre
+> la app `cierre` del `main` del equipo. Lo que las secciones 1 a 8 cuentan del módulo 5 "propio" es historia: el
+> código actual es el de la sección 9.
 
 **Idea central.** Las RO de Restauración piden cosas físicas, como ir al predio, medir la superficie o revisar
 escrituras. El sistema no puede hacerlas, pero sí **obliga a que cada paso quede registrado**: una lista Sí/No
@@ -68,8 +71,7 @@ se cumple, y siempre dice por qué y quién sigue**.
 ### 2.2 Plazos y estados
 - **Desechar por plazo vencido (HU-2.1-01, RO 8.1.1.2):** si el solicitante no subsana a tiempo, la ventanilla la
   pasa a *No factible* con un botón que solo se habilita cuando vence el plazo.
-- **Hora de recepción (`Solicitud.recibida_en`):** desempata el listado cuando dos solicitudes tienen el mismo
-  puntaje. Primero se atiende la que llegó antes (Convocatoria, Base QUINTA: orden cronológico).
+
 
 ### 2.3 Tabla de validaciones
 | Regla (RO RHF) | Dónde vive | Qué pasa si no se cumple |
@@ -114,8 +116,8 @@ se cumple, y siempre dice por qué y quién sigue**.
   Un polígono **más grande** que lo declarado no se avisa: es normal que el predio completo sea mayor que lo que se pide apoyar.
   Las RO no rechazan solas por esta diferencia; el rechazo solo llega si no se subsana o si no cumple los criterios de selección.
 
-### HU-2.2-02 · Diagnóstico técnico en campo (HU nueva) · rol **Técnico de campo**
-Pantalla **Visitas de campo**. Hay un técnico por delegación (`campo.<delegacion>@probosque.test`) y solo ve sus
+### HU-2.2-01 · Visita de campo · rol **Delegación Regional**
+Pantalla **Visitas de campo** en la cuenta de cada Delegación (`delegacion.<delegacion>@probosque.test`); solo ve sus
 predios.
 
 - **Poligonal**, de dos formas:
@@ -155,12 +157,12 @@ predios.
 
 ### HU-2.5-01 · Comité y listados
 - **Comité con dos cuentas:** Secretaría Técnica (`comite@`, arma y aprueba el listado) y **Presidencia**
-  (`presidente@`, consulta resultados, beneficiarios y nómina). Hubo una cola de votos con tres Vocales, pero **se
+  (`presidente@`, consulta resultados y beneficiarios). Hubo una cola de votos con tres Vocales, pero **se
   quitó** (migración `aprobacion/0013_sin_cola_del_comite.py`): las HU no piden vocales y la cola atoraba el listado
   mientras faltara un voto.
 - **Listado:**
   - desglose del puntaje por criterio;
-  - orden por puntaje y, si hay empate, por **fecha y hora** de recepción (etiqueta "Desempate");
+  - orden por puntaje de priorización (RO 8.1.2); si empatan queda el orden de recepción;
   - reparto del techo presupuestal: lo que cabe se aprueba y lo que no pasa a lista de espera;
   - el monto sale de la tabla de las RO.
 
@@ -169,9 +171,8 @@ predios.
 
 ### HU-2.7-01 y HU-2.8-01 · Contrato y firma
 - Cláusulas del contrato de RHF con sus numerales (`datos/clausulasContrato.js`) y obligaciones por programa.
-- **Firma electrónica simple:** el beneficiario marca "He leído y acepto" y firma con un botón. Se guardan la fecha,
-  la hora, el PDF y una **huella SHA-256**. Estados *En firma* y *Firmado*.
-- La formalización toma la fecha y el PDF de esa firma. La firma en papel sigue disponible.
+- **Firma en papel** (RO 10.1 k: el contrato se requisita a través de la Delegación para su firma y sello). La
+  Formalización registra la fecha de esa firma y el contrato firmado escaneado (HU-2.8-01).
 
 ### HU-3.1-01 · Reporte de cumplimiento
 - **Formato simple:** el beneficiario llena campos y el sistema genera el PDF del reporte.
@@ -180,12 +181,13 @@ predios.
 - Tope de plantas por hectárea (RO 10.1 s). Sin vale en modalidad uno.
 
 ### HU-4.1-01 a HU-4.1-04 · Ministraciones y pagos
-- **Nómina:** todas las ministraciones con su estado y comprobante.
-- **Solicitud de cheque y recibo** generados en PDF con un clic. Comprobante de pago generado si no se adjunta.
+- **Nómina** (solo Finanzas, HU-4.1-03 "consultar las ministraciones"): todas las ministraciones con su estado y comprobante.
+- **Solicitud de cheque y recibo** generados en PDF con un clic (HU-4.1-02). El comprobante de pago lo adjunta
+  Finanzas: es el del banco, el sistema no lo inventa.
 - **Pagos disponibles:** aviso uno por uno o "Avisar a todos", con el comprobante a la vista.
 - La **segunda ministración** se ajusta o se cancela según la verificación final.
 
-### HU-5.2-01 · Verificación técnica final · rol **Técnico de campo**
+### HU-5.2-01 · Verificación técnica final · rol **Delegación Regional**
 - Requiere el contrato formalizado y el **informe final** del beneficiario (aviso de término, RO 10.1 t). Si falta
   algo, dice qué: el contrato de Jurídica o la formalización.
 - Se captura: superficie trabajada (no más de la contratada), lista Sí/No con fundamentos y fotos.
@@ -208,7 +210,7 @@ predios.
   (`CARPETAS` y `carpetasDe(rol)`), con el numeral de la RO en cada carpeta. Regla: un rol abre la carpeta si la RO
   le pide generarla, revisarla o usarla para su siguiente paso.
 
-| Carpeta | Ventanilla | Campo | Área Técnica | Jurídica | Vivero | Servicios | Finanzas | Supervisión* |
+| Carpeta | Delegación | Campo (ya no existe) | Área Técnica | Jurídica | Vivero | Servicios | Finanzas | Supervisión* |
 |---|---|---|---|---|---|---|---|---|
 | 01 Solicitud y documentos (10.1 c, b) | ✔ | ✔ | ✔ | ✔ | | | | ✔ |
 | 02 Cotejo en ventanilla (10.1 c, d, e) | ✔ | | ✔ | ✔ | | | | ✔ |
@@ -224,15 +226,16 @@ predios.
 | 12 Reintegros (10.1 b; 9.4.3 d, e) | | | | ✔ | | | ✔ | ✔ |
 | 13 Historial | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
 
-  \* Supervisión = Secretaría Técnica del Comité, Dirección General y Órgano Interno de Control.
+  \* Supervisión = Secretaría Técnica del Comité y Dirección General. La columna "Campo" quedó dentro de
+  "Delegación" al quitar el rol técnico de campo.
 - **Carpeta raíz "Expediente completo (de inicio a fin)":** la tienen los roles que ven las 13 carpetas. Muestra todas
   las subcarpetas seguidas, en el orden del trámite, como un solo expediente. Es la vista para el profesor.
-- **Cuenta del profesor:** `control@probosque.test` (rol nuevo `control`, "Órgano Interno de Control (consulta)",
-  invitado del Comité según RO 9.4.1 d num. 3). Solo consulta: su menú es Convocatorias y Expedientes, y entra
-  directo a la lista de expedientes.
+- **Para el profesor:** `comite@probosque.test`. La Secretaría Técnica del Comité es la Instancia Ejecutora que
+  "consolida el expediente comprobatorio" (HU-5.1-01), así que ve la carpeta "Expediente completo". (Hubo una
+  cuenta `control@` del Órgano Interno de Control: se quitó porque ninguna HU le da funciones.)
 - **Menú "Expedientes"** (`/#/expedientes`) con buscador (folio, nombre, municipio o correo) y filtros de programa y
   estado (`ROLES_EXPEDIENTE` en `datos/usuarios.js`). **No** lo tienen la persona beneficiaria (ve lo suyo en "Mis
-  solicitudes") ni la Presidencia del Comité. La ventanilla y el técnico de campo solo ven su delegación.
+  solicitudes") ni la Presidencia del Comité. La Delegación solo ve su delegación.
 - El expediente **se actualiza** cada vez que se abre y con el botón "Actualizar". Las carpetas de etapas que no han
   llegado dicen qué las va a llenar ("Se llena cuando…").
 - **Límite honesto:** el filtro por carpetas vive en React. La API sigue abierta (`AllowAny`, decisión del equipo; la
@@ -241,7 +244,7 @@ predios.
 ### Purga de historias
 - **Se quitaron HU-5.4-01 y HU-5.5-01** (certificado de graduación): la RO RHF 8.2 define la graduación como "dar
   por concluido" el apoyo y no prevé certificado.
-- **Se agregó HU-2.2-02** (técnico de campo).
+- ~~Se agregó HU-2.2-02 (técnico de campo)~~: se quitó en la depuración; la visita es de la Delegación (HU-2.2-01).
 - Resultado: **27 HU de Restauración, 26 completas y 1 a medias** (5.3-01, formato del padrón).
 
 ---
@@ -262,20 +265,20 @@ predios.
 ### Apps y modelos nuevos
 | App | Modelo | Para qué |
 |---|---|---|
-| `aprobacion` | `DiagnosticoTecnico`, `SuperficieConcepto`, `EvidenciaDiagnostico` | Visita de campo (HU-2.2-02) |
-| `aprobacion` | `FirmaContrato` | Firma electrónica del contrato |
+| `aprobacion` | `DiagnosticoTecnico`, `SuperficieConcepto`, `EvidenciaDiagnostico` | Visita de campo (HU-2.2-01) |
+| ~~`aprobacion`~~ | ~~`FirmaContrato`~~ | Firma electrónica del contrato (se quitó) |
 | `aprobacion` | `ZonaEspecial` | Capas del SIG (HU-2.2-01) |
 | `cierre` (**app nueva**) | `VerificacionFinal`, `EvidenciaVerificacion` | Verificación final con firma (HU-5.2-01) |
 | ~~`RevisionComite`~~ | — | Cola del Comité (se quitó) |
 | `cierre` | `CierreExpediente` | Cierre e informe (HU-5.1-01) |
 
-Campos nuevos en `Solicitud`: `recibida_en` (hora de recepción) y `origen` (en línea o ventanilla).
+Campos nuevos en `Solicitud`: `origen` (en línea o ventanilla). `recibida_en` (hora de recepción) se agregó y se quitó.
 
 ### Migraciones (se aplican con `migrate`)
 | App | Migraciones |
 |---|---|
-| `registro` | `0007_hora_de_recepcion`, `0008_origen_de_la_solicitud` |
-| `aprobacion` | `0008_diagnostico_tecnico`, `0009_firma_contrato`, `0010_diagnostico_capas_y_desviaciones`, `0011_zonas_especiales` |
+| `registro` | `0007_hora_de_recepcion`, `0008_origen_de_la_solicitud`, `0009_sin_hora_de_recepcion` |
+| `aprobacion` | `0008_diagnostico_tecnico`, `0009_firma_contrato`, `0010_diagnostico_capas_y_desviaciones`, `0011_zonas_especiales`, `0012_cola_del_comite`, `0013_sin_cola_del_comite`, `0014_sin_firma_electronica` |
 | `cierre` | `0001_initial`, `0002_comite_y_cierre`, `0003_firma_de_la_verificacion` |
 
 ### Rutas nuevas de la API
@@ -283,7 +286,7 @@ Campos nuevos en `Solicitud`: `recibida_en` (hora de recepción) y `origen` (en 
 |---|---|
 | `/api/diagnosticos/`, `/guia/`, `/registrar/` | Visita de campo, zonas que toca el predio |
 | `/api/dictamenes/evaluacion-tecnica/`, `/evaluacion-juridica/` | Listas de criterios de RHF ya contestadas en lo automático |
-| `/api/firmas-contrato/mia/` | Firma del contrato por el beneficiario |
+| ~~`/api/firmas-contrato/mia/`~~ | Firma del contrato por el beneficiario (se quitó) |
 | `/api/verificaciones-finales/` | Verificación final y firma del acta |
 | ~~`/api/comite/cola/`~~ | Cola del Comité (se quitó) |
 | `/api/cierres/cerrar/`, `/pendientes/`, `/padron/`, `/estadisticas/` | Cierre, padrón CSV y estadísticas |
@@ -291,7 +294,7 @@ Campos nuevos en `Solicitud`: `recibida_en` (hora de recepción) y `origen` (en 
 
 ### Pantallas nuevas (React)
 `DiagnosticoCampo`, `VerificacionFinal`, `ColaComite`, `CierreExpedientes`, `Expediente`, `ListaOficial`, `Nomina`,
-y los componentes `FirmaContrato` y `EditorPoligono`. Además se cambiaron Recepción, Listados, Dictámenes,
+y el componente `EditorPoligono` (`FirmaContrato` se quitó). Además se cambiaron Recepción, Listados, Dictámenes,
 Formalización, Pagos y Estatus.
 
 ### Comandos
@@ -304,22 +307,20 @@ Formalización, Pagos y Estatus.
 ### Cuentas de prueba (contraseña `probosque2026`)
 | Cuenta | Para qué |
 |---|---|
-| `delegacion.amecameca@` | Ventanilla |
-| `campo.amecameca@` | Técnico de campo |
+| `delegacion.amecameca@` | Ventanilla y visitas de campo |
 | `tecnico@` | Área Técnica |
 | `juridico@` | Unidad Jurídica |
 | `comite@` | Secretaría Técnica del Comité |
 | `presidente@` | Presidencia del Comité |
-| `servicios@` | Servicios Ambientales |
+| `servicios@` | Área Responsable del Programa (solicitud de pago; la HU-4.1-02 la llama "Servicios Ambientales") |
 | `finanzas@` | Finanzas |
 | `vivero@` | Viveros |
-| `control@` | Órgano Interno de Control: consulta del expediente completo (para el profesor) |
 
 Todas terminan en `@probosque.test`. El beneficiario del escenario es `escenario-restauracion-1@datos-prueba.mx`.
 
 ### Pruebas automáticas
-- Backend: **137 pruebas** (`registro aprobacion seguimiento finanzas cierre`).
-- Frontend: **122 pruebas** (`npx vitest run`).
+- Backend: **126 pruebas** (`registro aprobacion seguimiento finanzas`; las de `cierre` esperan al módulo 5).
+- Frontend: **120 pruebas** (`npx vitest run`).
 - Todas pasan.
 
 ---
@@ -329,7 +330,7 @@ Todas terminan en `@probosque.test`. El beneficiario del escenario es `escenario
   el Comité.
 - **Capas oficiales:** áreas elegibles, ANP y Bosque de Agua no las tenemos; hoy se usa una capa ficticia.
 - **Formato del Padrón Único:** las RO no lo definen; se exporta en CSV.
-- **Firma electrónica:** es simple (botón y huella), no la e.firma del SAT.
+- **Firma del acta de verificación (HU-5.2-01):** es simple (botón y huella), no la e.firma del SAT.
 - **Protección de datos personales (N10):** sigue fuera de alcance; la API está abierta por decisión del equipo.
 - **Registrar la devolución de un reintegro:** hoy se quita el bloqueo en el admin.
 
@@ -345,3 +346,66 @@ docker compose exec backend python manage.py escenario_completo
 cd frontend/probosque-registro && npm install && npm run dev
 ```
 Luego se abre http://localhost:5173 y se entra con las cuentas de la sección 5.
+
+---
+
+## 8. Depuración contra las RO y las HU
+
+Regla: se queda lo que sale de la **RO RHF 2026** o de **`docs/analisis/Historias_de_usuario.pdf`**. Lo demás se
+quitó, salvo el trazo de la poligonal en el mapa (lo pidió Saul).
+
+| Se quitó | Por qué | Qué queda en su lugar |
+|---|---|---|
+| Firma electrónica del contrato (botón "Firmar", huella SHA-256, estados *En firma* / *Firmado*, `FirmaContrato`, `/api/firmas-contrato/`) | RO 10.1 k: el contrato se firma y sella a través de la Delegación. La HU-2.8-01 solo pide registrar las firmas | Formalización: fecha de la firma en papel + contrato firmado escaneado (como en el `main` del equipo) |
+| Rol **Técnico de campo** (`campo.<delegacion>@`) y la HU-2.2-02 inventada | La HU-2.2-01 dice "Como **Delegación Regional** o Área Técnica…"; RO 10.1 c y f: las Delegaciones levantan la poligonal | La pantalla **Visitas de campo** (con el mapa) pasa a la cuenta de la Delegación |
+| Rol **Órgano Interno de Control** (`control@`) | La RO lo nombra invitado del Comité, pero ninguna HU le da funciones | El profesor usa `comite@` (Instancia Ejecutora, HU-5.1-01: consolida el expediente) |
+| Desempate por **fecha y hora** (`recibida_en`, etiqueta "Desempate") | La RO RHF no lo define (el orden cronológico es de otra convocatoria) | Orden por puntaje (RO 8.1.2); empates en orden de recepción, como en el `main` |
+| Comprobante de pago **generado** y referencia propuesta | HU-4.1-03 pide registrar la operación real; el comprobante lo da el banco | Finanzas adjunta el comprobante (como en el `main`) |
+| Nómina para Presidencia y Comité | Ninguna HU les pide consultar pagos | Nómina solo para Finanzas (HU-4.1-03) |
+
+**Revisión de las HU contra las RO RHF.** 17 historias tenían el rol o el plazo distinto a las RO (por ejemplo, el
+vale de planta decía 30 días y la RO RHF 8.1.7 e dice 15 hábiles; el contrato lo elabora el Área Responsable, no
+Jurídica, RO 10.1 j y k). Los textos corregidos y lo que queda por decidir están en
+[HISTORIAS_RHF.md](HISTORIAS_RHF.md#revisión-de-roles-y-plazos-contra-las-ro-rhf).
+
+**Se quedó** porque tiene fundamento: monto por hectárea (7.2), diagnóstico con cobertura, sobrevivencia y plantas
+por ha (8.1.1.1, 10.1 s), capas del SIG (HU-2.2-01, 8.1.2 i), dictámenes con listas Sí/No (8.1.1.1, 8.1.1.2),
+puntaje de priorización (8.1.2; los pesos iguales son "por definir"), desechar por plazo (8.1.1.2), registro en
+ventanilla (HU-1.2-02), lista oficial sin datos personales (HU-2.6-01), cláusulas del contrato (HU-2.7-01),
+reporte con formato (HU-3.1-01), vale con tope de plantas (HU-3.3-01, 10.1 i y s), solicitud de cheque y recibo
+(HU-4.1-02), Presidencia del Comité (RO 9.4.1) y el expediente en carpetas (las HU piden "consultar el expediente").
+Las mejoras de pantalla (máscaras, colores de delegaciones, contadores del menú) no son reglas: no cambian el trámite.
+
+**Para decidir (Saul):** el aviso de "polígono 20 % más chico que lo declarado" y el 90 % de coincidencia en la
+visita de campo son ayudas, no reglas de la RO (los porcentajes son nuestros). Se dejaron porque son parte del mapa.
+
+---
+
+## 9. Adaptación al `main` del equipo (diciembre de 2026)
+
+Se unió el `main` más reciente (módulo 5 del compañero, priorización por programa, sanciones y sustituciones) y se
+completó el proceso de Restauración según la RO RHF, sin callejones sin salida.
+
+| Qué | HU | RO RHF | Dónde |
+|---|---|---|---|
+| Verificación final con **superficie trabajada**: cumple (100 %), cumple con ajuste (70 % a 99 %) o no cumple (menos de 70 % o un compromiso sin cumplir). Compromisos propios de Restauración según el concepto | 5.2-01 | 7.2, 8.1.9 c num. 4, 10.1 u | `cierre/models.py` (`VerificacionFinal`, `compromisos_rhf`, `calcular_rhf`), pantalla Verificación final |
+| La segunda ministración se recalcula al firmar; con 70 % exacto se cancela y el apoyo termina con la primera | 5.2-01, 4.1-01 | 7.2, 8.1.9 b num. 15, 10.1 o | `aplicar_ajuste_rhf()`, `esquemas_de()` |
+| Sin aviso de término, la Delegación verifica al vencer la fecha límite (septiembre u octubre) | 5.2-01 | 10.1 n y t | `motivo_sin_verificacion()` |
+| Plazo de 10 días hábiles del formato de verificación (se anota si se entrega tarde) | 5.2-01 | 10.1 t | `views.firmar` |
+| Acta en PDF con la sección "Superficie trabajada y ajuste del apoyo" | 5.2-01 | 10.1 u | `utilidades/documentos.js` |
+| Cierre: el aviso de término cuenta como informe final; Restauración no tiene certificado | 5.1-01, 5.3-01 | 8.2 | `expediente_de()`, `Certificado.clean()`, pantalla Certificados |
+| **Nueva HU-2.7-02:** PTRFI actualizado en 10 días hábiles si cambió la superficie de Restauración Integral; sin él no hay contrato | 2.7-02 | 8.1.1.2, 8.1.9 b num. 4 | `ptrfi_actualizado()`, `motivo_ptrfi()`, `componentes/PtrfiActualizado.jsx` |
+| El contrato propone la superficie verificada en campo | 2.7-01 | 8.1.7 g | `paginas/Contratos.jsx` |
+| **Hueco cerrado:** el Comité podía enviar el contrato sin que Jurídica lo generara y validara. Ahora no se puede, y ya enviado no se le quita la validación (aplica a los 6 programas) | 2.7-01 | 10.1 j y k | `aprobacion/views.py`, `paginas/ContratosAdhesion.jsx` |
+| `escenario_completo` llega al Padrón Único (`--porcentaje 85` prueba el ajuste) | todas | — | `aprobacion/management/commands/escenario_completo.py` |
+
+**Se tomó del `main` sin cambios:** priorización por fecha de registro para Restauración (RO 8.1.2 n, punto 7),
+sanciones y sustituciones (RO 8.1.9 y 10.2), informe estadístico en la pantalla Cierre (el comando `estadisticas` ya
+no hace falta) y el sello HMAC del acta (en lugar de la huella SHA-256 anterior).
+
+**Se borró** `PENDIENTE_MODULO5.md` y la carpeta `pendiente_modulo5/`: ya se aplicó todo. Quedan en el historial de Git.
+
+**Base de datos:** una migración nueva, `cierre/migrations/0002_superficie_trabajada_rhf.py`.
+
+**Pruebas:** `cierre/tests_restauracion.py` (11) y `PtrfiActualizadoTests` en `aprobacion/tests_restauracion.py`.
+

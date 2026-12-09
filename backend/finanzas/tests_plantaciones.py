@@ -190,7 +190,7 @@ class EscenarioPlantacionesTests(BaseFinanzas):
         salida = StringIO()
         call_command('escenario_plantaciones', ejecutado=Decimal(ejecutado), stdout=salida)
         self.assertIn('terminado: sí', salida.getvalue(), salida.getvalue())
-        solicitud = Solicitud.objects.get(folio_proyecto__endswith='-E')
+        solicitud = Solicitud.objects.filter(folio_proyecto__isnull=False).order_by('-pk').first()  # la del recorrido
         return solicitud, sum(m.importe for m in solicitud.ministraciones.filter(estado='PAGADA')), salida.getvalue()
 
     def test_con_85_por_ciento_se_paga_la_parte_proporcional(self):

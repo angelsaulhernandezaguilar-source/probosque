@@ -12,13 +12,13 @@ from rest_framework.response import Response
 from registro.models import Solicitud
 
 from .models import (
-    Ministracion, Reintegro, SoporteMinistracion, SoporteReintegro, ajustar_segunda_ps, asignar_esquema, esquemas_de,
+    Ministracion, Reintegro, Sancion, SoporteMinistracion, SoporteReintegro, ajustar_segunda_ps, asignar_esquema, esquemas_de,
 )
 from .notificaciones import avisar_pago_disponible, avisar_reintegro
 from .serializers import (
-    AsignarEsquemaSerializer, DevolucionSerializer, MinistracionSerializer, RegistrarPagoSerializer,
-    RegistrarReintegroSerializer, ReintegroSerializer, ResolverExclusionSerializer, SolicitarExclusionSerializer,
-    SubirSoporteSerializer,
+    AsignarEsquemaSerializer, DevolucionSerializer, LevantarSancionSerializer, MinistracionSerializer, RegistrarPagoSerializer,
+    RegistrarReintegroSerializer, ReintegroSerializer, ResolverExclusionSerializer, SancionSerializer,
+    SolicitarExclusionSerializer, SubirSoporteSerializer,
 )
 
 
@@ -39,7 +39,7 @@ class MinistracionViewSet(viewsets.ReadOnlyModelViewSet):
       GET  /api/ministraciones/?solicitud=&estado=         → consulta (todos los roles)
       GET  /api/ministraciones/esquemas/?solicitud=<id>    → HU-4.1-01 esquemas que permiten las RO
       POST /api/ministraciones/asignar/ {solicitud, esquema} → HU-4.1-01 el Comité asigna el esquema
-      POST /api/ministraciones/<id>/soportes/ multipart     → HU-4.1-02 Servicios Ambientales adjunta un soporte
+      POST /api/ministraciones/<id>/soportes/ multipart     → HU-4.1-02 el Área Responsable del Programa adjunta un soporte
       POST /api/ministraciones/<id>/turnar/                 → HU-4.1-02 turna la solicitud de cheque a Finanzas
       POST /api/ministraciones/<id>/pagar/ multipart        → HU-4.1-03 Finanzas registra el cheque o depósito
       POST /api/ministraciones/<id>/notificar/              → HU-4.1-04 la Ventanilla avisa a la persona"""
@@ -107,7 +107,7 @@ class MinistracionViewSet(viewsets.ReadOnlyModelViewSet):
             ministracion.turnada_el = timezone.localdate()
             ministracion.save(update_fields=['estado', 'turnada_el'])
             ministracion.solicitud.anotar(
-                f'Servicios Ambientales integró los soportes de la solicitud de cheque de la ministración '
+                f'El Área Responsable del Programa integró los soportes de la solicitud de cheque de la ministración '
                 f'{ministracion.numero} (${ministracion.monto:,.2f}) y la turnó a la Dirección de Administración y Finanzas.'
                 f'{ajuste}',
                 evento='SOLICITUD_CHEQUE_TURNADA',
@@ -242,3 +242,57 @@ class ReintegroViewSet(viewsets.GenericViewSet, mixins.ListModelMixin):
         except ObjectDoesNotExist:
             raise PermissionDenied('Esta cuenta no está ligada a una solicitud aprobada.')
         return Response(self.get_serializer(self.get_queryset().filter(solicitud=solicitud), many=True).data)
+
+
+class SancionViewSet(viewsets.GenericViewSet, mixins.ListModelMixin):
+    """N9 · RO MFS 8.1.9 · El Comité suspende o da de baja a una persona beneficiaria.
+      GET  /api/sanciones/?solicitud=<id>   → sanciones registradas
+      POST /api/sanciones/  multipart        → {solicitud, tipo, causa, motivo, determinacion (PDF), fecha, hasta}
+      POST /api/sanciones/<id>/levantar/     → {nota}: suspensión subsanada o salida del Listado de Incumplidas"""
+
+    queryset = Sancion.objects.select_related('solicitud')
+    serializer_class = SancionSerializer
+    filterset_fields = ['solicitud', 'tipo']
+
+    @extend_schema(request={'multipart/form-data': SancionSerializer}, responses=SancionSerializer)
+    def create(self, request):
+        datos = SancionSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        sancion = Sancion(**datos.validated_data)
+        sancion.motivo = sancion.motivo.strip()
+        validar(sancion)
+        solicitud = sancion.solicitud
+        with transaction.atomic():
+            sancion.save()
+            if sancion.tipo == Sancion.Tipo.BAJA:
+                nota = f'El Comité dio de baja a la persona del programa: {sancion.get_causa_display()}. {sancion.motivo}'
+                if sancion.bloquea:
+                    nota += ' Entra al Listado de Personas Beneficiarias Incumplidas.'
+                solicitud.cambiar_estado(Solicitud.Estado.BAJA, nota)
+            else:
+                solicitud.anotar(
+                    f'El Comité suspendió temporalmente el apoyo: {sancion.get_causa_display()}. {sancion.motivo} '
+                    f'Plazo para subsanar: {sancion.hasta:%d/%m/%Y}.', evento='APOYO_SUSPENDIDO')
+        return Response(self.get_serializer(sancion).data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(request=LevantarSancionSerializer, responses=SancionSerializer)
+    @action(detail=True, methods=['post'])
+    def levantar(self, request, pk=None):
+        sancion = self.get_object()
+        datos = LevantarSancionSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        if not sancion.vigente:
+            raise ValidationError({'non_field_errors': ['Ya se había levantado.']})
+        if sancion.tipo == Sancion.Tipo.BAJA and sancion.causa in Sancion.SIN_BLOQUEO:
+            raise ValidationError({'non_field_errors': ['Esta baja no metió a la persona al Listado de Incumplidas.']})
+        with transaction.atomic():
+            sancion.levantada_el = timezone.localdate()
+            sancion.nota_levantamiento = datos.validated_data['nota'].strip()
+            sancion.save(update_fields=['levantada_el', 'nota_levantamiento'])
+            if sancion.tipo == Sancion.Tipo.SUSPENSION:
+                texto = f'El Comité levantó la suspensión: {sancion.nota_levantamiento}'
+            else:
+                texto = (f'La persona comprobó que cumplió y sale del Listado de Personas Beneficiarias Incumplidas: '
+                         f'{sancion.nota_levantamiento}')
+            sancion.solicitud.anotar(texto, evento='SANCION_LEVANTADA')
+        return Response(self.get_serializer(sancion).data)

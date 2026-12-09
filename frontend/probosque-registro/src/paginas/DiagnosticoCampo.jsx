@@ -14,7 +14,7 @@ import "./Contratos.css";
 import "./Formalizacion.css";
 import "../vistas/DictamenTecnico.css";
 
-// HU-2.2-01 · Visita técnica y evaluación espacial (Técnico de campo de la Delegación Regional).
+// HU-2.2-01 · Visita técnica y evaluación espacial (Delegación Regional: su personal técnico visita el predio, RO RHF 10.1 c y f).
 // Restauración Hidrológico-Forestal: "Diagnóstico Técnico" del glosario de las RO, 8.1.7 b) y 10.1 c) y f).
 // La visita al predio es física; en el sistema se vuelve:
 //   1. la poligonal levantada en campo (archivo KML, KMZ, GeoJSON o Shapefile) → sustituye a la del registro,
@@ -177,7 +177,7 @@ function FormularioDiagnostico({ solicitud, onCerrar, onGuardado }) {
   const [superficies, setSuperficies] = useState({});
   const [respuestas, setRespuestas] = useState({});
   const [poligono, setPoligono] = useState([]);
-  // HU-2.2-02: la poligonal se traza en el mapa (opción inicial) o se sube como archivo del GPS
+  // HU-2.2-01: la poligonal se traza en el mapa (opción inicial) o se sube como archivo del GPS
   const [modoPoligono, setModoPoligono] = useState("mapa");
   const [trazo, setTrazo] = useState(null); // File GeoJSON que arma EditorPoligono
   const archivoPoligono = modoPoligono === "mapa" ? trazo : poligono[0] ?? null;

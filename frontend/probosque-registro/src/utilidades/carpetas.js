@@ -6,9 +6,10 @@
 import { ROLES } from "../datos/usuarios";
 
 const R = ROLES;
-// Supervisión: la Secretaría Técnica del Comité (Instancia Normativa, RO 9.3 y 9.4), la Dirección General
-// (Instancia Responsable, RO 9.1) y el Órgano Interno de Control (invitado del Comité, RO 9.4.1 d num. 3).
-const SUPERVISION = [R.COMITE, R.DIRECCION, R.CONTROL];
+// Supervisión: la Secretaría Técnica del Comité (Instancia Ejecutora que consolida el expediente comprobatorio,
+// HU-5.1-01 y RO 9.4), su Capitán (la Presidencia del Comité, RO 9.4.1, que aprueba el listado definitivo)
+// y la Dirección General (Instancia Responsable, RO 9.1).
+const SUPERVISION = [R.COMITE, R.CAPITAN, R.DIRECCION];
 
 export const CARPETAS = [
   {
@@ -16,7 +17,7 @@ export const CARPETAS = [
     contiene: "Solicitud Única, documentos que entregó el solicitante, polígono del registro y acuse",
     genera: "Persona solicitante y ventanilla de la Delegación",
     fundamento: "RO 10.1 c (la Delegación integra el expediente) y b (Jurídica valida la documentación legal)",
-    roles: [R.DELEGACION, R.CAMPO, R.TECNICO, R.JURIDICO, ...SUPERVISION],
+    roles: [R.DELEGACION, R.TECNICO, R.JURIDICO, ...SUPERVISION],
   },
   {
     clave: "cotejo", titulo: "02 · Cotejo en ventanilla",
@@ -28,9 +29,9 @@ export const CARPETAS = [
   {
     clave: "campo", titulo: "03 · Visita de campo",
     contiene: "Diagnóstico Técnico (PDF), poligonal levantada en campo y fotografías",
-    genera: "Técnico de campo de la Delegación Regional",
+    genera: "Delegación Regional (visita de campo, HU-2.2-01)",
     fundamento: "RO 10.1 c y f (levantamiento en campo de la poligonal y datos técnicos)",
-    roles: [R.DELEGACION, R.CAMPO, R.TECNICO, ...SUPERVISION],
+    roles: [R.DELEGACION, R.TECNICO, ...SUPERVISION],
   },
   {
     clave: "tecnico", titulo: "04 · Dictamen técnico",
@@ -58,7 +59,7 @@ export const CARPETAS = [
     contiene: "Contrato elaborado y validado, envío al beneficiario, firma y formalización",
     genera: "Unidad Jurídica, Comité y persona beneficiaria",
     fundamento: "RO 10.1 j y k (elaboración y firma), m (pago con contrato firmado) y n (verificación de lo contratado)",
-    roles: [R.DELEGACION, R.CAMPO, R.TECNICO, R.JURIDICO, R.SERVICIOS, R.FINANZAS, ...SUPERVISION],
+    roles: [R.DELEGACION, R.TECNICO, R.JURIDICO, R.SERVICIOS, R.FINANZAS, ...SUPERVISION],
   },
   {
     clave: "bancarios", titulo: "08 · Datos bancarios",
@@ -72,19 +73,19 @@ export const CARPETAS = [
     contiene: "Vales de planta (PDF) y carta compromiso",
     genera: "Vivero de PROBOSQUE",
     fundamento: "RO 10.1 i y s (vale, carta compromiso y plantas por hectárea)",
-    roles: [R.DELEGACION, R.CAMPO, R.TECNICO, R.VIVERO, ...SUPERVISION],
+    roles: [R.DELEGACION, R.TECNICO, R.VIVERO, ...SUPERVISION],
   },
   {
     clave: "seguimiento", titulo: "10 · Seguimiento",
     contiene: "Reportes e informe final del beneficiario e inspecciones",
     genera: "Persona beneficiaria y Área Técnica",
     fundamento: "RO 10.1 n, t y u (verificación y aviso de término) y b (listado de incumplidos)",
-    roles: [R.DELEGACION, R.CAMPO, R.TECNICO, R.JURIDICO, R.SERVICIOS, ...SUPERVISION],
+    roles: [R.DELEGACION, R.TECNICO, R.JURIDICO, R.SERVICIOS, ...SUPERVISION],
   },
   {
     clave: "pagos", titulo: "11 · Pagos",
     contiene: "Ministraciones, soportes de la solicitud de cheque y comprobantes",
-    genera: "Servicios Ambientales, Finanzas y ventanilla (aviso)",
+    genera: "Área Responsable del Programa (solicitud de pago), Finanzas y ventanilla (aviso)",
     fundamento: "RO 10.1 a, l, m y o (solicitud y emisión de pagos)",
     roles: [R.DELEGACION, R.TECNICO, R.JURIDICO, R.SERVICIOS, R.FINANZAS, ...SUPERVISION],
   },
@@ -100,7 +101,7 @@ export const CARPETAS = [
     contiene: "Línea de tiempo de todo lo que pasó con la solicitud",
     genera: "El sistema, en cada paso",
     fundamento: "Bitácora del trámite (todos los roles con acceso al expediente)",
-    roles: [R.DELEGACION, R.CAMPO, R.TECNICO, R.JURIDICO, R.VIVERO, R.SERVICIOS, R.FINANZAS, ...SUPERVISION],
+    roles: [R.DELEGACION, R.TECNICO, R.JURIDICO, R.VIVERO, R.SERVICIOS, R.FINANZAS, ...SUPERVISION],
   },
 ];
 

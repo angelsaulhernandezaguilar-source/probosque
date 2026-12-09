@@ -10,7 +10,7 @@ from django.db import models
 from django.utils import timezone
 
 from aprobacion.models import Formalizacion
-from registro.apoyos import MINIMO_EJECUCION_PS, PROGRAMA_PS
+from registro.apoyos import MINIMO_EJECUCION_PS, PROGRAMA_MFS, PROGRAMA_PS
 from registro.models import Solicitud
 from registro.plazos import sumar_dias_habiles, ultimo_dia_habil_de_septiembre
 
@@ -38,11 +38,14 @@ class Reporte(models.Model):
     """Reporte de cumplimiento que carga y envía la persona beneficiaria (N3).
     PERIODICO: uno por mes (en Guardabosques es el reporte mensual de actividades, RO PEG 7.1.1 y 8.1.8 l).
     FINAL: el informe final de actividades, uno solo; el área técnica lo revisa con el FO-PB-509-A (HU-3.2-01).
-    Por definir: la periodicidad de los programas cuyas RO no la fijan (por ahora todos reportan por mes)."""
+    ENTREGABLE: solo Manejo Forestal. Su RO no pide reportes mensuales: la obligación es el entregable
+    (RO MFS 8.1.7 m-o y 8.2): bitácora o autorización del estudio (ETF), o solicitud/plan de auditoría (FSC).
+    Por definir: la periodicidad de los demás programas cuyas RO no la fijan (por ahora reportan por mes)."""
 
     class Tipo(models.TextChoices):
         PERIODICO = 'PERIODICO', 'Reporte periódico'
         FINAL = 'FINAL', 'Informe final de actividades'
+        ENTREGABLE = 'ENTREGABLE', 'Entregable del concepto aprobado'
 
     solicitud = models.ForeignKey(Solicitud, on_delete=models.PROTECT, related_name='reportes')
     tipo = models.CharField(max_length=10, choices=Tipo.choices, default=Tipo.PERIODICO)
@@ -63,11 +66,17 @@ class Reporte(models.Model):
     def clean(self):
         if not self.solicitud_id:
             return
+        if self.solicitud.estado == Solicitud.Estado.BAJA:
+            raise ValidationError('Fuiste dada de baja del programa: ya no se reciben reportes.')
         formalizacion = formalizacion_de(self.solicitud)
         if formalizacion is None:
             raise ValidationError('Los reportes se entregan después de formalizar el contrato de adhesión.')
         errores = {}
         otros = Reporte.objects.filter(solicitud_id=self.solicitud_id, tipo=self.tipo).exclude(pk=self.pk)
+        tipos = tipos_de_reporte(self.solicitud)
+        if self.tipo not in tipos:
+            raise ValidationError({'tipo': f'Este programa no recibe "{self.get_tipo_display().lower()}". '
+                                           f'Puedes enviar: {", ".join(self.Tipo(t).label.lower() for t in tipos)}.'})
 
         if self.tipo == self.Tipo.PERIODICO:
             # Los periodos van del mes de la firma al mes de la fecha límite, y no se reporta un mes que no ha llegado
@@ -82,7 +91,7 @@ class Reporte(models.Model):
         else:
             self.periodo = ''
             if otros.exists():
-                raise ValidationError('Ya enviaste tu informe final de actividades.')
+                raise ValidationError(f'Ya enviaste tu {self.get_tipo_display().lower()}.')
 
         if not (self.actividades or '').strip():
             errores['actividades'] = 'Describe las actividades que realizaste.'
@@ -90,6 +99,14 @@ class Reporte(models.Model):
             errores['archivo'] = 'El reporte debe ser un PDF con el formato establecido.'
         if errores:
             raise ValidationError(errores)
+
+
+def tipos_de_reporte(solicitud):
+    """Qué reportes recibe cada programa. MFS: entregable e informe final (RO MFS 8.1.7 m-o y 8.2); los demás:
+    reportes periódicos e informe final."""
+    if solicitud.convocatoria.programa.clave == PROGRAMA_MFS:
+        return [Reporte.Tipo.ENTREGABLE, Reporte.Tipo.FINAL]
+    return [Reporte.Tipo.PERIODICO, Reporte.Tipo.FINAL]
 
 
 def _es_mes(texto):

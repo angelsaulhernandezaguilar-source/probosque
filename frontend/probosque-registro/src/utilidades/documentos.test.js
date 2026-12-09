@@ -98,17 +98,16 @@ describe("pantallas por rol", () => {
 
   it("cada rol ve únicamente sus pantallas de trabajo", () => {
     expect(rutas({ rol: ROLES.SOLICITANTE })).toEqual(["/", "/estatus"]);
-    expect(rutas({ rol: ROLES.DELEGACION })).toEqual(["/", "/recepcion", "/pagos-disponibles", "/expedientes"]);
+    expect(rutas({ rol: ROLES.DELEGACION })).toEqual(["/", "/recepcion", "/diagnostico", "/pagos-disponibles", "/verificacion-final", "/expedientes"]);
     expect(rutas({ rol: ROLES.JURIDICO })).toEqual(["/", "/dictamenes", "/resultados", "/contratos", "/reintegros", "/expedientes"]);
-    expect(rutas({ rol: ROLES.COMITE })).toEqual(["/", "/listados", "/resultados", "/adhesion", "/formalizacion", "/beneficiarios", "/ministraciones", "/expedientes"]);
+    expect(rutas({ rol: ROLES.COMITE })).toEqual(["/", "/listados", "/resultados", "/adhesion", "/formalizacion", "/beneficiarios", "/ministraciones", "/sanciones", "/cierre", "/padron", "/certificados", "/expedientes"]);
+    // El Capitán ve lo mismo que el Comité; además aprueba el listado definitivo (en Listados.jsx)
+    expect(rutas({ rol: ROLES.CAPITAN })).toEqual(rutas({ rol: ROLES.COMITE }));
     expect(rutas({ rol: ROLES.DIRECCION })).toEqual(["/", "/publicar", "/beneficiarios", "/expedientes"]);
     expect(rutas({ rol: ROLES.TECNICO })).toEqual(["/", "/dictamen-tecnico", "/seguimiento", "/expedientes"]);
     expect(rutas({ rol: ROLES.VIVERO })).toEqual(["/", "/planta", "/expedientes"]);
     expect(rutas({ rol: ROLES.SERVICIOS })).toEqual(["/", "/solicitudes-cheque", "/expedientes"]);
     expect(rutas({ rol: ROLES.FINANZAS })).toEqual(["/", "/pagos", "/nomina", "/expedientes"]);
-    expect(rutas({ rol: ROLES.PRESIDENTE })).toEqual(["/", "/resultados", "/beneficiarios", "/nomina"]);
-    expect(rutas({ rol: ROLES.CAMPO })).toEqual(["/", "/diagnostico", "/expedientes"]);
-    expect(rutas({ rol: ROLES.CONTROL })).toEqual(["/", "/expedientes"]); // consulta del profesor
   });
 
   it("hay una cuenta de ventanilla por cada delegación", () => {

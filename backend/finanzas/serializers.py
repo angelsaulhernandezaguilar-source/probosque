@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Ministracion, Reintegro, SoporteMinistracion
+from .models import Ministracion, Reintegro, Sancion, SoporteMinistracion
 
 
 def url_absoluta(contexto, archivo):
@@ -117,3 +117,20 @@ class RegistrarReintegroSerializer(serializers.Serializer):
     bloqueo = serializers.BooleanField(default=False)
     determinacion = serializers.FileField(required=False, help_text='Determinación autorizada del bloqueo (PDF).')
     soportes = serializers.ListField(child=serializers.FileField(), required=False, help_text='Acuerdo del Comité, actas, etc. (al menos uno).')
+
+
+class SancionSerializer(serializers.ModelSerializer):
+    """N9 · Suspensión o baja. determinacion es la URL del acuerdo del Comité."""
+    folio = serializers.CharField(source='solicitud.folio', read_only=True)
+    vigente = serializers.BooleanField(read_only=True)
+    bloquea = serializers.BooleanField(read_only=True)  # está en el Listado de Personas Beneficiarias Incumplidas
+
+    class Meta:
+        model = Sancion
+        fields = ['id', 'solicitud', 'folio', 'tipo', 'causa', 'motivo', 'determinacion', 'fecha', 'hasta',
+                  'levantada_el', 'nota_levantamiento', 'vigente', 'bloquea']
+        read_only_fields = ['levantada_el', 'nota_levantamiento']
+
+
+class LevantarSancionSerializer(serializers.Serializer):
+    nota = serializers.CharField(help_text='Cómo subsanó la persona o cómo comprobó que cumplió.')

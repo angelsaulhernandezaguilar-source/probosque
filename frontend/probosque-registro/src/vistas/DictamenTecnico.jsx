@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import MapaPredio from "../componentes/MapaPredio";
+import MedirArea from "../componentes/MedirArea";
 import { fechaLarga } from "../utilidades/reglas";
 import { mostrarEnCelular } from "../utilidades/pantalla";
 import { GrupoExpedientes } from "./RecepcionSolicitudes";
@@ -11,7 +12,8 @@ import "./DictamenTecnico.css";
 // superficie mínima, sobreposiciones) y se califica con la tabla de criterios (Sí / No = puntos).
 // Restauración Hidrológico-Forestal · RO RHF 8.1.1.1 y 8.1.2: parte del Diagnóstico Técnico de la visita de campo
 // (HU-2.2-01). Las tablas no dan puntos: "obligatoria" = con un No ya no puede ser favorable;
-// "prioridad" = el porcentaje cumplido ordena el listado del Comité.
+// "prioridad" = criterios de preferencia (8.1.2): el Comité los ve en el listado, pero el orden va por fecha de
+// registro (8.1.2 n, punto 7) y un predio de dependencia pública (criterio m en "No") queda al final.
 //
 // Props:
 //   solicitudes → pendientes de dictamen técnico     emitidos → ya tienen dictamen técnico
@@ -56,7 +58,7 @@ const ZONA = { TEMPLADA: "Templada", CALIDA: "Cálida" };
 const hectareas = (valor) =>
   valor === null || valor === undefined ? "—" : `${Number(valor).toLocaleString("es-MX", { maximumFractionDigits: 2 })} ha`;
 
-export default function DictamenTecnico({ solicitudes = [], emitidos = [], cargarEvaluacion, onEmitir }) {
+export default function DictamenTecnico({ solicitudes = [], emitidos = [], cargarEvaluacion, onEmitir, medirArea }) {
   const [seleccionadaId, setSeleccionadaId] = useState(null);
   const [evaluacion, setEvaluacion] = useState(null); // respuesta de /dictamenes/evaluacion-tecnica/
   const [error, setError] = useState("");
@@ -64,6 +66,7 @@ export default function DictamenTecnico({ solicitudes = [], emitidos = [], carga
   const [arbolada, setArbolada] = useState("");
   const [observaciones, setObservaciones] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const [areaTrazada, setAreaTrazada] = useState(null); // lo dibujado en el mapa; se guarda con el dictamen
   const detalleRef = useRef(null);
 
   const seleccionada = [...solicitudes, ...emitidos].find((s) => s.id === seleccionadaId);
@@ -75,6 +78,7 @@ export default function DictamenTecnico({ solicitudes = [], emitidos = [], carga
     setError("");
     setArbolada("");
     setObservaciones("");
+    setAreaTrazada(null);
     mostrarEnCelular(detalleRef);
     if (!solicitudes.some((s) => s.id === id)) return; // ya dictaminada: solo se consulta
     try {
@@ -116,7 +120,7 @@ export default function DictamenTecnico({ solicitudes = [], emitidos = [], carga
     setEnviando(true);
     setError("");
     try {
-      await onEmitir(seleccionada.id, { favorable, superficieArbolada: arbolada, evaluacion: respuestas, observaciones });
+      await onEmitir(seleccionada.id, { favorable, superficieArbolada: arbolada, evaluacion: respuestas, observaciones, areaTrazada });
       setEvaluacion(null);
     } catch (e) {
       setError(e.message);
@@ -185,7 +189,29 @@ export default function DictamenTecnico({ solicitudes = [], emitidos = [], carga
               </dl>
 
               <h3 className="ps-subtitulo">Polígono del predio</h3>
-              <MapaPredio poligono={seleccionada.poligono} alto={320} />
+              {/* Mientras se dictamina, el mapa deja dibujar un área y medir sus hectáreas */}
+              {pendiente && evaluacion && medirArea ? (
+                <MedirArea
+                  poligono={seleccionada.poligono}
+                  medir={(area) => medirArea(seleccionada.id, area)}
+                  onUsar={esRhf ? undefined : (ha) => setArbolada(String(Number(ha)))} // superficie arbolada: solo MFS
+                  onArea={setAreaTrazada}
+                />
+              ) : (
+                <MapaPredio
+                  poligono={seleccionada.poligono}
+                  alto={320}
+                  areaTrazada={seleccionada.areaTrazada}
+                  areaTrazadaHa={seleccionada.areaTrazadaHa}
+                />
+              )}
+              {pendiente && evaluacion && medirArea && (
+                <p className="dt-ayuda">
+                  {areaTrazada
+                    ? "El área dibujada se guardará con el dictamen y la persona solicitante la verá sobre su predio."
+                    : "Si dibujas un área, se guardará con el dictamen y la persona solicitante la verá sobre su predio."}
+                </p>
+              )}
 
               {/* Ya dictaminada: solo el resultado */}
               {!pendiente && seleccionada.dictamenTecnico && (
@@ -198,7 +224,7 @@ export default function DictamenTecnico({ solicitudes = [], emitidos = [], carga
                   {seleccionada.dictamenTecnico.puntaje !== null && (
                     <p className="dt-puntaje-grande">
                       {seleccionada.dictamenTecnico.puntaje}{" "}
-                      <span>{seleccionada.esRhf ? "% de los criterios de priorización" : "de 100 puntos"}</span>
+                      <span>{seleccionada.esRhf ? "% de los criterios de preferencia (RO 8.1.2)" : "de 100 puntos"}</span>
                     </p>
                   )}
                   {seleccionada.enlaces}
@@ -298,7 +324,7 @@ export default function DictamenTecnico({ solicitudes = [], emitidos = [], carga
                       aria-describedby="dt-arbolada-ayuda"
                     />
                     <p id="dt-arbolada-ayuda" className="dt-ayuda">
-                      Mídela en el SIG con la cobertura forestal.
+                      Mídela en el SIG con la cobertura forestal, o dibújala en el mapa de arriba.
                       {evaluacion.superficie_minima != null &&
                         ` El Programa de Manejo Forestal pide más de ${evaluacion.superficie_minima} ha (RO 7.2).`}
                     </p>
@@ -351,8 +377,8 @@ export default function DictamenTecnico({ solicitudes = [], emitidos = [], carga
                   ))}
 
                   <p className="dt-total" aria-live="polite">
-                    {esRhf ? "Priorización" : "Puntaje"}: <strong>{puntaje === null ? "—" : puntaje.toFixed(2)}</strong>
-                    {esRhf ? "% (ordena el listado del Comité)" : " de 100"}
+                    {esRhf ? "Criterios de preferencia" : "Puntaje"}: <strong>{puntaje === null ? "—" : puntaje.toFixed(2)}</strong>
+                    {esRhf ? "% cumplidos (el Comité los consulta; el listado va por fecha de registro, RO 8.1.2 n)" : " de 100"}
                     {!esRhf && tablas.length > 1 && " (promedio de las tablas)"}
                     {sinContestar > 0 && <span> · faltan {sinContestar} criterio(s) por contestar</span>}
                   </p>

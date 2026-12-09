@@ -95,3 +95,20 @@
   align-items: flex-end;
   gap: 6px;
 }
+
+/* Contratos de adhesión: encabezado de cada convocatoria dentro de la tabla */
+.co-grupo th {
+  padding-top: 20px;
+  border-bottom: 1.5px solid var(--linea);
+  font-size: 1rem;
+  text-align: left;
+  background: var(--musgo, #eef3ec);
+}
+
+.co-grupo small {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.82rem;
+  font-weight: 400;
+  color: var(--tinta-suave);
+}
