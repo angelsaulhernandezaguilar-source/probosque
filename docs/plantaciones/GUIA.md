@@ -1,7 +1,7 @@
 # Guía de Plantaciones Sustentables
 
-**En una idea:** el portal lleva una solicitud de Plantaciones Sustentables desde el registro hasta el último
-pago, y en cada paso aplica las Reglas de Operación (RO PS 2026): calcula los montos y la planta, y detiene el
+**En una idea:** el portal lleva una solicitud de Plantaciones Sustentables desde el registro hasta el cierre
+del expediente, y en cada paso aplica las Reglas de Operación (RO PS 2026): calcula los montos y la planta, y detiene el
 trámite con el motivo escrito cuando una regla no se cumple.
 
 ---
@@ -42,13 +42,14 @@ Todas las cuentas de demostración usan la contraseña `probosque2026`.
 
 | Cuenta | Quién es | Qué hace en Plantaciones |
 |---|---|---|
-| `delegacion.toluca@probosque.test` | Delegación Regional | Coteja documentos, formaliza, verifica al final |
-| `campo.toluca@probosque.test` | Técnico de campo | Registra la visita de campo (diagnóstico) |
-| `tecnico@probosque.test` | Área Técnica | Emite el dictamen técnico con puntaje |
+| `delegacion.toluca@probosque.test` | Delegación Regional | Coteja documentos, registra la visita de campo (diagnóstico), avisa de los pagos y firma el acta de verificación final |
+| `tecnico@probosque.test` | Área Técnica | Emite el dictamen técnico con puntaje y registra la evaluación de campo |
 | `juridico@probosque.test` | Unidad Jurídica | Dictamen jurídico, contratos y reintegros |
-| `comite@probosque.test` | Comité | Aprueba el listado |
+| `comite@probosque.test` | Instancia Ejecutora / Comité | Prepara el listado, envía y formaliza contratos, asigna ministraciones, cierra el expediente |
+| `capitan@probosque.test` | Capitán del Comité | Lo mismo que el Comité y además aprueba el listado definitivo |
 | `vivero@probosque.test` | Vivero | Vales de salida de planta |
-| `finanzas@probosque.test` | Finanzas | Paga las ministraciones |
+| `servicios@probosque.test` | Área Responsable del Programa | Arma la solicitud de pago |
+| `finanzas@probosque.test` | Finanzas | Paga las ministraciones y consulta la nómina |
 
 ### Paso 4. Ver el trámite completo con un solo comando
 
@@ -61,14 +62,14 @@ docker compose exec backend python manage.py estadisticas_plantaciones          
 
 | Comando | Para qué sirve |
 |---|---|
-| `escenario_plantaciones` | Lleva una solicitud de principio a fin y, en el camino, intenta lo que las RO prohíben para mostrar que el sistema lo detiene. Al final dice el folio para abrirlo en `/#/expediente/<folio>` |
+| `escenario_plantaciones` | Lleva una solicitud de principio a fin y, en el camino, intenta lo que las RO prohíben para mostrar que el sistema lo detiene. Llega hasta el cierre y el Padrón Único. Al final dice el folio para abrirlo en `/#/expediente/<folio>` |
 | `estadisticas_plantaciones` | Muestra cuántas solicitudes hay por estado, la suma de montos (solicitado, aprobado, pagado, reintegros), la nómina, la planta y los puntajes |
 
 ### Paso 5. Correr las pruebas
 
 ```bash
-docker compose exec backend python manage.py test     # 161 pruebas del servidor
-cd frontend/probosque-registro && npm test            # 130 pruebas del portal
+docker compose exec backend python manage.py test     # 199 pruebas del servidor
+cd frontend/probosque-registro && npm test            # 159 pruebas del portal
 ```
 
 ### Para apagar
@@ -98,7 +99,7 @@ docker compose down
 
 ## 3. Las partes del sistema y para qué sirven
 
-El servidor está dividido en cuatro partes, una por etapa del trámite:
+El servidor está dividido en cinco partes, una por etapa del trámite:
 
 | Parte (carpeta en `backend/`) | Etapa | Qué resuelve en Plantaciones |
 |---|---|---|
@@ -106,22 +107,24 @@ El servidor está dividido en cuatro partes, una por etapa del trámite:
 | `aprobacion` | Dictámenes, Comité y contrato | Visita de campo, dictamen técnico con puntaje, dictamen jurídico, listado, firma y formalización |
 | `seguimiento` | Trabajo en campo | Vales de planta, informe final y verificación (porcentaje ejecutado) |
 | `finanzas` | Dinero | Ministraciones (70% y 30%), ajuste proporcional y reintegros |
+| `cierre` | Cierre | Acta de verificación final, expediente comprobatorio, cierre y Padrón Único (módulo 5 del equipo) |
 
 El portal (`frontend/probosque-registro/src`) tiene una pantalla por tarea:
 
 | Pantalla | Para qué sirve |
 |---|---|
 | Registro | La persona llena su solicitud y sube su polígono |
-| Visitas de campo | El técnico anota lo que vio: poligonal, hectáreas aptas, lista de criterios, fotos y desviaciones |
+| Visitas de campo | La Delegación anota lo que vio en el predio: poligonal, hectáreas aptas, lista de criterios, fotos y desviaciones |
 | Dictamen técnico | Califica los criterios y suma el puntaje de priorización |
 | Dictámenes (jurídico) | Lista de requisitos legales y causales de inelegibilidad |
-| Listados | El Comité aprueba con el techo presupuestal; ordena por puntaje y desempata por fecha y hora |
-| Contratos y Formalización | Genera el contrato con las cláusulas de Plantaciones; firma con botón y huella |
+| Listados | El Comité prepara el listado con el techo presupuestal y su Capitán lo aprueba; ordena por el puntaje del dictamen técnico y desempata por fecha de registro |
+| Contratos y Formalización | Jurídica genera y valida el contrato con las cláusulas de Plantaciones; el beneficiario lo firma con botón y huella (solo en Plantaciones) |
 | Entrega de planta | Vales de salida con tope según la tabla de las RO |
-| Seguimiento | Informe final y verificación en campo |
+| Seguimiento | Informe final y evaluación en campo |
 | Nómina | Las ministraciones como una nómina: quién, cuánto y comprobante |
 | Reintegros | Requerir la devolución, registrarla y llevar el Listado de Personas Incumplidas |
-| Expediente | La carpeta con pestañas donde queda todo lo generado |
+| Verificación final, Cierre y Padrón Único | La Delegación firma el acta final; el Comité revisa el expediente comprobatorio, lo cierra y envía los datos al padrón |
+| Expedientes | Todo lo generado, en carpetas numeradas (01 Solicitud … 13 Historial); cada rol ve las de su área |
 
 ---
 
@@ -175,8 +178,6 @@ revisa. El escenario completo también se corre dentro de las pruebas.
 
 | Falta | Por qué |
 |---|---|
-| Cierre del Comité, Presidencia y estadísticas generales | Están en otro PR del equipo (#14, módulo 5); repetirlos causaría choques |
-| Un solo mecanismo de puntaje | El PR #14 trae otro; al juntar los dos hay que quedarse con uno |
 | Reasignar recursos a la lista de espera | Hoy solo se logra reabriendo el listado |
 | Concepto II sin presupuesto ("solo planta") | Falta definirlo con PROBOSQUE; hoy siempre calcula $5,000/ha |
 | Inventario de planta por especie en el vivero | No hay historia de usuario que lo pida |
@@ -192,7 +193,6 @@ revisa. El escenario completo también se corre dentro de las pruebas.
 | Convocatorias del escenario | Cada corrida crea una convocatoria (ya se cierra sola), pero se acumulan en la base local. Se pueden borrar desde el admin |
 | Datos de campo heredados de Restauración | La visita pide zona climática y cobertura arbórea, que el formato de Plantaciones quizá no usa |
 | Rama `respaldo-plantaciones-sobre-main` | Es un respaldo local; se puede borrar cuando el PR #15 se fusione |
-| Commits de Restauración dentro del PR #15 | Desaparecen solos cuando el PR #13 entre a `main` |
 
 ---
 
@@ -201,6 +201,8 @@ revisa. El escenario completo también se corre dentro de las pruebas.
 | Documento | Qué tiene |
 |---|---|
 | `docs/plantaciones/GUIA.md` | Esta guía |
+| `docs/plantaciones/RECORRIDO.md` | Cómo encender el sistema y recorrerlo cuenta por cuenta |
+| `docs/plantaciones/Guia_de_usuario_Plantaciones.docx` | Guía de usuario con capturas de cada pantalla (PR #16) |
 | `docs/plantaciones/README.md` | El detalle de cada regla, las decisiones por confirmar y las observaciones del profesor |
 | `docs/plantaciones/HISTORIAS_PS.md` | Las 38 necesidades del programa frente a las historias de usuario |
 | `README.md` (raíz) | Cómo se instala y se usa el proyecto completo |
