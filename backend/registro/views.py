@@ -154,7 +154,7 @@ class ConvocatoriaViewSet(viewsets.ModelViewSet):
 class SolicitudViewSet(viewsets.ModelViewSet):
     """HU-1.2-01: el solicitante registra (POST). HU-1.2-02: la ventanilla consulta (GET)."""
     # select_related y prefetch_related traen convocatoria, programa y documentos en pocas consultas
-    queryset = Solicitud.objects.select_related('convocatoria__programa').prefetch_related('documentos', 'dictamenes')
+    queryset = Solicitud.objects.select_related('convocatoria__programa', 'priorizacion').prefetch_related('documentos', 'dictamenes')
     serializer_class = SolicitudSerializer
     filterset_class = SolicitudFiltro
     http_method_names = ['get', 'post', 'head', 'options']  # el estado cambia solo con las acciones

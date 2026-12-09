@@ -2,7 +2,7 @@
 # Es como el paso de validar req.body y armar la respuesta res.json() en Express, pero declarativo.
 import os
 
-from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from .models import Convocatoria, Documento, Programa, Solicitud
@@ -80,6 +80,8 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
     apoyo = serializers.JSONField(read_only=True)
     # Dictámenes ya emitidos (técnico y jurídico), para saber cuál falta y mostrar el puntaje técnico
     dictamenes = serializers.SerializerMethodField()
+    # HU-2.5-01: puntaje que ordena el listado (RO 8.1.2) y de dónde sale
+    prioridad = serializers.SerializerMethodField()
 
     class Meta:
         model = Solicitud
@@ -89,7 +91,7 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
             'telefono', 'correo', 'delegacion', 'municipio', 'poligono', 'ubicacion',
             'datos_programa', 'estado', 'fecha_registro', 'limite_subsanacion',
             'limite_aviso_faltantes', 'fecha_limite_dictamen', 'historial', 'documentos', 'apoyo',
-            'folio_proyecto', 'monto_aprobado', 'fecha_aprobacion_comite', 'dictamenes',
+            'folio_proyecto', 'monto_aprobado', 'fecha_aprobacion_comite', 'dictamenes', 'prioridad',
         ]
         # El estado solo cambia con las acciones (aceptar, rechazar, dictaminar...), nunca editándolo directo.
         # El polígono se llena al subir el archivo SIG.
@@ -102,6 +104,21 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
              'puntaje': float(d.puntaje) if d.puntaje is not None else None}
             for d in solicitud.dictamenes.all()
         ]
+
+    def get_prioridad(self, solicitud) -> dict:
+        """{regla, puntaje}: regla DICTAMEN_TECNICO (MFS), CRITERIOS o FECHA (ver aprobacion/priorizacion.py).
+        puntaje es null mientras no se evalúa (o siempre, si la regla es FECHA)."""
+        from aprobacion.priorizacion import regla_de  # aquí adentro: aprobacion importa registro
+        regla = regla_de(solicitud.convocatoria.programa.clave)
+        puntaje = None
+        if regla == 'DICTAMEN_TECNICO':
+            puntaje = next((d.puntaje for d in solicitud.dictamenes.all() if d.tipo == 'TECNICO'), None)
+        elif regla == 'CRITERIOS':
+            try:
+                puntaje = solicitud.priorizacion.puntaje
+            except ObjectDoesNotExist:
+                pass
+        return {'regla': regla, 'puntaje': float(puntaje) if puntaje is not None else None}
 
     def validate_datos_programa(self, datos):
         if not isinstance(datos, dict):

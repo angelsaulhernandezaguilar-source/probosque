@@ -570,6 +570,52 @@ h3 {
   font-variant-numeric: tabular-nums;
 }
 
+/* Pestañas de la solicitud: Estado de solicitud · Datos bancarios · Reportes de cumplimiento */
+.estatus-pestanas {
+  display: flex;
+  gap: 4px;
+  margin: 24px 0 0;
+  border-bottom: 1px solid var(--linea);
+  overflow-x: auto; /* en el celular, las pestañas se deslizan en vez de romper la página */
+  scrollbar-width: none;
+}
+
+.estatus-pestana {
+  flex: 0 0 auto;
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--tinta-suave);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.estatus-pestana:hover {
+  color: var(--pino);
+}
+
+.estatus-pestana[aria-selected="true"] {
+  border-bottom-color: var(--pino);
+  color: var(--pino);
+}
+
+.estatus-pestana:focus-visible {
+  outline: 2px solid var(--pino);
+  outline-offset: -2px;
+  border-radius: var(--radio-control) var(--radio-control) 0 0;
+}
+
+.estatus-panel {
+  padding-top: 20px;
+}
+
+.estatus-pendiente {
+  margin-top: 0;
+}
+
 .estatus-acuse {
   display: flex;
   flex-wrap: wrap;

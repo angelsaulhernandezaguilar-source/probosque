@@ -66,7 +66,9 @@ function solicitudDesdeApi(s) {
     fechaLimiteDictamen: s.fecha_limite_dictamen,
     // Dictámenes emitidos: [{ tipo: "TECNICO" | "JURIDICO", resultado, puntaje, fecha }]
     dictamenes: s.dictamenes ?? [],
-    puntajeTecnico: s.dictamenes?.find((d) => d.tipo === "TECNICO")?.puntaje ?? null, // ordena el listado (MFS)
+    puntajeTecnico: s.dictamenes?.find((d) => d.tipo === "TECNICO")?.puntaje ?? null,
+    // HU-2.5-01: puntaje que ordena el listado (RO 8.1.2) · regla: DICTAMEN_TECNICO (MFS), CRITERIOS o FECHA
+    prioridad: s.prioridad ?? { regla: "FECHA", puntaje: null },
     // Monto calculado por Django con las RO (por ahora solo MFS): { conceptos, total, primera, segunda } o null
     apoyoCalculado: s.apoyo,
     // HU-2.5-01: datos de la aprobación del Comité (estado BENEFICIARIO); null mientras no sea beneficiaria
@@ -282,6 +284,52 @@ async function importarContratosDelNavegador(enBase) {
 }
 
 const Contexto = createContext(null);
+
+// ---------- Módulo 5 · Cierre ----------
+
+// HU-5.2-01 · Verificación técnica final firmada por la Delegación
+const verificacionDesdeApi = (v) => ({
+  solicitud: v.solicitud,
+  fecha: v.fecha,
+  compromisos: v.compromisos, // [{ texto, cumplido }]
+  resultado: v.resultado,
+  resultadoTexto: v.resultado_texto,
+  observaciones: v.observaciones,
+  actaUrl: v.acta,
+  actaNombre: nombreDeArchivo(v.acta),
+  firmante: v.firmante,
+  cargo: v.cargo,
+  firmadaEl: v.firmada_el,
+  sello: v.sello,
+  selloValido: v.sello_valido,
+});
+
+// HU-5.1-01 y HU-5.3-01 · Cierre del expediente
+const cierreDesdeApi = (c) => ({
+  solicitud: c.solicitud,
+  resultado: c.resultado,
+  resultadoTexto: c.resultado_texto,
+  observaciones: c.observaciones,
+  cerradoEl: c.cerrado_el,
+  padronEnviadoEl: c.padron_enviado_el,
+});
+
+// HU-5.4-01 y HU-5.5-01 · Certificado de graduación
+const certificadoDesdeApi = (c) => ({
+  solicitud: c.solicitud,
+  numero: c.numero,
+  generadoEl: c.generado_el,
+  firmantes: c.firmantes,
+  firmadoEl: c.firmado_el,
+  archivoFirmadoUrl: c.archivo_firmado,
+  archivoFirmadoNombre: nombreDeArchivo(c.archivo_firmado),
+  fechaLimite: c.fecha_limite_entrega,
+  enviadoEl: c.enviado_el,
+  estado: c.estado, // GENERADO, FORMALIZADO, ENTREGADO o VENCIDO
+});
+
+// { [idSolicitud]: objeto } a partir de una lista de la API
+const porSolicitud = (lista, convertir) => Object.fromEntries(lista.map((x) => [x.solicitud, convertir(x)]));
 
 export function ProveedorAlmacen({ children }) {
   const [convocatorias, setConvocatorias] = useState([]);
@@ -672,6 +720,10 @@ export function ProveedorAlmacen({ children }) {
     evaluacionTecnica(id) {
       return pedir(`/dictamenes/evaluacion-tecnica/?solicitud=${id}`);
     },
+    // HU-2.3-01: hectáreas de un área dibujada en el mapa (PostGIS, EPSG 6372) → { hectareas, dentro_del_predio }
+    medirArea(id, area) {
+      return pedir("/dictamenes/medir-area/", { metodo: "POST", datos: { solicitud: id, area } });
+    },
     // Emite el dictamen técnico. evaluacion: { ETF: { "1": true, "2": false, ... } }
     async dictaminarTecnico(id, { favorable, superficieArbolada, evaluacion, observaciones = "" }) {
       const dictamen = await pedir("/dictamenes/", {
@@ -693,6 +745,93 @@ export function ProveedorAlmacen({ children }) {
     async dictamenJuridicoDe(id) {
       const dictamenes = await pedir(`/dictamenes/?solicitud=${id}&tipo=JURIDICO`);
       return dictamenes[0] ?? null; // la API los ordena del más reciente al más antiguo
+    },
+
+    // Comité · HU-2.5-01: criterios de priorización de una solicitud (RO 8.1.2)
+    // → { regla, explicacion, criterios: [{ clave, texto, opciones: [{ valor, etiqueta, puntos }] }],
+    //     respuestas, sugeridas, puntaje, maximo }
+    async criteriosDePrioridad(solicitudId) {
+      return pedir(`/priorizaciones/criterios/?solicitud=${solicitudId}`);
+    },
+    async evaluarPrioridad(solicitudId, respuestas) {
+      const detalle = await pedir("/priorizaciones/evaluar/", { metodo: "POST", datos: { solicitud: solicitudId, respuestas } });
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`)); // trae el puntaje nuevo: el listado se reordena solo
+      return detalle;
+    },
+
+    // ---------- Módulo 5 · Cierre ----------
+
+    // Delegación · HU-5.2-01: { [idSolicitud]: verificación }
+    async leerVerificacionesFinales() {
+      return porSolicitud(await pedir("/verificaciones-finales/"), verificacionDesdeApi);
+    },
+    // { fecha, compromisos: [{ texto, cumplido }], resultado, observaciones, firmante, cargo, acta: File | null }
+    async firmarVerificacionFinal(solicitudId, { fecha, compromisos, resultado, observaciones, firmante, cargo, acta }) {
+      const datos = new FormData();
+      datos.append("solicitud", solicitudId);
+      datos.append("fecha", fecha);
+      datos.append("compromisos", JSON.stringify(compromisos)); // en multipart el JSON viaja como texto
+      datos.append("resultado", resultado);
+      datos.append("observaciones", observaciones ?? "");
+      datos.append("firmante", firmante);
+      datos.append("cargo", cargo);
+      if (acta) datos.append("acta", acta);
+      const verificacion = verificacionDesdeApi(await pedir("/verificaciones-finales/firmar/", { metodo: "POST", datos }));
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`));
+      return verificacion;
+    },
+
+    // Instancia Ejecutora · HU-5.1-01: cierres, verificaciones y certificados de una sola vez
+    // → { cierres: {id: ...}, verificaciones: {id: ...}, certificados: {id: ...} }
+    async leerCierre() {
+      const [cierres, verificaciones, certificados] = await Promise.all([
+        pedir("/cierres/"), pedir("/verificaciones-finales/"), pedir("/certificados/"),
+      ]);
+      return {
+        cierres: porSolicitud(cierres, cierreDesdeApi),
+        verificaciones: porSolicitud(verificaciones, verificacionDesdeApi),
+        certificados: porSolicitud(certificados, certificadoDesdeApi),
+      };
+    },
+    // [{ etapa, documento, listo, detalle }]
+    async expedienteDe(solicitudId) {
+      return pedir(`/cierres/expediente/?solicitud=${solicitudId}`);
+    },
+    async cerrarExpediente(solicitudId, { resultado, observaciones }) {
+      const cierre = cierreDesdeApi(
+        await pedir("/cierres/cerrar/", { metodo: "POST", datos: { solicitud: solicitudId, resultado, observaciones } })
+      );
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`));
+      return cierre;
+    },
+    // Informe de cumplimiento por programa y ejercicio fiscal (lo calcula Django)
+    async leerInformeCierre() {
+      return pedir("/cierres/informe/");
+    },
+    // HU-5.3-01: registra que esas solicitudes ya se exportaron al Padrón Único
+    async registrarEnvioPadron(ids) {
+      return (await pedir("/cierres/padron/", { metodo: "POST", datos: { solicitudes: ids } })).map(cierreDesdeApi);
+    },
+
+    // HU-5.4-01 y HU-5.5-01 · Certificado de graduación
+    async generarCertificado(solicitudId) {
+      return certificadoDesdeApi(await pedir("/certificados/generar/", { metodo: "POST", datos: { solicitud: solicitudId } }));
+    },
+    // { firmantes, firmadoEl, archivoFirmado: File | null }. Al corregir, sin PDF nuevo se conserva el anterior.
+    async formalizarCertificado(solicitudId, { firmantes, firmadoEl, archivoFirmado }) {
+      const datos = new FormData();
+      datos.append("solicitud", solicitudId);
+      datos.append("firmantes", firmantes);
+      datos.append("firmado_el", firmadoEl);
+      if (archivoFirmado) datos.append("archivo_firmado", archivoFirmado);
+      return certificadoDesdeApi(await pedir("/certificados/formalizar/", { metodo: "POST", datos }));
+    },
+    async enviarCertificado(solicitudId) {
+      const certificado = certificadoDesdeApi(
+        await pedir("/certificados/enviar/", { metodo: "POST", datos: { solicitud: solicitudId } })
+      );
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`));
+      return certificado;
     },
   };
 

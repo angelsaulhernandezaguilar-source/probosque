@@ -359,3 +359,44 @@ class Formalizacion(models.Model):
             errores['contrato_firmado'] = 'El contrato firmado debe ser un PDF.'
         if errores:
             raise ValidationError(errores)
+
+
+# ---------- HU-2.5-01 · Criterios de priorización del listado (RO 8.1.2) ----------
+
+class Priorizacion(models.Model):
+    """Criterios de priorización que marca el Comité para una solicitud factible (ver priorizacion.py).
+    El puntaje ordena el listado preliminar: del más alto al más bajo y, si empatan, la que se registró antes.
+    Solo aplica a los programas con REGLA 'CRITERIOS'; MFS usa el dictamen técnico y Restauración la fecha."""
+
+    solicitud = models.OneToOneField(Solicitud, on_delete=models.CASCADE, primary_key=True, related_name='priorizacion')
+    respuestas = models.JSONField(default=dict)  # {"a": "SI", "1": "TEMPLADO", ...}
+    puntaje = models.DecimalField(max_digits=6, decimal_places=2, editable=False)
+    evaluada_el = models.DateField(default=timezone.localdate)
+
+    class Meta:
+        verbose_name = 'priorización'
+        verbose_name_plural = 'priorizaciones'
+
+    def __str__(self):
+        return f'Priorización {self.puntaje} · {self.solicitud}'
+
+    def clean(self):
+        from . import priorizacion
+        solicitud = self.solicitud
+        programa = solicitud.convocatoria.programa.clave
+        if priorizacion.regla_de(programa) != 'CRITERIOS':
+            raise ValidationError(priorizacion.EXPLICACION[priorizacion.regla_de(programa)])
+        if solicitud.estado != Solicitud.Estado.JURIDICO_FAVORABLE:
+            raise ValidationError('Solo se priorizan las solicitudes factibles que están en el listado preliminar.')
+        listado = Listado.objects.filter(convocatoria_id=solicitud.convocatoria_id).first()
+        if listado and listado.aprobado:
+            raise ValidationError('El listado definitivo ya está aprobado: los criterios ya no se cambian.')
+        respuestas = self.respuestas if isinstance(self.respuestas, dict) else {}
+        faltan = priorizacion.faltantes(programa, respuestas)
+        if faltan:
+            raise ValidationError({'respuestas': f'Contesta todos los criterios. Faltan {len(faltan)}: {faltan[0]}'})
+
+    def save(self, *args, **kwargs):
+        from . import priorizacion
+        self.puntaje = priorizacion.puntaje(self.solicitud.convocatoria.programa.clave, self.respuestas)
+        super().save(*args, **kwargs)

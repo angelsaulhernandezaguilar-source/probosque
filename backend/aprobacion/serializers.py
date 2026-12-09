@@ -7,7 +7,8 @@ from .models import Contrato, CuentaBancaria, Dictamen, Formalizacion, Listado
 
 class AprobadaSerializer(serializers.Serializer):
     solicitud = serializers.IntegerField()
-    folio_proyecto = serializers.CharField(max_length=30)
+    # Lo asigna Django al aprobar (registro.models.folios_de_proyecto); si el navegador lo manda, se ignora
+    folio_proyecto = serializers.CharField(max_length=30, required=False)
     monto = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
 
 
@@ -141,3 +142,9 @@ class DictamenSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
             'superficie_arbolada', 'evaluacion', 'superficie_total', 'sobreposiciones', 'puntaje',
         ]
         read_only_fields = ['superficie_total', 'sobreposiciones', 'puntaje']
+
+
+class EvaluarPrioridadSerializer(serializers.Serializer):
+    """Cuerpo de POST /api/priorizaciones/evaluar/: {solicitud, respuestas: {"a": "SI", "1": "TEMPLADO", ...}}."""
+    solicitud = serializers.IntegerField()
+    respuestas = serializers.DictField(child=serializers.CharField())

@@ -25,6 +25,10 @@ import SolicitudesCheque from "./paginas/SolicitudesCheque";
 import Pagos from "./paginas/Pagos";
 import PagosDisponibles from "./paginas/PagosDisponibles";
 import Reintegros from "./paginas/Reintegros";
+import VerificacionFinal from "./paginas/VerificacionFinal";
+import CierreExpedientes from "./paginas/CierreExpedientes";
+import PadronUnico from "./paginas/PadronUnico";
+import Certificados from "./paginas/Certificados";
 import { apoyoDe, estadoConvocatoria, fechaLarga, pesos, solicitudDelMismoPredio } from "./utilidades/reglas";
 import DictamenTecnico from "./vistas/DictamenTecnico";
 import EmisionDictamenes from "./vistas/EmisionDictamenes";
@@ -264,7 +268,7 @@ const pendienteDe = (s, tipo) => s.estado === ESTADOS.EN_DICTAMEN && !dictamenDe
 const lista = (valor) => [].concat(valor ?? []).filter(Boolean).join(", ");
 
 function RutaDictamenTecnico() {
-  const { solicitudes, convocatorias, evaluacionTecnica, dictaminarTecnico } = useAlmacen();
+  const { solicitudes, convocatorias, evaluacionTecnica, dictaminarTecnico, medirArea } = useAlmacen();
   const [aviso, setAviso] = useState("");
   const mfs = solicitudes.filter(llevaTecnico);
 
@@ -297,6 +301,7 @@ function RutaDictamenTecnico() {
         solicitudes={mfs.filter((s) => pendienteDe(s, "TECNICO")).map(preparar)}
         emitidos={mfs.filter((s) => dictamenDe(s, "TECNICO")).map(preparar)}
         cargarEvaluacion={evaluacionTecnica}
+        medirArea={medirArea}
         onEmitir={async (id, datos) => {
           const dictamen = await dictaminarTecnico(id, datos); // si falla, la vista muestra el error
           const folio = solicitudes.find((s) => s.id === id)?.folio;
@@ -464,7 +469,7 @@ function AvisoConexion() {
 }
 
 export default function App() {
-  const { DIRECCION, DELEGACION, TECNICO, JURIDICO, COMITE, VIVERO, SERVICIOS, FINANZAS } = ROLES;
+  const { DIRECCION, DELEGACION, TECNICO, JURIDICO, COMITE, CAPITAN, VIVERO, SERVICIOS, FINANZAS } = ROLES;
   return (
     <ProveedorSesion>
       <ProveedorAlmacen>
@@ -486,22 +491,27 @@ export default function App() {
               <Route path="/recepcion" element={<Protegida roles={[DELEGACION]}><RutaRecepcion /></Protegida>} />
               <Route path="/dictamen-tecnico" element={<Protegida roles={[TECNICO]}><RutaDictamenTecnico /></Protegida>} />
               <Route path="/dictamenes" element={<Protegida roles={[JURIDICO]}><RutaDictamenes /></Protegida>} />
-              <Route path="/dictamen/:folio" element={<Protegida roles={[JURIDICO, COMITE]}><Documento tipo="dictamen" /></Protegida>} />
-              <Route path="/listados" element={<Protegida roles={[COMITE]}><Listados /></Protegida>} />
-              <Route path="/resultados" element={<Protegida roles={[COMITE, JURIDICO]}><Resultados /></Protegida>} />
+              <Route path="/dictamen/:folio" element={<Protegida roles={[JURIDICO, COMITE, CAPITAN]}><Documento tipo="dictamen" /></Protegida>} />
+              <Route path="/listados" element={<Protegida roles={[COMITE, CAPITAN]}><Listados /></Protegida>} />
+              <Route path="/resultados" element={<Protegida roles={[COMITE, CAPITAN, JURIDICO]}><Resultados /></Protegida>} />
               <Route path="/contratos" element={<Protegida roles={[JURIDICO]}><Contratos /></Protegida>} />
-              <Route path="/adhesion" element={<Protegida roles={[COMITE]}><ContratosAdhesion /></Protegida>} />
-              <Route path="/formalizacion" element={<Protegida roles={[COMITE]}><Formalizacion /></Protegida>} />
-              <Route path="/beneficiarios" element={<Protegida roles={[COMITE, DIRECCION]}><Beneficiarios /></Protegida>} />
+              <Route path="/adhesion" element={<Protegida roles={[COMITE, CAPITAN]}><ContratosAdhesion /></Protegida>} />
+              <Route path="/formalizacion" element={<Protegida roles={[COMITE, CAPITAN]}><Formalizacion /></Protegida>} />
+              <Route path="/beneficiarios" element={<Protegida roles={[COMITE, CAPITAN, DIRECCION]}><Beneficiarios /></Protegida>} />
               {/* Módulo 3 · Seguimiento (el beneficiario envía sus reportes en "Mis solicitudes") */}
               <Route path="/seguimiento" element={<Protegida roles={[TECNICO]}><Seguimiento /></Protegida>} />
               <Route path="/planta" element={<Protegida roles={[VIVERO]}><EntregaPlanta /></Protegida>} />
               {/* Módulo 4 · Finanzas */}
-              <Route path="/ministraciones" element={<Protegida roles={[COMITE]}><Ministraciones /></Protegida>} />
+              <Route path="/ministraciones" element={<Protegida roles={[COMITE, CAPITAN]}><Ministraciones /></Protegida>} />
               <Route path="/solicitudes-cheque" element={<Protegida roles={[SERVICIOS]}><SolicitudesCheque /></Protegida>} />
               <Route path="/pagos" element={<Protegida roles={[FINANZAS]}><Pagos /></Protegida>} />
               <Route path="/pagos-disponibles" element={<Protegida roles={[DELEGACION]}><PagosDisponibles /></Protegida>} />
               <Route path="/reintegros" element={<Protegida roles={[JURIDICO]}><Reintegros /></Protegida>} />
+              {/* Módulo 5 · Cierre */}
+              <Route path="/verificacion-final" element={<Protegida roles={[DELEGACION]}><VerificacionFinal /></Protegida>} />
+              <Route path="/cierre" element={<Protegida roles={[COMITE, CAPITAN]}><CierreExpedientes /></Protegida>} />
+              <Route path="/padron" element={<Protegida roles={[COMITE, CAPITAN]}><PadronUnico /></Protegida>} />
+              <Route path="/certificados" element={<Protegida roles={[COMITE, CAPITAN]}><Certificados /></Protegida>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>

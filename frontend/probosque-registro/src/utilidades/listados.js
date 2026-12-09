@@ -24,11 +24,14 @@ export function ordenCronologico(solicitudes) {
   );
 }
 
-// Orden del listado preliminar. Si las solicitudes tienen puntaje del dictamen técnico (MFS),
-// va primero el puntaje más alto y, si empatan, la que se registró antes (RO MFS 8.1.1.3).
-// Sin puntaje (los demás programas) queda el orden cronológico.
+// Orden del listado preliminar (RO 8.1.2 de cada programa): primero el puntaje más alto y, si empatan,
+// la que se registró antes. El puntaje lo manda Django en solicitud.prioridad: el del dictamen técnico (MFS)
+// o el de los criterios de priorización que marca el Comité. Las que todavía no tienen puntaje van al final,
+// y si nadie tiene (Restauración: la RO manda asignar por fecha de registro) queda el orden cronológico.
+export const puntajeDe = (s) => s.prioridad?.puntaje ?? s.puntajeTecnico ?? null;
+
 export function ordenPrioridad(solicitudes) {
-  const puntaje = (s) => (s.puntajeTecnico === null || s.puntajeTecnico === undefined ? -1 : Number(s.puntajeTecnico));
+  const puntaje = (s) => (puntajeDe(s) === null ? -1 : Number(puntajeDe(s)));
   return ordenCronologico(solicitudes).sort((a, b) => puntaje(b) - puntaje(a)); // sort es estable: respeta la fecha
 }
 
