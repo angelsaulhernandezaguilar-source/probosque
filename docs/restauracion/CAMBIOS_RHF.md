@@ -364,6 +364,11 @@ quitó, salvo el trazo de la poligonal en el mapa (lo pidió Saul).
 | Comprobante de pago **generado** y referencia propuesta | HU-4.1-03 pide registrar la operación real; el comprobante lo da el banco | Finanzas adjunta el comprobante (como en el `main`) |
 | Nómina para Presidencia y Comité | Ninguna HU les pide consultar pagos | Nómina solo para Finanzas (HU-4.1-03) |
 
+**Revisión de las HU contra las RO RHF.** 17 historias tenían el rol o el plazo distinto a las RO (por ejemplo, el
+vale de planta decía 30 días y la RO RHF 8.1.7 e dice 15 hábiles; el contrato lo elabora el Área Responsable, no
+Jurídica, RO 10.1 j y k). Los textos corregidos y lo que queda por decidir están en
+[HISTORIAS_RHF.md](HISTORIAS_RHF.md#revisión-de-roles-y-plazos-contra-las-ro-rhf).
+
 **Se quedó** porque tiene fundamento: monto por hectárea (7.2), diagnóstico con cobertura, sobrevivencia y plantas
 por ha (8.1.1.1, 10.1 s), capas del SIG (HU-2.2-01, 8.1.2 i), dictámenes con listas Sí/No (8.1.1.1, 8.1.1.2),
 puntaje de priorización (8.1.2; los pesos iguales son "por definir"), desechar por plazo (8.1.1.2), registro en
