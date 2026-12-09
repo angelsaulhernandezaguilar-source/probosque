@@ -511,12 +511,12 @@ const filasCuenta = (cuenta) =>
       ])
     : [["Cuenta bancaria", "Sin datos bancarios: pago con cheque"]];
 
-// Solicitud de cheque o de transferencia: la firma Servicios Ambientales y la turna a Finanzas
+// Solicitud de cheque o de transferencia: la firma el Área Responsable del Programa y la turna a Finanzas (RO RHF 10.1 l y o)
 export function solicitudChequeDe({ ministracion: m, solicitud, convocatoria, cuenta, nombre, hoy }) {
   return {
     archivo: `Solicitud_cheque_${m.folioProyecto}_M${m.numero}.pdf`,
     titulo: "Solicitud de cheque o de transferencia",
-    subtitulo: "Departamento de Servicios Ambientales · Dirección de Administración y Finanzas",
+    subtitulo: "Área Responsable del Programa · Dirección de Administración y Finanzas",
     folio: m.folioProyecto,
     fecha: fechaLarga(hoy),
     secciones: [
@@ -532,7 +532,7 @@ export function solicitudChequeDe({ ministracion: m, solicitud, convocatoria, cu
         ],
       },
     ],
-    firmas: ["Departamento de Servicios Ambientales", "Visto bueno de la Instancia Ejecutora"],
+    firmas: ["Área Responsable del Programa", "Visto bueno de la Instancia Ejecutora"],
     pie: "Documento generado por el sistema con los datos del expediente.",
   };
 }

@@ -84,7 +84,7 @@ export const CARPETAS = [
   {
     clave: "pagos", titulo: "11 · Pagos",
     contiene: "Ministraciones, soportes de la solicitud de cheque y comprobantes",
-    genera: "Servicios Ambientales, Finanzas y ventanilla (aviso)",
+    genera: "Área Responsable del Programa (solicitud de pago), Finanzas y ventanilla (aviso)",
     fundamento: "RO 10.1 a, l, m y o (solicitud y emisión de pagos)",
     roles: [R.DELEGACION, R.TECNICO, R.JURIDICO, R.SERVICIOS, R.FINANZAS, ...SUPERVISION],
   },

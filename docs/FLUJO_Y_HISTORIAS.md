@@ -36,7 +36,7 @@ La bitácora de todo lo que se agregó y cambió está en `docs/restauracion/CAM
 | 17 | Inspecciones (campo o gabinete) | Área Técnica | Seguimiento | `/api/inspecciones/` | 3.2-01 |
 | 18 | Vale y entrega de planta | Viveros | Entrega de planta | `/api/vales-planta/` | 3.3-01 |
 | 19 | Esquema de ministraciones según las RO | Comité | Ministraciones | `/api/ministraciones/asignar/` | 4.1-01 |
-| 20 | Soportes y turno (solicitud de cheque y recibo se generan en PDF) | Servicios Ambientales | Solicitudes de cheque | `/api/ministraciones/<id>/soportes/`, `/turnar/` | 4.1-02 |
+| 20 | Soportes y turno (solicitud de cheque y recibo se generan en PDF) | Área Responsable del Programa | Solicitudes de cheque | `/api/ministraciones/<id>/soportes/`, `/turnar/` | 4.1-02 |
 | 21 | Pago con el comprobante del banco | Finanzas | Pagos, Nómina | `/api/ministraciones/<id>/pagar/` | 4.1-03 |
 | 22 | Aviso de pago disponible (uno o "Avisar a todos") con el comprobante a la vista | Ventanilla | Pagos disponibles | `/api/ministraciones/<id>/notificar/` | 4.1-04 |
 | 23 | Reintegros y bloqueo | Unidad Jurídica / beneficiario | Reintegros, Mis solicitudes | `/api/reintegros/` | 4.2-01, 4.2-02 |

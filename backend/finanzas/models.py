@@ -70,7 +70,7 @@ def esquemas_de(solicitud):
 class Ministracion(models.Model):
     """Una entrega del apoyo económico. El Comité las crea todas juntas al asignar el esquema (HU-4.1-01);
     después cada una avanza sola:
-      PROGRAMADA  → Servicios Ambientales integra los soportes de la solicitud de cheque y la turna (HU-4.1-02)
+      PROGRAMADA  → el Área Responsable del Programa integra los soportes de la solicitud de cheque y la turna (HU-4.1-02)
       EN_TRAMITE  → Finanzas emite el cheque o el depósito y registra la operación (HU-4.1-03)
       PAGADA      → la Ventanilla avisa a la persona que su pago está disponible (HU-4.1-04, notificada_el)"""
 
@@ -90,7 +90,7 @@ class Ministracion(models.Model):
     monto = models.DecimalField(max_digits=12, decimal_places=2)
     estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.PROGRAMADA)
     asignada_el = models.DateField(default=timezone.localdate)
-    # HU-4.1-02: Servicios Ambientales turnó la solicitud de cheque con sus soportes a Finanzas
+    # HU-4.1-02: el Área Responsable del Programa turnó la solicitud de cheque con sus soportes a Finanzas
     turnada_el = models.DateField(null=True, blank=True)
     # HU-4.1-03: la operación que registra Finanzas
     forma_pago = models.CharField(max_length=15, choices=FormaPago.choices, blank=True)
@@ -212,7 +212,7 @@ def asignar_esquema(solicitud, clave):
 # ---------- HU-4.1-02 · Soportes de la solicitud de cheque ----------
 
 class SoporteMinistracion(models.Model):
-    """Documentación comprobatoria que integra el Departamento de Servicios Ambientales para tramitar el pago.
+    """Documentación comprobatoria que integra el Área Responsable del Programa (RO RHF 10.1 l y o) para tramitar el pago.
     El contrato firmado y el estado de cuenta ya están en el expediente (HU-2.8-01 y HU-2.9-01): no se repiten.
     Por definir: la lista oficial de soportes; por ahora se piden la solicitud de cheque y el recibo."""
 

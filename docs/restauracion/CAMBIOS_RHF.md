@@ -313,7 +313,7 @@ Formalización, Pagos y Estatus.
 | `juridico@` | Unidad Jurídica |
 | `comite@` | Secretaría Técnica del Comité |
 | `presidente@` | Presidencia del Comité |
-| `servicios@` | Servicios Ambientales |
+| `servicios@` | Área Responsable del Programa (solicitud de pago; la HU-4.1-02 la llama "Servicios Ambientales") |
 | `finanzas@` | Finanzas |
 | `vivero@` | Viveros |
 

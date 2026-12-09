@@ -192,11 +192,11 @@ class Command(BaseCommand):
         return {'folio': folio_proyecto, 'aprobado': float(monto), 'pagado': pagado}
 
     def pagar(self, api, sid, m, hoy):
-        """Soportes → turno (Servicios Ambientales) → pago (Finanzas) → aviso (Ventanilla)."""
+        """Soportes → turno (Área Responsable del Programa) → pago (Finanzas) → aviso (Ventanilla)."""
         for tipo in ('SOLICITUD_CHEQUE', 'RECIBO'):
             self.paso(f"M{m['numero']}: soporte {tipo}", api.post(
                 f"/api/ministraciones/{m['id']}/soportes/", {'tipo': tipo, 'archivo': pdf(f'{tipo}.pdf')}, format='multipart'))
-        self.paso(f"M{m['numero']}: Servicios Ambientales la turna", api.post(f"/api/ministraciones/{m['id']}/turnar/"))
+        self.paso(f"M{m['numero']}: Área Responsable la turna", api.post(f"/api/ministraciones/{m['id']}/turnar/"))
         actual = api.get(f'/api/ministraciones/?solicitud={sid}').data
         importe = next(x['monto'] for x in actual if x['id'] == m['id'])  # la 2ª puede venir ajustada
         self.paso(f"M{m['numero']}: Finanzas paga ${Decimal(importe):,.2f}", api.post(

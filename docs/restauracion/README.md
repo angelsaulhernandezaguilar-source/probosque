@@ -21,7 +21,7 @@ Todo lo que está aquí sale de una Historia de Usuario (HU) y de un numeral de 
 | 9 | Planta: sin planta en modalidad uno; tope de plantas por ha (RO 7.1 y 10.1 s) | HU-3.3-01 | Vivero | Entrega de planta | Vale de planta |
 | 10 | Aviso de término (informe final) (RO 10.1 t) | HU-3.1-01 | Beneficiario | Mis solicitudes | — |
 | 11 | **Verificación final en campo, ajuste de superficie y firma del acta** (RO 10.1 t y u, 8.1.9 c num. 4) | HU-5.2-01 | Delegación Regional | ⏸ En espera del módulo 5 | Acta de verificación firmada |
-| 12 | Segunda ministración ajustada o cancelada (RO 7.2 y 8.1.9 c) | HU-4.1-02 | Servicios Ambientales | Solicitudes de cheque | — |
+| 12 | Segunda ministración ajustada o cancelada (RO 7.2 y 8.1.9 c) | HU-4.1-02 | Área Responsable del Programa | Solicitudes de cheque | — |
 
 **Roles (la analogía de "si no puedo correr, no me dejan correr"):** cada cuenta solo ve sus pantallas. Si alguien entra a una pantalla que no es suya, le aparece "Sin acceso". La Delegación de Amecameca solo ve los predios de Amecameca (RO 10.1 c).
 
@@ -82,7 +82,7 @@ La visita es física. En el sistema se vuelve un formulario con:
 - **Una vez tramitada la segunda ministración, la verificación ya no se modifica.**
 
 ### Paso 12 · Segunda ministración (HU-4.1-02)
-Servicios Ambientales **no puede turnar** la segunda ministración de RHF sin verificación final. Tampoco puede si hubo incumplimiento o si el monto ajustado quedó en $0. El motivo se muestra en pantalla.
+El Área Responsable del Programa **no puede turnar** la segunda ministración de RHF sin verificación final. Tampoco puede si hubo incumplimiento o si el monto ajustado quedó en $0. El motivo se muestra en pantalla.
 
 ---
 

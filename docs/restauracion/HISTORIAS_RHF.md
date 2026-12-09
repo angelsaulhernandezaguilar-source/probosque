@@ -10,6 +10,7 @@ Cambios respecto al PDF:
 |---|---|---|
 | 🗑️ Se quita | HU-5.4-01 Generación del certificado de graduación | La RO RHF 8.2 define la graduación como "dar por concluido" el apoyo cuando se cumplió el contrato o su ajuste. No prevé ningún certificado. La conclusión ya queda registrada en el cierre (HU-5.1-01) y en el padrón (HU-5.3-01) |
 | 🗑️ Se quita | HU-5.5-01 Formalización y distribución del certificado | Depende de la 5.4-01. Además, las RO no fijan firmas ni plazo de entrega |
+| ✏️ Se corrige | HU-4.1-02 Soportes de la solicitud de cheque | El rol "Departamento de Servicios Ambientales" **no aparece en ninguna RO**. La RO RHF 10.1 l y o le da esta tarea al **Área Responsable del Programa** |
 | ✏️ Se precisa | HU-2.2-01 Visita técnica y evaluación espacial | La hace la **Delegación Regional** (como dice la HU y la RO 10.1 c y f): visita al predio con la poligonal trazada en el mapa, más el cruce con las capas del SIG |
 
 > **Depuración (diciembre de 2026).** Antes había una HU-2.2-02 y un rol "Técnico de campo". **Se quitaron**
@@ -71,6 +72,24 @@ SIG y con las demás solicitudes, **considerando** las áreas elegibles, Bosque 
 **Por definir:** no tenemos las capas oficiales de PROBOSQUE ni de la CONANP. `docs/pruebas/zonas_ficticias.geojson` es una capa **ficticia** solo para probar.
 
 Estado: ✅ (con la capa de ejemplo).
+
+### HU-4.1-02 | Soportes de la solicitud de pago (texto corregido)
+
+**Texto original (PDF del equipo):** "Como Departamento de Servicios Ambientales deseo integrar, adjuntar y
+consultar la documentación comprobatoria de cada solicitud de cheque…"
+
+**Texto corregido:** **Como** Área Responsable del Programa **deseo** integrar, adjuntar y consultar la
+documentación comprobatoria de cada solicitud de pago (cheque o transferencia) y remitirla a la Dirección de
+Administración, Finanzas y de Gestión Documental, **considerando** el oficio de solicitud de pago de la Delegación
+Regional, los soportes requeridos y su relación con el expediente del beneficiario, **para** sustentar el trámite
+de pago.
+
+| Dato | Valor |
+|---|---|
+| Fundamento | RO RHF 10.1 l) "La Instancia Ejecutora a través del Área Responsable del Programa genera la solicitud del recurso económico posterior a la recepción del oficio de solicitud de pago de la Delegación Regional" y 10.1 o) "…remitirá la solicitud de pago a la Dirección de Administración, Finanzas y de Gestión Documental". Igual en MFS (10.1 k y m) y PSAHEM (10.1 fracc. VIII) |
+| Por qué se corrige | Ninguna de las 6 RO menciona un "Departamento de Servicios Ambientales" |
+| En el sistema | Pantalla **Solicitudes de cheque**, cuenta `servicios@probosque.test` (la clave interna `servicios` no cambia para no romper a los otros programas); en pantalla, en el PDF y en el historial se llama "Área Responsable del Programa (solicitud de pago)" |
+| Pendiente | El **oficio de solicitud de pago de la Delegación** que piden las RO todavía no es un soporte del sistema (los soportes son la solicitud de cheque y el recibo). Se propone al equipo |
 
 ### HU-5.2-01 | Verificación técnica final (firma del acta)
 

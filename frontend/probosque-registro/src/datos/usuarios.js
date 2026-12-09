@@ -13,7 +13,7 @@ export const ROLES = {
   COMITE: "comite", // Secretaría Técnica del Comité (Instancia Ejecutora): listados, contratos y pagos
   PRESIDENTE: "presidente", // Presidencia del Comité: consulta resultados, beneficiarios y pagos (el cierre, HU-5.1-01, llega con el módulo 5)
   VIVERO: "vivero", // HU-3.3-01 responsable de entrega de planta
-  SERVICIOS: "servicios", // HU-4.1-02 Departamento de Servicios Ambientales
+  SERVICIOS: "servicios", // HU-4.1-02: Área Responsable del Programa que genera la solicitud de pago (RO RHF 10.1 l y o)
   FINANZAS: "finanzas", // HU-4.1-03 Dirección de Administración, Finanzas y de Gestión Documental
 };
 
@@ -26,7 +26,7 @@ export const NOMBRE_ROL = {
   [ROLES.COMITE]: "Instancia Ejecutora / Comité",
   [ROLES.PRESIDENTE]: "Presidencia del Comité",
   [ROLES.VIVERO]: "Responsable de entrega de planta",
-  [ROLES.SERVICIOS]: "Departamento de Servicios Ambientales",
+  [ROLES.SERVICIOS]: "Área Responsable del Programa (solicitud de pago)",
   [ROLES.FINANZAS]: "Dirección de Administración y Finanzas",
 };
 
@@ -112,7 +112,7 @@ export const CUENTAS_DEMO = [
   // Comité de Admisión (CASPEG): Secretaría Técnica (arriba) y Presidencia. Las HU no piden vocales.
   { correo: "presidente@probosque.test", nombre: "Presidencia del Comité", rol: ROLES.PRESIDENTE },
   { correo: "vivero@probosque.test", nombre: "Viveros de PROBOSQUE", rol: ROLES.VIVERO },
-  { correo: "servicios@probosque.test", nombre: "Departamento de Servicios Ambientales", rol: ROLES.SERVICIOS },
+  { correo: "servicios@probosque.test", nombre: "Área Responsable del Programa (solicitud de pago)", rol: ROLES.SERVICIOS },
   { correo: "finanzas@probosque.test", nombre: "Dirección de Administración y Finanzas", rol: ROLES.FINANZAS },
 ];
 

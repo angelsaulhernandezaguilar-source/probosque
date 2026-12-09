@@ -555,7 +555,7 @@ export function ProveedorAlmacen({ children }) {
       actualizar(await pedir(`/solicitudes/${solicitudId}/`));
       return creadas.map(ministracionDesdeApi);
     },
-    // Servicios Ambientales · HU-4.1-02: { tipo, archivo: File }
+    // Área Responsable del Programa (solicitud de pago) · HU-4.1-02: { tipo, archivo: File }
     async subirSoporteMinistracion(ministracion, { tipo, archivo }) {
       const datos = new FormData();
       datos.append("tipo", tipo);
