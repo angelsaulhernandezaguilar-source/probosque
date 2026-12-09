@@ -140,26 +140,26 @@ programa) · ⏳ falta para Plantaciones
 | Que la historia de usuario concuerde con la implementación | ✅ | [`HISTORIAS_PS.md`](HISTORIAS_PS.md): las 38 necesidades con su historia y su estado |
 | Escenario completo de principio a fin | ✅ | `escenario_plantaciones` |
 | Script para ver cómo se suman los montos | ✅ | El mismo comando, con `--ejecutado` (tabla de arriba) |
-| Script de estadísticas | ✅ | `estadisticas_plantaciones`: estados, conceptos, suma de montos (solicitado, aprobado, pagado, final, reintegros), nómina, planta, puntajes y cola del Comité. Las estadísticas generales del portal regresan con el módulo 5 |
+| Script de estadísticas | ✅ | `estadisticas_plantaciones`: estados, conceptos, suma de montos (solicitado, aprobado, pagado, final, reintegros), nómina, planta y puntajes. Las estadísticas generales del portal son las del módulo 5 (pantalla Cierre, informe estadístico) |
 | Revisar escenarios de cada programa | ✅ | Plantaciones tiene el suyo; Restauración usa `escenario_completo` |
 | Cola de atención del Comité | ➖ | Se quitó en la rama de Restauración (el Comité queda con Secretaría Técnica y Presidencia); Plantaciones sigue ese cambio |
 | Dictámenes aprobados y que el monto concuerde | ✅ | El listado rechaza un monto distinto a tarifa × superficie |
 | Número del criterio de priorización para ir sumando | ✅ | El dictamen técnico de Plantaciones contesta los criterios del RO 8.1.2 por inciso y suma el puntaje (en el escenario: 4 de 6 = 66.67) |
 | Desempate por fecha y hora de la solicitud | ✅ | El listado ordena por el puntaje del dictamen técnico y, si empatan, va primero la que se registró antes (fecha de registro y, el mismo día, orden de llegada). La base del equipo ya no guarda la hora exacta |
-| Rol Presidencia y cierre de acciones del Comité | ⏳ | La cuenta `presidente@` existe; el cierre es del módulo 5 (PR #14), no se duplica aquí |
+| Rol Presidencia y cierre de acciones del Comité | ✅ | La cuenta `capitan@probosque.test` (Capitán del Comité) aprueba el listado definitivo; el cierre del expediente se hace en la pantalla Cierre del módulo 5, y el escenario de Plantaciones llega hasta ahí |
 | Flujo y reglas de operación | ✅ | Secciones 1 y 3 de este documento |
-| Todo lo generado se revisa en el expediente | ✅ | `/#/expediente/<folio>`, la carpeta con pestañas (revisada con un expediente PS) |
-| Ministraciones como una nómina | ✅ | Pantalla Nómina; el escenario paga las dos ministraciones con comprobante |
+| Todo lo generado se revisa en el expediente | ✅ | Pantalla Expedientes → Abrir (`/#/expediente/<folio>`): carpetas numeradas, de 01 Solicitud a 13 Historial (revisada con un expediente PS) |
+| Ministraciones como una nómina | ✅ | Pantalla Nómina (cuenta de Finanzas); el escenario paga las dos ministraciones y adjunta su comprobante |
 | Avisar que hay dinero, listado de pagados y comprobante | ✅ | Paso "Ventanilla avisa que hay dinero" del escenario |
 | Contrato: obligaciones según el programa | ✅ | El contrato y su PDF usan las 8 cláusulas propias de Plantaciones; tope de septiembre en la formalización |
 | Firma con botón e identificador; en firma, firmado y PDF guardado | ✅ | Paso "Beneficiario firma con el botón" (huella SHA-256). Solo en Plantaciones: los demás programas firman en papel en su Delegación |
 | Formato de reporte simple | ✅ | En Plantaciones solo se usa el informe final (aviso de término) |
-| Solicitudes como un folder con pestañas | ✅ | El mismo expediente con pestañas |
+| Solicitudes como un folder con pestañas | ✅ | El mismo expediente: una carpeta por etapa, y cada rol ve las de su área |
 | Anotar desviaciones de la parte técnica | ✅ | La visita de campo tiene el campo "Desviaciones"; se ve en el dictamen técnico y en el expediente |
 | Visita de campo con mapa, checklist y otra capa | ✅ | La pantalla Visitas de campo ya atiende Plantaciones: poligonal en el mapa, lista de criterios PS, fotos y cruce con capas (informativo) |
 
 Las pantallas se revisaron en el navegador con un expediente de Plantaciones (visita de campo, dictamen técnico,
-dictamen jurídico, listados, expediente con pestañas, contrato, nómina y reintegros). En la revisión se corrigieron
+dictamen jurídico, listados, expediente por carpetas, contrato, nómina, verificación final, cierre y reintegros). En la revisión se corrigieron
 tres detalles: el expediente no abría sin el módulo 5, la planta se calculaba con hectáreas redondeadas y el texto
 del listado decía un orden distinto al real.
 
@@ -191,8 +191,6 @@ del listado decía un orden distinto al real.
 
 | Pendiente | Por qué no entró | Depende de |
 |---|---|---|
-| Firma y sello de la verificación final, cierre, Presidencia, padrón y estadísticas generales | Es el módulo 5, ya hecho en otro PR; duplicarlo aquí causaría conflictos | PR #14 (módulo 5) |
-| Unificar el puntaje con `aprobacion/priorizacion.py` | El PR #14 trae otro mecanismo de puntaje; al fusionar hay que dejar uno solo | PR #14 |
 | Reasignar recursos a la lista de espera | Hoy solo se logra reabriendo el listado | Decisión del equipo |
 | Concepto II sin presupuesto ("solo planta") | El monto es siempre $5,000/ha | Definir con PROBOSQUE |
 | Inventario de planta por especie en el vivero | No hay historia de usuario que lo pida | Decisión del equipo |
@@ -212,3 +210,5 @@ Lo que cambió para Plantaciones:
 | Comprobante de pago | Finanzas adjunta el comprobante del banco; el sistema ya no genera uno |
 | Cola de votos del Comité | Se quitó en la base; el listado lo aprueba el Capitán del Comité |
 | Cierre | El escenario ahora llega al acta de verificación final, el cierre del expediente y el Padrón Único (módulo 5) |
+| Expediente | Se consulta por carpetas numeradas según el rol, desde la pantalla Expedientes |
+| Documentos | `GUIA.md`, `RECORRIDO.md` y la guía de usuario en Word (`Guia_de_usuario_Plantaciones.docx`, PR #16) ya describen estas pantallas y cuentas |
