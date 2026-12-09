@@ -144,11 +144,14 @@ class Command(BaseCommand):
         #    las hectáreas verificadas (RO RHF 7.2.2 y 7.2.3)
         solicitud.refresh_from_db()
         monto = Decimal(str(solicitud.apoyo['total']))
-        folio_proyecto = f'{solicitud.folio}-E'
+        # El folio que se manda es provisional: Django asigna el definitivo (sigue al más alto del programa y año)
         self.paso(f'Comité aprueba el listado (${monto:,.2f})', api.post('/api/listados/aprobar/', {
             'convocatoria': convocatoria.id, 'techo': str(monto), 'comprometido': str(monto), 'disponible': '0',
-            'filas': [], 'aprobadas': [{'solicitud': sid, 'folio_proyecto': folio_proyecto, 'monto': str(monto)}],
+            'filas': [], 'aprobadas': [{'solicitud': sid, 'folio_proyecto': f'{solicitud.folio}-E', 'monto': str(monto)}],
         }, format='json'))
+        solicitud.refresh_from_db()
+        folio_proyecto = solicitud.folio_proyecto
+        self.stdout.write(f'    folio de proyecto {folio_proyecto}')
 
         # 6. Contrato (HU-2.7-01), firma en papel y formalización (HU-2.8-01), datos bancarios (HU-2.9-01)
         token = self.paso('Beneficiario crea su cuenta', api.post('/api/cuentas/beneficiarios/registrar/', {

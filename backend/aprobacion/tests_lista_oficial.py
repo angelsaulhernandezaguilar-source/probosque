@@ -17,7 +17,7 @@ class EscenarioYListaOficialTests(BaseRestauracion):
         salida = StringIO()
         call_command('escenario_completo', stdout=salida)
         self.assertIn('terminado: sí', salida.getvalue(), salida.getvalue())
-        s = Solicitud.objects.get(folio_proyecto__endswith='-E')
+        s = Solicitud.objects.get(correo__startswith='escenario-restauracion')  # el expediente del escenario
         pagado = sum(m.importe for m in s.ministraciones.filter(estado='PAGADA'))
         self.assertEqual(pagado, s.monto_aprobado)  # se pagó todo
         # HU-2.6-01: la lista pública no trae datos personales

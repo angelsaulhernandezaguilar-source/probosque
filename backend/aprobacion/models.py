@@ -6,6 +6,7 @@ import json
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
+from django.contrib.gis.db.models import PolygonField
 from django.core.exceptions import ValidationError
 from django.contrib.gis.db import models
 from django.db import transaction
@@ -22,6 +23,11 @@ from registro.validadores import clabe_valida
 from . import criterios_mfs, criterios_rhf
 
 
+def pide_cuenta_mancomunada(solicitud):
+    """RO MFS 8.1.1.2 VIII: un núcleo agrario de Manejo Forestal cobra en una cuenta mancomunada de sus autoridades."""
+    return solicitud.convocatoria.programa.clave == PROGRAMA_MFS and solicitud.tipo_persona == 'Núcleo Agrario'
+
+
 class CuentaBancaria(models.Model):
     """HU-2.9-01 · Datos bancarios que captura la persona beneficiaria para recibir el apoyo (N22).
     Se piden hasta que el Comité aprueba la solicitud (estado BENEFICIARIO), con la carátula del estado
@@ -36,6 +42,8 @@ class CuentaBancaria(models.Model):
     titular = models.CharField(max_length=200)
     banco = models.CharField(max_length=100, blank=True)
     estado_cuenta = models.FileField(upload_to='cuentas/%Y/%m/')  # carátula del estado de cuenta
+    # RO MFS 8.1.1.2 VIII: los núcleos agrarios entregan además el contrato de la cuenta mancomunada
+    contrato_mancomunado = models.FileField(upload_to='cuentas/%Y/%m/', blank=True)
     fecha_registro = models.DateField(default=timezone.localdate)
 
     FORMATOS_ESTADO_CUENTA = ('.pdf', '.jpg', '.jpeg', '.png')
@@ -58,6 +66,12 @@ class CuentaBancaria(models.Model):
             errores['clabe'] = 'La CLABE debe tener 18 dígitos y un dígito de control válido.'
         if self.estado_cuenta and not self.estado_cuenta.name.lower().endswith(self.FORMATOS_ESTADO_CUENTA):
             errores['estado_cuenta'] = 'El estado de cuenta debe ser PDF, JPG o PNG.'
+        if self.solicitud_id and pide_cuenta_mancomunada(self.solicitud):
+            if not self.contrato_mancomunado:
+                errores['contrato_mancomunado'] = ('Los núcleos agrarios entregan también el contrato donde la cuenta es '
+                                                   'mancomunada entre sus autoridades (RO MFS 8.1.1.2 VIII).')
+            elif not self.contrato_mancomunado.name.lower().endswith(self.FORMATOS_ESTADO_CUENTA):
+                errores['contrato_mancomunado'] = 'El contrato de la cuenta debe ser PDF, JPG o PNG.'
         if errores:
             raise ValidationError(errores)
 
@@ -470,6 +484,8 @@ class Dictamen(models.Model):
     # Las captura el área técnica
     superficie_arbolada = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     evaluacion = models.JSONField(default=dict, blank=True)  # {"ETF": {"1": true, "2": false, ...}}
+    # Área que el área técnica dibujó en el mapa al revisar (MedirArea.jsx). La persona solicitante la ve sobre su predio.
+    area_trazada = PolygonField(srid=4326, null=True, blank=True)
 
     class Meta:
         ordering = ['-fecha', '-id']
@@ -494,6 +510,11 @@ class Dictamen(models.Model):
             raise ValidationError(f'La solicitud {self.solicitud.folio} ya tiene dictamen {self.get_tipo_display().lower()}.')
         if self.resultado == self.Resultado.DESFAVORABLE and not self.observaciones.strip():
             raise ValidationError({'observaciones': 'Un dictamen desfavorable debe explicar el motivo.'})
+        if self.area_trazada is not None:
+            if self.tipo != self.Tipo.TECNICO:
+                raise ValidationError({'area_trazada': 'Solo el dictamen técnico lleva un área trazada en el mapa.'})
+            if self.area_trazada.num_coords < 4 or not self.area_trazada.valid:
+                raise ValidationError({'area_trazada': 'El área trazada debe tener al menos 3 puntos y sus orillas no deben cruzarse.'})
         if self.tipo == self.Tipo.TECNICO:
             self.evaluar_tecnico()
         elif es_rhf(self.solicitud):
@@ -775,6 +796,8 @@ class Formalizacion(models.Model):
     contrato_firmado = models.FileField(upload_to='contratos/firmados/%Y/')
     fecha_limite_obligaciones = models.DateField()
     registrada_el = models.DateField(default=timezone.localdate)
+    # Si se firmó después de los 10 días hábiles (RO MFS 8.1.9.2 e): la causa justificada que lo explica
+    causa_firma_tardia = models.TextField(blank=True)
 
     class Meta:
         verbose_name = 'formalización de contrato'
@@ -801,9 +824,124 @@ class Formalizacion(models.Model):
                 errores['firmado_el'] = 'La fecha de firma no puede ser posterior a hoy.'
             elif self.firmado_el < envio:
                 errores['firmado_el'] = f'La fecha de firma no puede ser anterior al envío del contrato ({envio:%d/%m/%Y}).'
+            elif (solicitud.fecha_limite_firma and self.firmado_el > solicitud.fecha_limite_firma
+                  and not (self.causa_firma_tardia or '').strip()):
+                errores['causa_firma_tardia'] = (
+                    f'Se firmó después del plazo de 10 días hábiles ({solicitud.fecha_limite_firma:%d/%m/%Y}). '
+                    'Escribe la causa justificada; sin ella procede la baja (RO 8.1.9.2 e).')
         if self.firmado_el and self.fecha_limite_obligaciones and self.fecha_limite_obligaciones <= self.firmado_el:
             errores['fecha_limite_obligaciones'] = 'La fecha límite de las obligaciones debe ser posterior a la firma.'
         if self.contrato_firmado and not self.contrato_firmado.name.lower().endswith('.pdf'):
             errores['contrato_firmado'] = 'El contrato firmado debe ser un PDF.'
+        if errores:
+            raise ValidationError(errores)
+
+
+# ---------- HU-2.5-01 · Criterios de priorización del listado (RO 8.1.2) ----------
+
+class Priorizacion(models.Model):
+    """Criterios de priorización que marca el Comité para una solicitud factible (ver priorizacion.py).
+    El puntaje ordena el listado preliminar: del más alto al más bajo y, si empatan, la que se registró antes.
+    Solo aplica a los programas con REGLA 'CRITERIOS'; MFS usa el dictamen técnico y Restauración la fecha."""
+
+    solicitud = models.OneToOneField(Solicitud, on_delete=models.CASCADE, primary_key=True, related_name='priorizacion')
+    respuestas = models.JSONField(default=dict)  # {"a": "SI", "1": "TEMPLADO", ...}
+    puntaje = models.DecimalField(max_digits=6, decimal_places=2, editable=False)
+    evaluada_el = models.DateField(default=timezone.localdate)
+
+    class Meta:
+        verbose_name = 'priorización'
+        verbose_name_plural = 'priorizaciones'
+
+    def __str__(self):
+        return f'Priorización {self.puntaje} · {self.solicitud}'
+
+    def clean(self):
+        from . import priorizacion
+        solicitud = self.solicitud
+        programa = solicitud.convocatoria.programa.clave
+        if priorizacion.regla_de(programa) != 'CRITERIOS':
+            raise ValidationError(priorizacion.EXPLICACION[priorizacion.regla_de(programa)])
+        if solicitud.estado != Solicitud.Estado.JURIDICO_FAVORABLE:
+            raise ValidationError('Solo se priorizan las solicitudes factibles que están en el listado preliminar.')
+        listado = Listado.objects.filter(convocatoria_id=solicitud.convocatoria_id).first()
+        if listado and listado.aprobado:
+            raise ValidationError('El listado definitivo ya está aprobado: los criterios ya no se cambian.')
+        respuestas = self.respuestas if isinstance(self.respuestas, dict) else {}
+        faltan = priorizacion.faltantes(programa, respuestas)
+        if faltan:
+            raise ValidationError({'respuestas': f'Contesta todos los criterios. Faltan {len(faltan)}: {faltan[0]}'})
+
+    def save(self, *args, **kwargs):
+        from . import priorizacion
+        self.puntaje = priorizacion.puntaje(self.solicitud.convocatoria.programa.clave, self.respuestas)
+        super().save(*args, **kwargs)
+
+
+# ---------- N21 · Sustitución de personas beneficiarias (RO MFS 10.2) ----------
+
+class Sustitucion(models.Model):
+    """El Comité aprueba una sustitución:
+    SEGUNDA (10.2 a): la segunda persona beneficiaria asume el programa con carta poder notariada; la solicitud,
+      su folio y sus pagos siguen igual, solo cambia quién la representa.
+    LISTA_ESPERA (10.2 b): una persona dada de baja (o que desistió) deja su lugar a una solicitud factible
+      de la misma convocatoria que no alcanzó presupuesto. El monto sale de lo que la baja ya no cobró.
+    Por definir (10.2 c): la "temporada de actividades" de cada concepto, que la RO no fija."""
+
+    class Tipo(models.TextChoices):
+        SEGUNDA = 'SEGUNDA', 'La segunda persona beneficiaria asume el programa (10.2 a)'
+        LISTA_ESPERA = 'LISTA_ESPERA', 'Entra una solicitud de la lista de espera (10.2 b)'
+
+    tipo = models.CharField(max_length=12, choices=Tipo.choices)
+    sale = models.ForeignKey(Solicitud, on_delete=models.PROTECT, related_name='sustituciones')
+    entra = models.OneToOneField(Solicitud, on_delete=models.PROTECT, null=True, blank=True, related_name='sustituye')
+    nueva_titular = models.CharField(max_length=200, blank=True)  # SEGUNDA
+    monto = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)  # LISTA_ESPERA
+    acuerdo = models.FileField(upload_to='sustituciones/%Y/')  # carta poder notariada (a) o acuerdo del Comité (b)
+    fecha = models.DateField(default=timezone.localdate)
+
+    class Meta:
+        ordering = ['-fecha', '-id']
+        verbose_name = 'sustitución'
+        verbose_name_plural = 'sustituciones'
+
+    def __str__(self):
+        return f'{self.get_tipo_display()} · {self.sale}'
+
+    def liberado(self):
+        """Lo que la persona dada de baja ya no va a cobrar: monto aprobado menos lo ya pagado."""
+        from finanzas.models import total_pagado  # aquí adentro: finanzas importa este archivo
+        return (self.sale.monto_aprobado or Decimal(0)) - total_pagado(self.sale)
+
+    def clean(self):
+        if not self.sale_id:
+            return
+        errores = {}
+        if not self.acuerdo:
+            errores['acuerdo'] = 'Adjunta el documento (PDF): carta poder notariada o acuerdo del Comité.'
+        elif not self.acuerdo.name.lower().endswith('.pdf'):
+            errores['acuerdo'] = 'El documento debe ser un PDF.'
+        if self.tipo == self.Tipo.SEGUNDA:
+            if self.sale.estado != Solicitud.Estado.BENEFICIARIO:
+                raise ValidationError('La segunda persona beneficiaria solo asume un programa vigente (persona beneficiaria).')
+            if not (self.nueva_titular or '').strip():
+                errores['nueva_titular'] = 'Escribe el nombre de la segunda persona beneficiaria que asume el programa.'
+            self.entra, self.monto = None, None
+        else:
+            if self.sale.estado != Solicitud.Estado.BAJA:
+                raise ValidationError('Solo se sustituye a una persona dada de baja (o que desistió) del programa.')
+            if Sustitucion.objects.filter(sale_id=self.sale_id, tipo=self.Tipo.LISTA_ESPERA).exclude(pk=self.pk).exists():
+                raise ValidationError(f'El lugar de {self.sale.folio} ya se asignó a otra solicitud.')
+            if not self.entra_id:
+                raise ValidationError({'entra': 'Elige la solicitud de la lista de espera que entra.'})
+            if (self.entra.convocatoria_id != self.sale.convocatoria_id
+                    or self.entra.estado != Solicitud.Estado.JURIDICO_FAVORABLE):
+                raise ValidationError({'entra': 'Debe ser una solicitud factible (lista de espera) de la misma convocatoria.'})
+            if self.monto is None or self.monto <= 0:
+                errores['monto'] = 'Captura el monto del apoyo de la solicitud que entra.'
+            elif self.monto > self.liberado():
+                errores['monto'] = (f'No alcanza: la baja liberó ${self.liberado():,.2f} '
+                                    f'(monto aprobado menos lo ya pagado).')
+            self.nueva_titular = ''
         if errores:
             raise ValidationError(errores)

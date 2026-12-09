@@ -24,12 +24,26 @@ export function ordenCronologico(solicitudes) {
   );
 }
 
-// Orden del listado preliminar. Si las solicitudes tienen puntaje del dictamen técnico (MFS),
-// va primero el puntaje más alto y, si empatan, la que se registró antes (RO MFS 8.1.1.3).
-// Sin puntaje (los demás programas) queda el orden cronológico.
+// Orden del listado preliminar (RO 8.1.2 de cada programa): primero el puntaje más alto y, si empatan,
+// la que se registró antes. El puntaje lo manda Django en solicitud.prioridad: el del dictamen técnico (MFS)
+// o el de los criterios de priorización que marca el Comité. Las que todavía no tienen puntaje van al final,
+// y si nadie tiene (Restauración: la RO manda asignar por fecha de registro) queda el orden cronológico.
+// Si Django mandó la regla, manda ella: en Restauración el dictamen técnico también trae un puntaje (sus
+// criterios de preferencia), pero la regla FECHA dice que no ordena. puntajeTecnico solo se usa sin regla.
+export const puntajeDe = (s) => (s.prioridad ? s.prioridad.puntaje : s.puntajeTecnico) ?? null;
+
+// Los predios de dependencias públicas quedan en lista de espera → al final, sin importar el puntaje.
+//   MFS (RO 8.1.1.1): lo declara el formulario (predioPublico).
+//   Restauración (RO 8.1.2 m): lo contesta el Área Técnica en el dictamen técnico (criterio m en "No").
+export const esPredioPublico = (s) =>
+  s.predioPublico === "Sí" ||
+  (s.programa === "restauracion" && (s.desglosePuntaje ?? []).some((c) => c.criterio === "8.1.2 m)" && !c.cumple));
+
 export function ordenPrioridad(solicitudes) {
-  const puntaje = (s) => (s.puntajeTecnico === null || s.puntajeTecnico === undefined ? -1 : Number(s.puntajeTecnico));
-  return ordenCronologico(solicitudes).sort((a, b) => puntaje(b) - puntaje(a)); // sort es estable: respeta la fecha
+  const puntaje = (s) => (puntajeDe(s) === null ? -1 : Number(puntajeDe(s)));
+  return ordenCronologico(solicitudes).sort(
+    (a, b) => esPredioPublico(a) - esPredioPublico(b) || puntaje(b) - puntaje(a) // sort es estable: respeta la fecha
+  );
 }
 
 // Recorre la lista en orden y va restando del techo presupuestal.

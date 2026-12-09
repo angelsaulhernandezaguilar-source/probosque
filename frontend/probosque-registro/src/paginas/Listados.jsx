@@ -1,15 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { ESTADOS, nombrePrograma, siglasPrograma } from "../datos/catalogos";
+import { ROLES } from "../datos/usuarios";
 import { useAlmacen } from "../estado/Almacen";
+import { useSesion } from "../estado/Sesion";
 import {
   asignarPresupuesto,
   ETIQUETA_RESULTADO,
   folioProyecto,
   ordenPrioridad,
+  puntajeDe,
   RESULTADO,
 } from "../utilidades/listados";
 import { apoyoDe, fechaLarga, pesos } from "../utilidades/reglas";
 import "./Listados.css";
+
+// De dónde sale el orden del listado según las RO del programa (numeral 8.1.2). Lo decide Django
+// (aprobacion/priorizacion.py) y llega en solicitud.prioridad.regla.
+const ORDEN = {
+  DICTAMEN_TECNICO: "Ordenado por el puntaje del dictamen técnico (RO MFS 8.1.1.3 y 8.1.2), del más alto al más bajo.",
+  CRITERIOS: "Ordenado por el puntaje de los criterios de priorización de las RO (8.1.2), del más alto al más bajo.",
+  FECHA: "Las RO de este programa asignan los apoyos conforme a la fecha en que se registró cada solicitud.",
+};
 
 const TONO = {
   [RESULTADO.ESPERA]: "app-etiqueta--alerta",
@@ -33,11 +44,15 @@ const nombreDe = (s) =>
 // 2) Suficiencia presupuestal: se captura el techo y cada solicitud aprobada le resta su monto;
 //    la que ya no alcanza queda en lista de espera.
 // 3) Listado definitivo: al aprobarlo, cada solicitud aprobada recibe su folio de proyecto.
+//    Solo el Capitán del Comité lo aprueba o lo reabre; el resto del Comité prepara el borrador.
 export default function Listados() {
+  const { usuario } = useSesion();
+  const esCapitan = usuario?.rol === ROLES.CAPITAN;
   const { solicitudes, convocatorias, cargando, leerListado, guardarListado, aprobarListado, reabrirListado } =
     useAlmacen();
   const [aviso, setAviso] = useState(null); // { texto, error }
   const [guardando, setGuardando] = useState(false);
+  const [priorizando, setPriorizando] = useState(null); // id de la solicitud cuyos criterios se están evaluando
   const [convocatoriaId, setConvocatoriaId] = useState(null);
   // Copia local del listado para escribir sin esperar a la API; la base de datos es la que manda
   const [listado, setListado] = useState({ techo: "", montos: {} });
@@ -99,8 +114,11 @@ export default function Listados() {
       nombre: nombreDe(s),
       municipio: s.Municipio_predio,
       registradaEl: s.registradaEl,
-      puntajeTecnico: s.puntajeTecnico,
-      desglose: s.desglosePuntaje,
+      prioridad: puntajeDe(s),
+      // Restauración: criterios de preferencia (RO RHF 8.1.2) que contestó el Área Técnica en el dictamen técnico.
+      // No mueven el orden (8.1.2 n, punto 7: sin presupuesto para todas, se asigna por fecha de registro);
+      // el Comité los consulta y un predio de una dependencia pública queda al final (8.1.2 m).
+      preferencias: s.programa === "restauracion" ? s.desglosePuntaje : [],
       montoCalculado: Boolean(apoyo),
       monto: apoyo ? apoyo.total : listado.montos[s.id] ?? "",
     };
@@ -115,6 +133,11 @@ export default function Listados() {
   const cuenta = (resultado) => filas.filter((f) => f.resultado === resultado).length;
   const faltanMontos = cuenta(RESULTADO.SIN_MONTO) > 0;
   const sinTecho = listado.techo === "" || Number(listado.techo) < 0;
+  const regla = delPrograma[0]?.prioridad.regla ?? "FECHA";
+  const conPreferencias = convocatoria?.programa === "restauracion"; // columna de criterios de preferencia (RHF)
+  // Sin puntaje no se sabe el orden: en los programas con criterios hay que evaluarlos todos antes de aprobar
+  const sinPrioridad = !aprobado && regla === "CRITERIOS" ? preliminar.filter((p) => p.prioridad === null).length : 0;
+  const filaPriorizando = preliminar.find((p) => p.id === priorizando);
 
   // Ejecuta una llamada a la API y muestra el resultado o el error
   // exito puede ser un texto o una función que recibe lo que regresó la acción
@@ -143,6 +166,8 @@ export default function Listados() {
     if (!window.confirm("¿Aprobar el listado definitivo? Las solicitudes aprobadas pasarán a ser beneficiarias.")) return;
     let consecutivo = 0;
     const ejercicio = convocatoria.fechaApertura.slice(0, 4);
+    // Folios provisionales para armar la petición: Django asigna los definitivos (siguen al más alto del
+    // programa y año, aunque sea de otra convocatoria) y regresa la foto del listado ya con ellos
     const filasDefinitivas = calculo.filas.map((f) => ({
       ...f,
       folioProyecto:
@@ -182,7 +207,8 @@ export default function Listados() {
     <div className="app-pagina">
       <h1 className="app-titulo">Consolidación y aprobación de listados</h1>
       <p className="app-entrada">
-        El listado preliminar reúne las solicitudes con dictamen favorable en el orden en que se recibieron.
+        El listado preliminar reúne las solicitudes con dictamen favorable en el orden que fijan las Reglas de
+        Operación del programa (se explica arriba de la tabla).
         Captura el techo presupuestal: cada solicitud aprobada le resta su monto y las que ya no alcanzan
         quedan en lista de espera.
       </p>
@@ -235,12 +261,31 @@ export default function Listados() {
             <p className="app-aviso" role="status">
               Listado definitivo aprobado el {fechaLarga(listado.aprobadoEl)}. Las solicitudes aprobadas ya tienen
               folio de proyecto y son personas beneficiarias.{" "}
-              <button type="button" className="app-enlace" disabled={guardando} onClick={reabrir}>Reabrir listado</button>
+              {esCapitan && (
+                <button type="button" className="app-enlace" disabled={guardando} onClick={reabrir}>Reabrir listado</button>
+              )}
             </p>
           )}
 
 
+          {filaPriorizando && !aprobado && (
+            <EditorPrioridad
+              fila={filaPriorizando}
+              onCancelar={() => setPriorizando(null)}
+              onGuardado={(puntaje) => {
+                setPriorizando(null);
+                setAviso({ texto: `${filaPriorizando.folio}: prioridad evaluada con ${puntaje} puntos. El listado se reordenó.` });
+              }}
+            />
+          )}
+
           <h2 className="app-subtitulo">{aprobado ? "Listado definitivo" : "Listado preliminar"}</h2>
+          {filas.length > 0 && (
+            <p className="li-orden">
+              {ORDEN[regla]}{regla !== "FECHA" && " Si empatan, va primero la que se registró antes."}
+              {sinPrioridad > 0 && ` Faltan ${sinPrioridad} solicitud(es) por evaluar: van al final hasta tener puntaje.`}
+            </p>
+          )}
           {filas.length === 0 ? (
             <p className="app-vacio">
               Esta convocatoria todavía no tiene solicitudes con dictamen jurídico favorable.
@@ -253,8 +298,9 @@ export default function Listados() {
                     <th scope="col">#</th>
                     <th scope="col">Folio</th>
                     <th scope="col">Solicitante</th>
-                    <th scope="col">Puntaje de priorización</th>
+                    {conPreferencias && <th scope="col">Criterios de preferencia</th>}
                     <th scope="col">Recibida</th>
+                    {regla !== "FECHA" && <th scope="col" className="li-numero">Prioridad</th>}
                     <th scope="col" className="li-numero">Monto del apoyo</th>
                     <th scope="col">Resultado</th>
                     <th scope="col" className="li-numero">Presupuesto restante</th>
@@ -270,29 +316,45 @@ export default function Listados() {
                         {f.nombre}
                         {f.municipio && <small>{f.municipio}</small>}
                       </td>
-                      <td>
-                        {f.puntajeTecnico === null || f.puntajeTecnico === undefined ? (
-                          <small>Sin puntaje: orden de llegada</small>
-                        ) : (
-                          <details className="li-desglose">
-                            <summary>
-                              <strong>{Number(f.puntajeTecnico)}</strong> de 100
-                            </summary>
-                            <ol>
-                              {(f.desglose ?? []).map((c) => (
-                                <li key={c.criterio} className={c.cumple ? "li-cumple" : undefined}>
-                                  <span>{c.criterio}</span> {c.texto} <b>+{c.puntos}</b>
-                                </li>
-                              ))}
-                            </ol>
-                            <small>
-                              Suma: {(f.desglose ?? []).reduce((t, c) => t + Number(c.puntos), 0)} punto(s)
-                              {(f.desglose ?? []).length ? ` de ${(f.desglose ?? []).length} criterios` : ""}
-                            </small>
-                          </details>
-                        )}
-                      </td>
+                      {conPreferencias && (
+                        <td>
+                          {f.preferencias?.length ? (
+                            <details className="li-desglose">
+                              <summary>
+                                <strong>{f.preferencias.filter((c) => c.cumple).length}</strong> de {f.preferencias.length} cumplidos
+                              </summary>
+                              <ol>
+                                {f.preferencias.map((c) => (
+                                  <li key={c.criterio} className={c.cumple ? "li-cumple" : undefined}>
+                                    <span>{c.criterio}</span> {c.texto} <b>{c.cumple ? "Sí" : "No"}</b>
+                                  </li>
+                                ))}
+                              </ol>
+                            </details>
+                          ) : (
+                            <small>Sin dictamen técnico</small>
+                          )}
+                        </td>
+                      )}
                       <td>{fechaLarga(f.registradaEl)}</td>
+                      {regla !== "FECHA" && (
+                        <td className="li-numero">
+                          {regla === "CRITERIOS" && !aprobado ? (
+                            <button
+                              type="button"
+                              className={`app-enlace ${f.prioridad === null ? "li-sin-prioridad" : ""}`}
+                              aria-label={`Evaluar los criterios de priorización de ${f.folio}`}
+                              onClick={() => setPriorizando(f.id)}
+                            >
+                              {f.prioridad === null ? "Evaluar" : `${f.prioridad} pts`}
+                            </button>
+                          ) : f.prioridad === null || f.prioridad === undefined ? (
+                            "—"
+                          ) : (
+                            `${f.prioridad} pts`
+                          )}
+                        </td>
+                      )}
                       <td className="li-numero">
                         {aprobado || f.montoCalculado ? (
                           <>
@@ -329,18 +391,24 @@ export default function Listados() {
               <p>
                 {sinTecho
                   ? "Captura el techo presupuestal para asignar el listado."
-                  : faltanMontos
+                  : sinPrioridad > 0
+                    ? "Evalúa los criterios de priorización de todas las solicitudes para poder aprobar."
+                    : faltanMontos
                     ? "Captura el monto del apoyo de todas las solicitudes para poder aprobar."
-                    : "Revisa la asignación. Al aprobar se generan los folios de proyecto."}
+                    : esCapitan
+                      ? "Revisa la asignación. Al aprobar se generan los folios de proyecto."
+                      : "El borrador está listo. El Capitán del Comité es quien aprueba el listado definitivo."}
               </p>
-              <button
-                type="button"
-                className="app-boton app-boton--primario"
-                disabled={sinTecho || faltanMontos || guardando}
-                onClick={aprobar}
-              >
-                {guardando ? "Guardando..." : "Aprobar listado definitivo"}
-              </button>
+              {esCapitan && (
+                <button
+                  type="button"
+                  className="app-boton app-boton--primario"
+                  disabled={sinTecho || faltanMontos || sinPrioridad > 0 || guardando}
+                  onClick={aprobar}
+                >
+                  {guardando ? "Guardando..." : "Aprobar listado definitivo"}
+                </button>
+              )}
             </div>
           )}
 
@@ -365,12 +433,108 @@ export default function Listados() {
             </p>
           )}
           <p className="li-nota">
-            Orden del listado: primero el puntaje de priorización más alto (RO RHF 8.1.2); si dos empatan, queda el
-            orden en que se recibieron. El monto lo fijan las Reglas de Operación cuando el programa tiene
-            cálculo (Manejo Forestal y Restauración): el Comité no puede aprobar otro.
+            Los predios de dependencias públicas van al final: si no alcanza el presupuesto quedan en lista de espera
+            (RO 8.1.2 m de Restauración y 8.1.1.1 de Manejo Forestal). El monto lo fijan las Reglas de Operación cuando
+            el programa tiene cálculo (Plantaciones, Manejo Forestal y Restauración): el Comité no puede aprobar otro.
           </p>
         </>
       )}
     </div>
+  );
+}
+
+// HU-2.5-01 · Criterios de priorización de una solicitud (RO 8.1.2). Los criterios y sus puntos los manda Django;
+// los que el formulario ya permite suponer (grupos prioritarios) llegan marcados como sugerencia.
+function EditorPrioridad({ fila, onCancelar, onGuardado }) {
+  const { criteriosDePrioridad, evaluarPrioridad } = useAlmacen();
+  const [detalle, setDetalle] = useState(null);
+  const [respuestas, setRespuestas] = useState({});
+  const [error, setError] = useState("");
+  const [guardando, setGuardando] = useState(false);
+
+  useEffect(() => {
+    let vigente = true;
+    setDetalle(null);
+    criteriosDePrioridad(fila.id)
+      .then((d) => {
+        if (!vigente) return;
+        setDetalle(d);
+        setRespuestas({ ...d.sugeridas, ...d.respuestas }); // lo ya guardado manda sobre la sugerencia
+      })
+      .catch((e) => vigente && setError(e.message));
+    return () => {
+      vigente = false;
+    };
+    // Al cambiar de solicitud
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fila.id]);
+
+  const criterios = detalle?.criterios ?? [];
+  const puntos = criterios.reduce(
+    (suma, c) => suma + (c.opciones.find((o) => o.valor === respuestas[c.clave])?.puntos ?? 0),
+    0
+  );
+  const faltan = criterios.filter((c) => !respuestas[c.clave]).length;
+
+  const guardar = async (e) => {
+    e.preventDefault();
+    if (faltan) {
+      setError(`Contesta todos los criterios (faltan ${faltan}).`);
+      return;
+    }
+    setGuardando(true);
+    setError("");
+    try {
+      const r = await evaluarPrioridad(fila.id, respuestas);
+      onGuardado(r.puntaje);
+    } catch (e) {
+      setError(e.message);
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <section className="app-panel li-prioridad" aria-labelledby="li-prioridad-titulo">
+      <h2 id="li-prioridad-titulo" className="app-subtitulo">Criterios de priorización · {fila.folio}</h2>
+      <p className="li-orden">{fila.nombre}. {detalle?.explicacion}</p>
+      {detalle === null && !error && <p role="status">Cargando criterios...</p>}
+      {detalle && (
+        <form onSubmit={guardar} noValidate>
+          {criterios.map((c) => (
+            <fieldset key={c.clave} className="li-criterio">
+              <legend>{c.texto}</legend>
+              <div className="li-opciones">
+                {c.opciones.map((o) => (
+                  <label key={o.valor}>
+                    <input
+                      type="radio"
+                      name={`criterio-${c.clave}`}
+                      checked={respuestas[c.clave] === o.valor}
+                      onChange={() => setRespuestas({ ...respuestas, [c.clave]: o.valor })}
+                    />{" "}
+                    {o.etiqueta} <small>({o.puntos} pts)</small>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ))}
+          <p className="li-puntaje" aria-live="polite">
+            Puntaje: <strong>{puntos}</strong> de {detalle.maximo}
+            {faltan > 0 && ` · faltan ${faltan} criterio(s)`}
+          </p>
+          {Object.keys(detalle.sugeridas).length > 0 && Object.keys(detalle.respuestas).length === 0 && (
+            <p className="li-orden">Algunos criterios vienen marcados con lo que la persona declaró en su solicitud; revísalos.</p>
+          )}
+          {error && <p className="app-aviso app-aviso--alerta" role="alert">{error}</p>}
+          <div className="li-acciones">
+            <button type="button" className="app-boton" onClick={onCancelar} disabled={guardando}>Cancelar</button>
+            <button type="submit" className="app-boton app-boton--primario" disabled={guardando}>
+              {guardando ? "Guardando..." : "Guardar prioridad"}
+            </button>
+          </div>
+        </form>
+      )}
+      {error && detalle === null && <p className="app-aviso app-aviso--alerta" role="alert">{error}</p>}
+    </section>
   );
 }

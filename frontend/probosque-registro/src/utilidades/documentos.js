@@ -135,7 +135,7 @@ function entregableMfs(conceptos = []) {
 }
 
 // Obligaciones que se transcriben en el contrato. Todas las RO las reúnen en el numeral 8.1.7;
-// aquí van las que aplican a la ejecución del apoyo, y cada programa agrega las suyas.
+// aquí van las que aplican a la ejecución del apoyo, y cada programa agrega las suyas (MFS, sus entregables).
 // La persona beneficiaria las firma en papel a través de su Delegación Regional (RO RHF 10.1 k).
 const OBLIGACIONES_PROPIAS = {
   restauracion: [
@@ -596,5 +596,143 @@ export function reporteCumplimientoDe({ solicitud, tipo, periodoTexto, actividad
     ],
     firmas: [nombre || "Persona beneficiaria"],
     pie: "Reporte generado por el sistema con lo que capturó la persona beneficiaria. Las fotos van como soportes.",
+  };
+}
+
+// ---------- Módulo 5 · Cierre ----------
+// fila: persona beneficiaria de beneficiariosDe() ({ folioProyecto, monto, ejercicio, nombre, programa })
+
+// HU-5.2-01 · Acta de la verificación técnica final, con el sello de la firma digital
+export function actaVerificacionDe({ solicitud, convocatoria, fila, verificacion }) {
+  return {
+    archivo: `Verificacion_final_${fila.folioProyecto}.pdf`,
+    titulo: "Acta de verificación técnica final",
+    subtitulo: `Delegación Regional Forestal ${solicitud.respuestas.delegacion ?? ""}`.trim(),
+    folio: fila.folioProyecto,
+    fecha: fechaLarga(verificacion.fecha),
+    secciones: [
+      {
+        titulo: "Visita de campo",
+        filas: filas([
+          ["Folio de proyecto", fila.folioProyecto],
+          ["Fecha de la visita", fechaLarga(verificacion.fecha)],
+          ["Resultado", verificacion.resultadoTexto],
+          ["Observaciones", verificacion.observaciones],
+        ]),
+      },
+      ...seccionExpediente(solicitud, convocatoria),
+      {
+        titulo: "Compromisos verificados",
+        lista: verificacion.compromisos.map((c) => `${c.cumplido ? "Cumplido" : "No cumplido"}: ${c.texto}`),
+      },
+      {
+        titulo: "Firma digital",
+        filas: filas([
+          ["Firmó", `${verificacion.firmante}, ${verificacion.cargo}`],
+          ["Fecha y hora", verificacion.firmadaEl ? new Date(verificacion.firmadaEl).toLocaleString("es-MX") : ""],
+          ["Sello digital (SHA-256)", verificacion.sello],
+        ]),
+      },
+    ],
+    firmas: [`${verificacion.firmante}\n${verificacion.cargo}`, "Persona beneficiaria"],
+    pie: "El sello digital garantiza que el contenido del acta no cambió después de firmarse.",
+  };
+}
+
+// HU-5.1-01 · Constancia de cierre del expediente: resultados finales de una persona beneficiaria
+export function constanciaCierreDe({ solicitud, convocatoria, fila, cierre, expediente }) {
+  return {
+    archivo: `Cierre_${fila.folioProyecto}.pdf`,
+    titulo: "Constancia de cierre de expediente",
+    subtitulo: `${nombrePrograma(fila.programa)} · Ejercicio fiscal ${fila.ejercicio}`,
+    folio: fila.folioProyecto,
+    fecha: fechaLarga(cierre.cerradoEl),
+    secciones: [
+      {
+        titulo: "Resultado final",
+        filas: filas([
+          ["Folio de proyecto", fila.folioProyecto],
+          ["Folio de solicitud", fila.folio],
+          ["Monto aprobado", Number(fila.monto) > 0 ? moneda(fila.monto) : "Solo planta"],
+          ["Resultado", cierre.resultadoTexto],
+          ["Fecha de cierre", fechaLarga(cierre.cerradoEl)],
+          ["Observaciones", cierre.observaciones],
+        ]),
+      },
+      ...seccionExpediente(solicitud, convocatoria),
+      {
+        titulo: "Expediente comprobatorio",
+        lista: expediente.map((p) => `${p.etapa} · ${p.documento}: ${p.detalle}${p.listo ? "" : " (pendiente)"}`),
+      },
+    ],
+    firmas: ["Instancia Ejecutora del programa"],
+    pie: "Constancia emitida al concluir el expediente conforme a las Reglas de Operación vigentes del programa.",
+  };
+}
+
+// HU-5.1-01 · Informe estadístico de cumplimiento por programa y ejercicio fiscal (filas de /api/cierres/informe/)
+export function informeCierreDe(filasInforme, hoy) {
+  return {
+    archivo: `Informe_cumplimiento_${hoy}.pdf`,
+    titulo: "Informe estadístico de cumplimiento",
+    subtitulo: "Resultados finales de los programas de PROBOSQUE por ejercicio fiscal",
+    folio: `IC-${hoy}`,
+    fecha: fechaLarga(hoy),
+    secciones: filasInforme.map((f) => ({
+      titulo: `${f.programa_nombre} · ${f.ejercicio}`,
+      filas: [
+        ["Solicitudes recibidas", String(f.solicitudes)],
+        ["Personas beneficiarias", String(f.beneficiarios)],
+        ["Monto aprobado", moneda(f.monto_aprobado)],
+        ["Monto pagado", moneda(f.monto_pagado)],
+        ["Verificaciones finales", `${f.verificados_cumplen} cumplen · ${f.verificados_no_cumplen} no cumplen`],
+        ["Expedientes concluidos", String(f.concluidos)],
+        ["Cerrados sin concluir", String(f.no_concluidos)],
+        ["En proceso", String(f.en_proceso)],
+        ["Enviados al Padrón Único", String(f.en_padron)],
+        ["Certificados entregados", String(f.certificados_entregados)],
+        ["Cumplimiento", `${f.porcentaje_cumplimiento}% de las personas beneficiarias concluyeron`],
+      ],
+    })),
+    firmas: ["Instancia Ejecutora"],
+    pie: "Informe generado con los expedientes registrados en el sistema a la fecha indicada.",
+  };
+}
+
+// HU-5.4-01 · Certificado de graduación (plantilla predefinida)
+export function certificadoDe({ solicitud, convocatoria, fila, certificado, firmas }) {
+  const r = solicitud.respuestas;
+  const nombre = r.razonSocial || fila.nombre;
+  return {
+    archivo: `Certificado_${certificado.numero}.pdf`,
+    titulo: "Certificado de graduación",
+    subtitulo: `${nombrePrograma(fila.programa)} · Ejercicio fiscal ${fila.ejercicio}`,
+    folio: certificado.numero,
+    fecha: fechaLarga(certificado.generadoEl),
+    secciones: [
+      {
+        titulo: "Se otorga a",
+        parrafos: [
+          nombre,
+          `Por haber concluido satisfactoriamente el programa ${nombrePrograma(fila.programa)} de la Protectora ` +
+            `de Bosques del Estado de México, con folio de proyecto ${fila.folioProyecto}, cumpliendo los ` +
+            "compromisos de su contrato de adhesión y las Reglas de Operación del programa.",
+        ],
+      },
+      {
+        titulo: "Datos del apoyo",
+        filas: filas([
+          ["Número de certificado", certificado.numero],
+          ["Folio de proyecto", fila.folioProyecto],
+          ["Folio de solicitud", fila.folio],
+          ["Predio", r.Nombre_predio],
+          ["Municipio", r.Municipio_predio || fila.municipio],
+          ["Programa", convocatoria ? nombrePrograma(convocatoria.programa) : nombrePrograma(fila.programa)],
+          ["Ejercicio fiscal", fila.ejercicio],
+        ]),
+      },
+    ],
+    firmas,
+    pie: "Este certificado acredita la conclusión del programa. Es válido con las firmas autógrafas o electrónicas de quienes lo emiten.",
   };
 }

@@ -1,7 +1,7 @@
 from django.contrib import admin
 
 from .models import (
-    Contrato, DiagnosticoTecnico, Dictamen, EvidenciaDiagnostico, Listado, SuperficieConcepto,
+    Contrato, DiagnosticoTecnico, Dictamen, EvidenciaDiagnostico, Listado, Priorizacion, SuperficieConcepto,
     ZonaEspecial,
 )
 
@@ -50,3 +50,6 @@ class DiagnosticoTecnicoAdmin(admin.ModelAdmin):
     inlines = [SuperficieConceptoInline, EvidenciaDiagnosticoInline]
 
 
+@admin.register(Priorizacion)
+class PriorizacionAdmin(admin.ModelAdmin):
+    list_display = ['solicitud', 'puntaje', 'evaluada_el']

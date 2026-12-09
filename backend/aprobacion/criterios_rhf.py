@@ -9,8 +9,11 @@ Hay tres listas (cada criterio cita su inciso de la RO):
   SELECCION     · criterios de selección técnicos (RO 8.1.1.1). Obligatorios: con un "No" la solicitud
                   no es factible. Los contestan la visita de campo (Diagnóstico Técnico, HU-2.2-01),
                   PostGIS o el Área Técnica en el dictamen técnico (HU-2.3-01).
-  PRIORIZACION  · criterios de priorización (RO 8.1.2). No eliminan: suman puntaje para ordenar el listado
-                  (HU-2.5-01). Las RO no les dan puntos: aquí todos pesan igual (por definir con el Comité).
+  PRIORIZACION  · criterios de preferencia (RO 8.1.2). No eliminan: el porcentaje cumplido se muestra al Comité
+                  en el listado (HU-2.5-01), pero NO lo ordena: la RO 8.1.2 n) punto 7 manda asignar por fecha de
+                  registro cuando no alcanza el presupuesto (aprobacion/priorizacion.py, regla FECHA). El inciso m
+                  sí cuenta: un predio de dependencia pública va al final (lista de espera). Las RO no les dan
+                  puntos: aquí todos pesan igual (por definir con el Comité).
   JURIDICA      · requisitos legales (RO 8.1.1.2 y 8.1.1.1 f, g, i, k, n, o, p) que revisa la Unidad
                   Jurídica en el dictamen jurídico (HU-2.4-01). Obligatorios.
 
@@ -56,7 +59,7 @@ TABLAS = {
         ],
     },
     'PRIORIZACION': {
-        'titulo': 'Criterios de priorización (RO 8.1.2) · ordenan el listado',
+        'titulo': 'Criterios de preferencia (RO 8.1.2) · los consulta el Comité',
         'tipo': 'prioridad',
         'criterios': [
             ('a', 'Se encuentra en las partes altas de la cuenca hidrográfica', CAMPO, None),

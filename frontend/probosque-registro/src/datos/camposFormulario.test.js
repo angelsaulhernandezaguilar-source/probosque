@@ -148,9 +148,29 @@ describe("campos que solo aplican en algunos casos", () => {
     expect(
       campoVisible(custodia, { certificacionesFsc: ["Certificación para la Cadena de Custodia FSC"] })
     ).toBe(true);
-    // Debe elegir al menos un estudio técnico o una certificación
-    expect(campoObligatorio(estudios, {})).toBe(true);
-    expect(campoObligatorio(estudios, { certificacionesFsc: ["Declaración de servicios ecosistémicos"] })).toBe(false);
+  });
+
+  it("III: elige solo a) estudios técnicos o b) certificación FSC", () => {
+    const concepto = campo("manejo-forestal", "conceptoApoyo");
+    const estudios = campo("manejo-forestal", "estudiosTecnicos");
+    const fsc = campo("manejo-forestal", "certificacionesFsc");
+    const prestador = campo("manejo-forestal", "prestadorNombre");
+    const etf = "a) Estudios técnicos forestales (ETF)";
+    const certificacion = "b) Certificación internacional FSC";
+
+    expect(campoObligatorio(concepto, {})).toBe(true);
+    // Sin elegir concepto no aparece ninguno de los dos grupos
+    expect(campoVisible(estudios, {})).toBe(false);
+    expect(campoVisible(fsc, {})).toBe(false);
+    // a): solo estudios técnicos, y son obligatorios
+    expect(campoVisible(estudios, { conceptoApoyo: etf })).toBe(true);
+    expect(campoObligatorio(estudios, { conceptoApoyo: etf })).toBe(true);
+    expect(campoVisible(fsc, { conceptoApoyo: etf })).toBe(false);
+    // Si marcó un estudio y luego cambió a b), lo marcado antes deja de contar
+    const cambio = { conceptoApoyo: certificacion, estudiosTecnicos: ["Maderable"] };
+    expect(campoVisible(fsc, cambio)).toBe(true);
+    expect(campoVisible(estudios, cambio)).toBe(false);
+    expect(campoVisible(prestador, cambio)).toBe(false);
   });
 });
 

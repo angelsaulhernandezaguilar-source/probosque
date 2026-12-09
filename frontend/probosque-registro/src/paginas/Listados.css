@@ -183,7 +183,51 @@
   display: block;
   margin-top: 4px;
   font-size: 0.8rem;
-}
-.li-concuerda {
   color: var(--pino);
+}
+
+/* HU-2.5-01 · Criterios de priorización (RO 8.1.2) */
+.li-orden {
+  margin: 0 0 12px;
+  color: var(--tinta-suave);
+}
+
+.li-sin-prioridad {
+  font-weight: 600;
+  color: var(--ambar);
+}
+
+.li-prioridad {
+  margin-bottom: 24px;
+}
+
+.li-criterio {
+  margin: 0;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--linea);
+}
+
+.li-criterio legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.li-opciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+}
+
+.li-opciones small {
+  color: var(--tinta-suave);
+}
+
+.li-puntaje {
+  margin: 16px 0 0;
+}
+
+.li-prioridad .li-acciones {
+  justify-content: flex-end;
 }

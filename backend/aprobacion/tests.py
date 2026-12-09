@@ -110,6 +110,26 @@ class FlujoAprobacionTests(APITestCase):
         self.assertEqual(r.status_code, 200, r.data)
         return r
 
+    def test_folio_de_proyecto_sigue_entre_convocatorias_del_mismo_programa_y_anio(self):
+        self.llevar_a_beneficiario()  # primera convocatoria: PEG-2026-P001
+        otra = Convocatoria.objects.create(
+            programa=self.convocatoria.programa, texto='Segunda convocatoria del año',
+            fecha_apertura=self.convocatoria.fecha_apertura, fecha_clausura=self.convocatoria.fecha_clausura,
+        )
+        segunda = Solicitud.objects.create(convocatoria=otra, tipo_persona='Núcleo Agrario', nombres='Ejido',
+                                           primer_apellido='Dos', telefono='7221234567', correo='dos@correo.mx', delegacion='Toluca')
+        Solicitud.objects.filter(pk=segunda.pk).update(estado=Solicitud.Estado.JURIDICO_FAVORABLE)
+        # El navegador manda P001 (su consecutivo empieza en 1), pero Django asigna el siguiente libre
+        r = self.client.post('/api/listados/aprobar/', {
+            'convocatoria': otra.id, 'techo': '100000.00', 'comprometido': '25550.00', 'disponible': '74450.00',
+            'filas': [{'id': segunda.id, 'resultado': 'APROBADA', 'monto': '25550.00', 'folioProyecto': 'PEG-2026-P001'}],
+            'aprobadas': [{'solicitud': segunda.id, 'folio_proyecto': 'PEG-2026-P001', 'monto': '25550.00'}],
+        }, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        ejercicio = otra.fecha_apertura.year
+        self.assertEqual(r.data['solicitudes'][0]['folio_proyecto'], f'PEG-{ejercicio}-P002')
+        self.assertEqual(r.data['listado']['filas'][0]['folioProyecto'], f'PEG-{ejercicio}-P002')  # la foto también
+
     def test_aprobar_listado_la_vuelve_beneficiaria(self):
         r = self.llevar_a_beneficiario()
         self.assertEqual(r.data['sin_correo'], [])
@@ -698,6 +718,29 @@ class DictamenTecnicoMfsTests(APITestCase):
         self.assertEqual(self.estado(), 'JURIDICO_FAVORABLE')
         r = self.client.get(f'/api/solicitudes/{otra.id}/')
         self.assertEqual({d['tipo'] for d in r.data['dictamenes']}, {'TECNICO', 'JURIDICO'})
+
+    def test_el_area_trazada_se_guarda_y_la_ve_la_solicitante(self):
+        area = {'type': 'Polygon', 'coordinates': [[[-99.70, 19.30], [-99.695, 19.30], [-99.695, 19.305], [-99.70, 19.30]]]}
+        r = self.client.post('/api/dictamenes/', {
+            'solicitud': self.solicitud.id, 'tipo': 'TECNICO', 'resultado': 'FAVORABLE',
+            'superficie_arbolada': '80', 'evaluacion': self.todo_si(), 'area_trazada': area,
+        }, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        tecnico = next(d for d in self.client.get(f'/api/solicitudes/{self.solicitud.id}/').data['dictamenes'] if d['tipo'] == 'TECNICO')
+        self.assertEqual(tecnico['area_trazada']['type'], 'Polygon')
+        self.assertGreater(tecnico['area_trazada_ha'], 0)
+
+    def test_area_trazada_invalida_o_en_el_juridico(self):
+        moño = {'type': 'Polygon', 'coordinates': [[[-99.70, 19.30], [-99.69, 19.31], [-99.69, 19.30], [-99.70, 19.31], [-99.70, 19.30]]]}
+        r = self.client.post('/api/dictamenes/', {
+            'solicitud': self.solicitud.id, 'tipo': 'TECNICO', 'resultado': 'FAVORABLE',
+            'superficie_arbolada': '80', 'evaluacion': self.todo_si(), 'area_trazada': moño,
+        }, format='json')
+        self.assertIn('no deben cruzarse', str(r.data))
+        bien = {'type': 'Polygon', 'coordinates': [[[-99.70, 19.30], [-99.695, 19.30], [-99.695, 19.305], [-99.70, 19.30]]]}
+        r = self.client.post('/api/dictamenes/', {'solicitud': self.solicitud.id, 'tipo': 'JURIDICO', 'resultado': 'FAVORABLE',
+                                                   'area_trazada': bien}, format='json')
+        self.assertIn('Solo el dictamen técnico', str(r.data))
 
     def test_tecnico_desfavorable_queda_no_factible(self):
         self.assertEqual(self.tecnico('DESFAVORABLE').status_code, 400)  # sin motivo

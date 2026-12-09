@@ -12,13 +12,12 @@ const solicitudes = [
 ];
 
 describe("quién abre el expediente", () => {
-  it("todos los roles que agregan documentos, menos el beneficiario y la Presidencia", () => {
-    for (const rol of [ROLES.DELEGACION, ROLES.TECNICO, ROLES.JURIDICO, ROLES.COMITE,
+  it("todos los roles que agregan documentos o autorizan, menos la persona beneficiaria", () => {
+    for (const rol of [ROLES.DELEGACION, ROLES.TECNICO, ROLES.JURIDICO, ROLES.COMITE, ROLES.CAPITAN,
       ROLES.DIRECCION, ROLES.VIVERO, ROLES.SERVICIOS, ROLES.FINANZAS]) {
       expect(puedeVerExpediente({ rol })).toBe(true);
     }
     expect(puedeVerExpediente({ rol: ROLES.SOLICITANTE })).toBe(false);
-    expect(puedeVerExpediente({ rol: ROLES.PRESIDENTE })).toBe(false);
     expect(puedeVerExpediente(null)).toBe(false);
   });
 });

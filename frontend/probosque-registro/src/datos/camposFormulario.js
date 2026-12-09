@@ -513,23 +513,44 @@ const FSC = {
   mantCustodia: "Mantenimiento a la Certificación para la Cadena de Custodia",
   servicios: "Declaración de servicios ecosistémicos",
 };
-const pideEtf = (opcion) => (r) => marcada(r, "estudiosTecnicos", opcion);
-const pideFsc = (opcion) => (r) => marcada(r, "certificacionesFsc", opcion);
-const pideAlgunEtf = (r) => algunaMarcada(r, "estudiosTecnicos");
+// III. La persona elige UN concepto: a) estudios técnicos o b) certificación FSC, no los dos.
+// Las solicitudes registradas antes de esta pregunta no tienen "conceptoApoyo": se deduce de lo que marcaron,
+// así su lista de documentos (recepción y subsanación) no cambia.
+const CONCEPTO = { etf: SUB_ETF, fsc: SUB_FSC };
+const esConcepto = (clave, campo) => (r) =>
+  r.conceptoApoyo ? r.conceptoApoyo === CONCEPTO[clave] : algunaMarcada(r, campo);
+const conceptoEtf = esConcepto("etf", "estudiosTecnicos");
+const conceptoFsc = esConcepto("fsc", "certificacionesFsc");
+const pideEtf = (opcion) => (r) => conceptoEtf(r) && marcada(r, "estudiosTecnicos", opcion);
+const pideFsc = (opcion) => (r) => conceptoFsc(r) && marcada(r, "certificacionesFsc", opcion);
+const pideAlgunEtf = (r) => conceptoEtf(r) && algunaMarcada(r, "estudiosTecnicos");
 // Mínimo de predios del grupo según la certificación grupal que pida (la más exigente manda)
 const minimoPrediosGrupo = (r) => (pideFsc(FSC.manejo)(r) ? 3 : 2);
-// Hay que elegir al menos un estudio técnico o una certificación
-const sinEtfNiFsc = (r) => !algunaMarcada(r, "estudiosTecnicos") && !algunaMarcada(r, "certificacionesFsc");
 
 const camposManejoForestal = [
   ...camposPersona({ opcionesPersona: PERSONA_501B, grupos: GRUPOS_501B, segundaEnTabla: false }),
   ...camposPredio501B(),
 
+  // RO MFS 8.1.1.3, inelegibles e): el predio no debe recibir apoyo de CONAFOR con el mismo propósito.
+  // Django rechaza el registro si contesta "Sí".
+  opcionUnica("apoyoConafor", "¿El predio recibe apoyos de CONAFOR con el mismo propósito?", ["No", "Sí"], true, {
+    seccion: SECCION_PROGRAMA,
+  }),
+  // RO MFS 8.1.1.1: los predios de dependencias federales, estatales o municipales pasan a lista de espera
+  // (en el listado van al final, después de los particulares y núcleos agrarios).
+  opcionUnica("predioPublico", "¿El predio es propiedad de una dependencia federal, estatal o municipal?", ["No", "Sí"], true, {
+    seccion: SECCION_PROGRAMA,
+  }),
+  opcionUnica("conceptoApoyo", "Concepto de apoyo que solicita (elige solo uno)", Object.values(CONCEPTO), true, {
+    seccion: SECCION_PROGRAMA,
+    ancho: "completo",
+  }),
   grupoCasillas("estudiosTecnicos", "Estudios técnicos forestales que solicita", Object.values(ETF), {
     seccion: SECCION_PROGRAMA,
     subseccion: SUB_ETF,
     ancho: "completo",
-    obligatorio: sinEtfNiFsc,
+    obligatorio: true, // solo cuenta si está visible: cuando eligió a)
+    visibleSi: conceptoEtf,
   }),
   texto("recursosNoMaderables", "Recursos a aprovechar (Maderable / No Maderable)", true, {
     seccion: SECCION_PROGRAMA,
@@ -573,7 +594,8 @@ const camposManejoForestal = [
     seccion: SECCION_PROGRAMA,
     subseccion: SUB_FSC,
     ancho: "completo",
-    obligatorio: sinEtfNiFsc,
+    obligatorio: true, // solo cuenta si está visible: cuando eligió b)
+    visibleSi: conceptoFsc,
   }),
   // RO MFS 7.2, tabla B: la certificación grupal pide 3 predios o más y su mantenimiento, 2 o más
   numero("prediosGrupo", "Número de predios que integran el grupo", true, {

@@ -70,12 +70,18 @@ function solicitudDesdeApi(s) {
     dictamenes: s.dictamenes ?? [],
     puntajeTecnico: s.dictamenes?.find((d) => d.tipo === "TECNICO")?.puntaje ?? null, // ordena el listado (MFS y RHF)
     desglosePuntaje: s.dictamenes?.find((d) => d.tipo === "TECNICO")?.desglose ?? [], // puntos por criterio
+    // Área que dibujó el área técnica al revisar (GeoJSON Polygon) y sus hectáreas; MapaPredio la pinta sobre el predio
+    areaTrazada: s.dictamenes?.find((d) => d.tipo === "TECNICO")?.area_trazada ?? null,
+    areaTrazadaHa: s.dictamenes?.find((d) => d.tipo === "TECNICO")?.area_trazada_ha ?? null,
+    // HU-2.5-01: puntaje que ordena el listado (RO 8.1.2) · regla: DICTAMEN_TECNICO (MFS y RHF), CRITERIOS o FECHA
+    prioridad: s.prioridad ?? { regla: "FECHA", puntaje: null },
     // Monto calculado por Django con las RO (por ahora MFS y Restauración): { conceptos, total, primera, segunda } o null
     apoyoCalculado: s.apoyo,
     // HU-2.5-01: datos de la aprobación del Comité (estado BENEFICIARIO); null mientras no sea beneficiaria
     folioProyecto: s.folio_proyecto,
     montoAprobado: s.monto_aprobado === null || s.monto_aprobado === undefined ? null : Number(s.monto_aprobado),
     fechaAprobacionComite: s.fecha_aprobacion_comite,
+    fechaLimiteFirma: s.fecha_limite_firma, // RO 8.1.9.2 e: 10 días hábiles después de la aprobación
   };
 }
 
@@ -89,6 +95,9 @@ function cuentaBancariaDesdeApi(c) {
     banco: c.banco,
     estadoCuentaUrl: c.estado_cuenta,
     estadoCuentaNombre: nombreDeArchivo(c.estado_cuenta),
+    // RO MFS 8.1.7: núcleo agrario de MFS → contrato de la cuenta mancomunada
+    contratoMancomunadoUrl: c.contrato_mancomunado || null,
+    contratoMancomunadoNombre: nombreDeArchivo(c.contrato_mancomunado),
     registradaEl: c.fecha_registro,
   };
 }
@@ -99,7 +108,39 @@ const formalizacionDesdeApi = (f) => ({
   contratoFirmadoUrl: f.contrato_firmado,
   contratoFirmadoNombre: nombreDeArchivo(f.contrato_firmado),
   fechaLimite: f.fecha_limite_obligaciones,
+  causaFirmaTardia: f.causa_firma_tardia ?? "",
   registradaEl: f.registrada_el,
+});
+
+// N9 · Suspensión o baja (RO MFS 8.1.9)
+const sancionDesdeApi = (x) => ({
+  id: x.id,
+  solicitud: x.solicitud,
+  folio: x.folio,
+  tipo: x.tipo, // SUSPENSION o BAJA
+  causa: x.causa,
+  motivo: x.motivo,
+  determinacionUrl: x.determinacion,
+  fecha: x.fecha,
+  hasta: x.hasta,
+  levantadaEl: x.levantada_el,
+  notaLevantamiento: x.nota_levantamiento,
+  vigente: x.vigente,
+  bloquea: x.bloquea, // está en el Listado de Personas Beneficiarias Incumplidas
+});
+
+// N21 · Sustitución (RO MFS 10.2)
+const sustitucionDesdeApi = (x) => ({
+  id: x.id,
+  tipo: x.tipo, // SEGUNDA o LISTA_ESPERA
+  sale: x.sale,
+  folioSale: x.folio_sale,
+  entra: x.entra,
+  folioEntra: x.folio_entra,
+  nuevaTitular: x.nueva_titular,
+  monto: x.monto === null ? null : Number(x.monto),
+  acuerdoUrl: x.acuerdo,
+  fecha: x.fecha,
 });
 
 // ---------- Módulo 3 · Seguimiento ----------
@@ -286,6 +327,52 @@ async function importarContratosDelNavegador(enBase) {
 
 const Contexto = createContext(null);
 
+// ---------- Módulo 5 · Cierre ----------
+
+// HU-5.2-01 · Verificación técnica final firmada por la Delegación
+const verificacionDesdeApi = (v) => ({
+  solicitud: v.solicitud,
+  fecha: v.fecha,
+  compromisos: v.compromisos, // [{ texto, cumplido }]
+  resultado: v.resultado,
+  resultadoTexto: v.resultado_texto,
+  observaciones: v.observaciones,
+  actaUrl: v.acta,
+  actaNombre: nombreDeArchivo(v.acta),
+  firmante: v.firmante,
+  cargo: v.cargo,
+  firmadaEl: v.firmada_el,
+  sello: v.sello,
+  selloValido: v.sello_valido,
+});
+
+// HU-5.1-01 y HU-5.3-01 · Cierre del expediente
+const cierreDesdeApi = (c) => ({
+  solicitud: c.solicitud,
+  resultado: c.resultado,
+  resultadoTexto: c.resultado_texto,
+  observaciones: c.observaciones,
+  cerradoEl: c.cerrado_el,
+  padronEnviadoEl: c.padron_enviado_el,
+});
+
+// HU-5.4-01 y HU-5.5-01 · Certificado de graduación
+const certificadoDesdeApi = (c) => ({
+  solicitud: c.solicitud,
+  numero: c.numero,
+  generadoEl: c.generado_el,
+  firmantes: c.firmantes,
+  firmadoEl: c.firmado_el,
+  archivoFirmadoUrl: c.archivo_firmado,
+  archivoFirmadoNombre: nombreDeArchivo(c.archivo_firmado),
+  fechaLimite: c.fecha_limite_entrega,
+  enviadoEl: c.enviado_el,
+  estado: c.estado, // GENERADO, FORMALIZADO, ENTREGADO o VENCIDO
+});
+
+// { [idSolicitud]: objeto } a partir de una lista de la API
+const porSolicitud = (lista, convertir) => Object.fromEntries(lista.map((x) => [x.solicitud, convertir(x)]));
+
 export function ProveedorAlmacen({ children }) {
   const [convocatorias, setConvocatorias] = useState([]);
   const [solicitudes, setSolicitudes] = useState([]);
@@ -417,12 +504,13 @@ export function ProveedorAlmacen({ children }) {
       return cuentaBancariaDesdeApi(await pedir("/cuentas-bancarias/mia/", { conToken: true }));
     },
     // { clabe, titular, banco, estadoCuenta: File | null }. Sin archivo nuevo se conserva el anterior.
-    async guardarCuentaBancaria({ clabe, titular, banco, estadoCuenta }) {
+    async guardarCuentaBancaria({ clabe, titular, banco, estadoCuenta, contratoMancomunado }) {
       const datos = new FormData();
       datos.append("clabe", clabe);
       datos.append("titular", titular);
       datos.append("banco", banco);
       if (estadoCuenta) datos.append("estado_cuenta", estadoCuenta);
+      if (contratoMancomunado) datos.append("contrato_mancomunado", contratoMancomunado);
       return cuentaBancariaDesdeApi(await pedir("/cuentas-bancarias/mia/", { metodo: "POST", datos, conToken: true }));
     },
 
@@ -448,10 +536,11 @@ export function ProveedorAlmacen({ children }) {
       return cuentaBancariaDesdeApi(respuesta.cuenta_bancaria);
     },
     // { firmadoEl, fechaLimite, contratoFirmado: File | null }. Al corregir, sin PDF nuevo se conserva el anterior.
-    async registrarFormalizacion(id, { firmadoEl, fechaLimite, contratoFirmado }) {
+    async registrarFormalizacion(id, { firmadoEl, fechaLimite, contratoFirmado, causaFirmaTardia = "" }) {
       const datos = new FormData();
       datos.append("solicitud", id);
-      if (firmadoEl) datos.append("firmado_el", firmadoEl);
+      datos.append("causa_firma_tardia", causaFirmaTardia);
+      datos.append("firmado_el", firmadoEl);
       datos.append("fecha_limite_obligaciones", fechaLimite);
       if (contratoFirmado) datos.append("contrato_firmado", contratoFirmado);
       const formalizacion = formalizacionDesdeApi(await pedir("/formalizaciones/registrar/", { metodo: "POST", datos }));
@@ -466,7 +555,12 @@ export function ProveedorAlmacen({ children }) {
     // { firmadoEl, fechaLimite, reportes: [...] }
     async leerMisReportes() {
       const r = await pedir("/reportes/mios/", { conToken: true });
-      return { firmadoEl: r.firmado_el, fechaLimite: r.fecha_limite_obligaciones, reportes: r.reportes.map(reporteDesdeApi) };
+      return {
+        firmadoEl: r.firmado_el,
+        fechaLimite: r.fecha_limite_obligaciones,
+        tipos: r.tipos ?? ["PERIODICO", "FINAL"], // MFS: ENTREGABLE y FINAL (RO MFS 8.2)
+        reportes: r.reportes.map(reporteDesdeApi),
+      };
     },
     // { tipo, periodo, actividades, archivo: File, soportes: [File] }
     async enviarReporte(solicitudId, { tipo, periodo, actividades, archivo, soportes = [] }) {
@@ -586,6 +680,43 @@ export function ProveedorAlmacen({ children }) {
       return notificada;
     },
 
+    // Comité · N9 (RO 8.1.9): suspensiones y bajas · N21 (RO 10.2): sustituciones
+    async leerSanciones() {
+      return (await pedir("/sanciones/")).map(sancionDesdeApi);
+    },
+    // { tipo, causa, motivo, hasta, determinacion: File }. La baja cambia el estado: se vuelve a pedir la solicitud.
+    async registrarSancion(solicitudId, { tipo, causa, motivo, hasta, determinacion }) {
+      const datos = new FormData();
+      datos.append("solicitud", solicitudId);
+      datos.append("tipo", tipo);
+      datos.append("causa", causa);
+      datos.append("motivo", motivo);
+      if (hasta) datos.append("hasta", hasta);
+      if (determinacion) datos.append("determinacion", determinacion);
+      const sancion = sancionDesdeApi(await pedir("/sanciones/", { metodo: "POST", datos }));
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`));
+      return sancion;
+    },
+    async levantarSancion(id, nota) {
+      return sancionDesdeApi(await pedir(`/sanciones/${id}/levantar/`, { metodo: "POST", datos: { nota } }));
+    },
+    async leerSustituciones() {
+      return (await pedir("/sustituciones/")).map(sustitucionDesdeApi);
+    },
+    // SEGUNDA { sale, nuevaTitular, acuerdo } · LISTA_ESPERA { sale, entra, monto, acuerdo }
+    async registrarSustitucion({ tipo, sale, entra, nuevaTitular, monto, acuerdo }) {
+      const datos = new FormData();
+      datos.append("tipo", tipo);
+      datos.append("sale", sale);
+      if (entra) datos.append("entra", entra);
+      if (nuevaTitular) datos.append("nueva_titular", nuevaTitular);
+      if (monto) datos.append("monto", monto);
+      if (acuerdo) datos.append("acuerdo", acuerdo);
+      const sustitucion = sustitucionDesdeApi(await pedir("/sustituciones/", { metodo: "POST", datos }));
+      await recargar(); // la que entra ahora es beneficiaria y tiene folio de proyecto
+      return sustitucion;
+    },
+
     // Unidad Jurídica · HU-4.2-01
     async leerReintegros() {
       return (await pedir("/reintegros/")).map(reintegroDesdeApi);
@@ -687,8 +818,12 @@ export function ProveedorAlmacen({ children }) {
     evaluacionTecnica(id) {
       return pedir(`/dictamenes/evaluacion-tecnica/?solicitud=${id}`);
     },
+    // HU-2.3-01: hectáreas de un área dibujada en el mapa (PostGIS, EPSG 6372) → { hectareas, dentro_del_predio }
+    medirArea(id, area) {
+      return pedir("/dictamenes/medir-area/", { metodo: "POST", datos: { solicitud: id, area } });
+    },
     // Emite el dictamen técnico. evaluacion: { ETF: { "1": true, "2": false, ... } }
-    async dictaminarTecnico(id, { favorable, superficieArbolada, evaluacion, observaciones = "" }) {
+    async dictaminarTecnico(id, { favorable, superficieArbolada, evaluacion, observaciones = "", areaTrazada = null }) {
       const dictamen = await pedir("/dictamenes/", {
         metodo: "POST",
         datos: {
@@ -698,6 +833,7 @@ export function ProveedorAlmacen({ children }) {
           superficie_arbolada: superficieArbolada === "" ? null : superficieArbolada,
           evaluacion,
           observaciones,
+          area_trazada: areaTrazada, // lo dibujado en el mapa (o null); la persona solicitante lo verá
         },
       });
       actualizar(await pedir(`/solicitudes/${id}/`)); // pudo cambiar el estado (factible o no factible)
@@ -759,6 +895,93 @@ export function ProveedorAlmacen({ children }) {
       return diagnostico;
     },
 
+
+    // Comité · HU-2.5-01: criterios de priorización de una solicitud (RO 8.1.2)
+    // → { regla, explicacion, criterios: [{ clave, texto, opciones: [{ valor, etiqueta, puntos }] }],
+    //     respuestas, sugeridas, puntaje, maximo }
+    async criteriosDePrioridad(solicitudId) {
+      return pedir(`/priorizaciones/criterios/?solicitud=${solicitudId}`);
+    },
+    async evaluarPrioridad(solicitudId, respuestas) {
+      const detalle = await pedir("/priorizaciones/evaluar/", { metodo: "POST", datos: { solicitud: solicitudId, respuestas } });
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`)); // trae el puntaje nuevo: el listado se reordena solo
+      return detalle;
+    },
+
+    // ---------- Módulo 5 · Cierre ----------
+
+    // Delegación · HU-5.2-01: { [idSolicitud]: verificación }
+    async leerVerificacionesFinales() {
+      return porSolicitud(await pedir("/verificaciones-finales/"), verificacionDesdeApi);
+    },
+    // { fecha, compromisos: [{ texto, cumplido }], resultado, observaciones, firmante, cargo, acta: File | null }
+    async firmarVerificacionFinal(solicitudId, { fecha, compromisos, resultado, observaciones, firmante, cargo, acta }) {
+      const datos = new FormData();
+      datos.append("solicitud", solicitudId);
+      datos.append("fecha", fecha);
+      datos.append("compromisos", JSON.stringify(compromisos)); // en multipart el JSON viaja como texto
+      datos.append("resultado", resultado);
+      datos.append("observaciones", observaciones ?? "");
+      datos.append("firmante", firmante);
+      datos.append("cargo", cargo);
+      if (acta) datos.append("acta", acta);
+      const verificacion = verificacionDesdeApi(await pedir("/verificaciones-finales/firmar/", { metodo: "POST", datos }));
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`));
+      return verificacion;
+    },
+
+    // Instancia Ejecutora · HU-5.1-01: cierres, verificaciones y certificados de una sola vez
+    // → { cierres: {id: ...}, verificaciones: {id: ...}, certificados: {id: ...} }
+    async leerCierre() {
+      const [cierres, verificaciones, certificados] = await Promise.all([
+        pedir("/cierres/"), pedir("/verificaciones-finales/"), pedir("/certificados/"),
+      ]);
+      return {
+        cierres: porSolicitud(cierres, cierreDesdeApi),
+        verificaciones: porSolicitud(verificaciones, verificacionDesdeApi),
+        certificados: porSolicitud(certificados, certificadoDesdeApi),
+      };
+    },
+    // [{ etapa, documento, listo, detalle }]
+    async expedienteDe(solicitudId) {
+      return pedir(`/cierres/expediente/?solicitud=${solicitudId}`);
+    },
+    async cerrarExpediente(solicitudId, { resultado, observaciones }) {
+      const cierre = cierreDesdeApi(
+        await pedir("/cierres/cerrar/", { metodo: "POST", datos: { solicitud: solicitudId, resultado, observaciones } })
+      );
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`));
+      return cierre;
+    },
+    // Informe de cumplimiento por programa y ejercicio fiscal (lo calcula Django)
+    async leerInformeCierre() {
+      return pedir("/cierres/informe/");
+    },
+    // HU-5.3-01: registra que esas solicitudes ya se exportaron al Padrón Único
+    async registrarEnvioPadron(ids) {
+      return (await pedir("/cierres/padron/", { metodo: "POST", datos: { solicitudes: ids } })).map(cierreDesdeApi);
+    },
+
+    // HU-5.4-01 y HU-5.5-01 · Certificado de graduación
+    async generarCertificado(solicitudId) {
+      return certificadoDesdeApi(await pedir("/certificados/generar/", { metodo: "POST", datos: { solicitud: solicitudId } }));
+    },
+    // { firmantes, firmadoEl, archivoFirmado: File | null }. Al corregir, sin PDF nuevo se conserva el anterior.
+    async formalizarCertificado(solicitudId, { firmantes, firmadoEl, archivoFirmado }) {
+      const datos = new FormData();
+      datos.append("solicitud", solicitudId);
+      datos.append("firmantes", firmantes);
+      datos.append("firmado_el", firmadoEl);
+      if (archivoFirmado) datos.append("archivo_firmado", archivoFirmado);
+      return certificadoDesdeApi(await pedir("/certificados/formalizar/", { metodo: "POST", datos }));
+    },
+    async enviarCertificado(solicitudId) {
+      const certificado = certificadoDesdeApi(
+        await pedir("/certificados/enviar/", { metodo: "POST", datos: { solicitud: solicitudId } })
+      );
+      actualizar(await pedir(`/solicitudes/${solicitudId}/`));
+      return certificado;
+    },
   };
 
   return (
