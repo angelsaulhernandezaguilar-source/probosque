@@ -90,3 +90,13 @@ describe("ordenPrioridad", () => {
     expect(ordenPrioridad(solicitudes).map((s) => s.id)).toEqual([1, 2]);
   });
 });
+
+describe("predios públicos (RO MFS 8.1.1.1)", () => {
+  it("van al final aunque tengan mejor puntaje", () => {
+    const orden = ordenPrioridad([
+      { id: 1, registradaEl: "2026-01-01", puntajeTecnico: 90, predioPublico: "Sí" },
+      { id: 2, registradaEl: "2026-01-02", puntajeTecnico: 50, predioPublico: "No" },
+    ]);
+    expect(orden.map((s) => s.id)).toEqual([2, 1]);
+  });
+});

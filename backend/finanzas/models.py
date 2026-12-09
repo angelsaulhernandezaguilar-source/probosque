@@ -132,6 +132,9 @@ class Ministracion(models.Model):
         faltan = self.soportes_faltantes()
         if faltan:
             motivos.append('Faltan soportes: ' + ', '.join(faltan) + '.')
+        impedimento = impedimento_de_pago(solicitud)
+        if impedimento:
+            motivos.append(impedimento)
         clave = solicitud.convocatoria.programa.clave
         if clave == PROGRAMA_PEG and not solicitud.reportes.filter(tipo=Reporte.Tipo.PERIODICO).exists():
             # RO PEG 7.2.1: el apoyo se entrega "previa entrega de reportes mensuales"
@@ -148,6 +151,9 @@ class Ministracion(models.Model):
     def clean(self):
         if self.estado != self.Estado.PAGADA:
             return
+        impedimento = impedimento_de_pago(self.solicitud)
+        if impedimento:
+            raise ValidationError(impedimento)
         errores = {}
         if not self.forma_pago:
             errores['forma_pago'] = 'Elige si se pagó con cheque o por transferencia.'
@@ -323,6 +329,118 @@ def bloqueo_de(correo, nombres, primer_apellido, segundo_apellido=''):
     )
     return (
         Reintegro.objects.filter(bloqueo=True)
+        .filter(Q(solicitud__correo__iexact=(correo or '').strip()) | mismo_nombre)
+        .select_related('solicitud').first()
+    )
+
+
+# ---------- N9 · Suspensión temporal y baja del programa (RO MFS 8.1.9) ----------
+
+class Sancion(models.Model):
+    """El Comité suspende o da de baja a una persona beneficiaria (servicio 4.2, N9).
+    SUSPENSION (8.1.9.1): los pagos se detienen hasta la fecha que fija el Comité para subsanar; si subsana,
+      se levanta; si no, procede la baja.
+    BAJA (8.1.9.2): la solicitud pasa a estado BAJA. Si la causa es un incumplimiento, la persona entra al
+      Listado de Personas Beneficiarias Incumplidas y no puede volver a postularse (RO 8.1.1.3, inelegibles a)
+      hasta que compruebe que cumplió; entonces se "levanta" (sale del listado) y su estado sigue en BAJA."""
+
+    class Tipo(models.TextChoices):
+        SUSPENSION = 'SUSPENSION', 'Suspensión temporal'
+        BAJA = 'BAJA', 'Baja del programa'
+
+    class Causa(models.TextChoices):
+        INFORMACION_FALSA = 'INFORMACION_FALSA', 'Información falsa o no veraz (8.1.9.1; 8.1.9.2 b y f)'
+        INCUMPLIMIENTO = 'INCUMPLIMIENTO', 'Incumplimiento de obligaciones o de las condiciones de elegibilidad (8.1.8; 8.1.9.2 a y g)'
+        CONFLICTO = 'CONFLICTO', 'Conflicto o litigio de propiedad, posesión o representación (8.1.9.2 c)'
+        DESVIO = 'DESVIO', 'Uso de los recursos para fines distintos (8.1.9.2 d)'
+        SIN_FIRMA = 'SIN_FIRMA', 'No firmó el contrato en 10 días hábiles o no entregó la documentación (8.1.9.2 e)'
+        DESISTIMIENTO = 'DESISTIMIENTO', 'Desistimiento por escrito (8.1.9.2 h)'
+        FALLECIMIENTO = 'FALLECIMIENTO', 'Fallecimiento sin aviso de la segunda persona beneficiaria en 30 días hábiles (8.1.9.2 i)'
+        VENTA_ILEGAL = 'VENTA_ILEGAL', 'Venta ilegal de producto forestal maderable (8.1.9.2 j)'
+        DOBLE_APOYO = 'DOBLE_APOYO', 'Otro programa con el mismo propósito en la misma área (8.1.9.2 k)'
+        SIN_ACTA = 'SIN_ACTA', 'Sin acta de elección de órganos de representación (8.1.9.2 l)'
+
+    # Bajas que no son incumplimiento: no meten a la persona al Listado de Incumplidas
+    SIN_BLOQUEO = {Causa.DESISTIMIENTO, Causa.FALLECIMIENTO}
+
+    solicitud = models.ForeignKey(Solicitud, on_delete=models.PROTECT, related_name='sanciones')
+    tipo = models.CharField(max_length=10, choices=Tipo.choices)
+    causa = models.CharField(max_length=20, choices=Causa.choices)
+    motivo = models.TextField()  # lo que se informa a la persona
+    determinacion = models.FileField(upload_to='sanciones/%Y/')  # acuerdo del Comité (PDF)
+    fecha = models.DateField(default=timezone.localdate)
+    hasta = models.DateField(null=True, blank=True)  # suspensión: plazo para subsanar que fija el Comité
+    levantada_el = models.DateField(null=True, blank=True)  # suspensión subsanada o salida del Listado de Incumplidas
+    nota_levantamiento = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ['-fecha', '-id']
+        verbose_name = 'sanción'
+        verbose_name_plural = 'sanciones'
+
+    def __str__(self):
+        return f'{self.get_tipo_display()} · {self.solicitud}'
+
+    @property
+    def vigente(self):
+        return self.levantada_el is None
+
+    @property
+    def bloquea(self):
+        """¿Deja a la persona en el Listado de Personas Beneficiarias Incumplidas?"""
+        return self.tipo == self.Tipo.BAJA and self.vigente and self.causa not in self.SIN_BLOQUEO
+
+    def clean(self):
+        if not self.solicitud_id:
+            return
+        errores = {}
+        if self._state.adding:
+            if self.solicitud.estado != Solicitud.Estado.BENEFICIARIO:
+                raise ValidationError('Solo se suspende o da de baja a personas beneficiarias en el programa.')
+            if (self.tipo == self.Tipo.SUSPENSION
+                    and self.solicitud.sanciones.filter(tipo=self.Tipo.SUSPENSION, levantada_el__isnull=True).exists()):
+                raise ValidationError('La persona ya tiene una suspensión vigente. Levántala o da de baja.')
+        if not (self.motivo or '').strip():
+            errores['motivo'] = 'Escribe el motivo que se le informará a la persona.'
+        if self.fecha and self.fecha > timezone.localdate():
+            errores['fecha'] = 'La fecha del acuerdo no puede ser posterior a hoy.'
+        if self.tipo == self.Tipo.SUSPENSION:
+            if not self.hasta:
+                errores['hasta'] = 'Fija hasta cuándo tiene para subsanar (periodo que determina el Comité, RO 8.1.9.1).'
+            elif self.fecha and self.hasta <= self.fecha:
+                errores['hasta'] = 'El plazo para subsanar debe ser posterior a la fecha del acuerdo.'
+        else:
+            self.hasta = None
+        if not self.determinacion:
+            errores['determinacion'] = 'Adjunta el acuerdo del Comité (PDF).'
+        elif not es_pdf(self.determinacion):
+            errores['determinacion'] = 'El acuerdo debe ser un PDF.'
+        if errores:
+            raise ValidationError(errores)
+
+
+def impedimento_de_pago(solicitud):
+    """Motivo por el que no se puede pagar (baja o suspensión vigente), o None."""
+    if solicitud.estado == Solicitud.Estado.BAJA:
+        return 'La persona fue dada de baja del programa: ya no se le paga (RO 8.1.9.2).'
+    suspension = solicitud.sanciones.filter(tipo=Sancion.Tipo.SUSPENSION, levantada_el__isnull=True).first()
+    if suspension:
+        return (f'El apoyo está suspendido desde el {suspension.fecha:%d/%m/%Y} (plazo para subsanar: '
+                f'{suspension.hasta:%d/%m/%Y}). Se paga cuando el Comité levante la suspensión (RO 8.1.9.1).')
+    return None
+
+
+def baja_que_bloquea(correo, nombres, primer_apellido, segundo_apellido=''):
+    """Baja vigente por incumplimiento de la misma persona (mismo correo o nombre completo), o None.
+    Es el Listado de Personas Beneficiarias Incumplidas (RO 8.1.1.3, inelegibles a)."""
+    mismo_nombre = Q(
+        solicitud__nombres__iexact=(nombres or '').strip(),
+        solicitud__primer_apellido__iexact=(primer_apellido or '').strip(),
+        solicitud__segundo_apellido__iexact=(segundo_apellido or '').strip(),
+    )
+    return (
+        Sancion.objects.filter(tipo=Sancion.Tipo.BAJA, levantada_el__isnull=True)
+        .exclude(causa__in=Sancion.SIN_BLOQUEO)
         .filter(Q(solicitud__correo__iexact=(correo or '').strip()) | mismo_nombre)
         .select_related('solicitud').first()
     )

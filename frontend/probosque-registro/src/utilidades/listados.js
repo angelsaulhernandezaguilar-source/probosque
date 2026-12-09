@@ -30,9 +30,14 @@ export function ordenCronologico(solicitudes) {
 // y si nadie tiene (Restauración: la RO manda asignar por fecha de registro) queda el orden cronológico.
 export const puntajeDe = (s) => s.prioridad?.puntaje ?? s.puntajeTecnico ?? null;
 
+// MFS (RO 8.1.1.1): los predios de dependencias públicas quedan en lista de espera → al final, sin importar el puntaje.
+export const esPredioPublico = (s) => s.predioPublico === "Sí";
+
 export function ordenPrioridad(solicitudes) {
   const puntaje = (s) => (puntajeDe(s) === null ? -1 : Number(puntajeDe(s)));
-  return ordenCronologico(solicitudes).sort((a, b) => puntaje(b) - puntaje(a)); // sort es estable: respeta la fecha
+  return ordenCronologico(solicitudes).sort(
+    (a, b) => esPredioPublico(a) - esPredioPublico(b) || puntaje(b) - puntaje(a) // sort es estable: respeta la fecha
+  );
 }
 
 // Recorre la lista en orden y va restando del techo presupuestal.

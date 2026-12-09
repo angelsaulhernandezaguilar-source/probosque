@@ -174,7 +174,7 @@ export function DetalleSolicitud({ solicitud, onReenviar }) {
       )}
 
       <h3 className="app-subtitulo">Polígono del predio</h3>
-      <MapaPredio poligono={solicitud.poligono} />
+      <MapaPredio poligono={solicitud.poligono} areaTrazada={solicitud.areaTrazada} areaTrazadaHa={solicitud.areaTrazadaHa} />
 
       <h3 className="app-subtitulo">Datos de la solicitud</h3>
       <dl className="app-datos">
@@ -355,7 +355,9 @@ export default function Estatus() {
               ) : !esSuCuenta ? (
                 <Pendiente>Los datos bancarios de {solicitud.folio} se capturan con la cuenta de esa solicitud.</Pendiente>
               ) : (
-                <DatosBancarios />
+                <DatosBancarios
+                  mancomunada={solicitud.programa === "manejo-forestal" && solicitud.tipoPersona === "Núcleo Agrario"}
+                />
               ))}
 
             {/* HU-3.1-01: con el contrato formalizado empieza la entrega de reportes de cumplimiento */}

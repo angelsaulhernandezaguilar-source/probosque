@@ -46,6 +46,7 @@ export default function DictamenTecnico({ solicitudes = [], emitidos = [], carga
   const [arbolada, setArbolada] = useState("");
   const [observaciones, setObservaciones] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const [areaTrazada, setAreaTrazada] = useState(null); // lo dibujado en el mapa; se guarda con el dictamen
   const detalleRef = useRef(null);
 
   const seleccionada = [...solicitudes, ...emitidos].find((s) => s.id === seleccionadaId);
@@ -57,6 +58,7 @@ export default function DictamenTecnico({ solicitudes = [], emitidos = [], carga
     setError("");
     setArbolada("");
     setObservaciones("");
+    setAreaTrazada(null);
     mostrarEnCelular(detalleRef);
     if (!solicitudes.some((s) => s.id === id)) return; // ya dictaminada: solo se consulta
     try {
@@ -94,7 +96,7 @@ export default function DictamenTecnico({ solicitudes = [], emitidos = [], carga
     setEnviando(true);
     setError("");
     try {
-      await onEmitir(seleccionada.id, { favorable, superficieArbolada: arbolada, evaluacion: respuestas, observaciones });
+      await onEmitir(seleccionada.id, { favorable, superficieArbolada: arbolada, evaluacion: respuestas, observaciones, areaTrazada });
       setEvaluacion(null);
     } catch (e) {
       setError(e.message);
@@ -168,9 +170,22 @@ export default function DictamenTecnico({ solicitudes = [], emitidos = [], carga
                   poligono={seleccionada.poligono}
                   medir={(area) => medirArea(seleccionada.id, area)}
                   onUsar={(ha) => setArbolada(String(Number(ha)))}
+                  onArea={setAreaTrazada}
                 />
               ) : (
-                <MapaPredio poligono={seleccionada.poligono} alto={320} />
+                <MapaPredio
+                  poligono={seleccionada.poligono}
+                  alto={320}
+                  areaTrazada={seleccionada.areaTrazada}
+                  areaTrazadaHa={seleccionada.areaTrazadaHa}
+                />
+              )}
+              {pendiente && evaluacion && medirArea && (
+                <p className="dt-ayuda">
+                  {areaTrazada
+                    ? "El área dibujada se guardará con el dictamen y la persona solicitante la verá sobre su predio."
+                    : "Si dibujas un área, se guardará con el dictamen y la persona solicitante la verá sobre su predio."}
+                </p>
               )}
 
               {/* Ya dictaminada: solo el resultado */}

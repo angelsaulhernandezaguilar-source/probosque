@@ -33,7 +33,7 @@ describe("numeroContrato", () => {
 });
 
 // ---------- Vista del Comité ----------
-import { beneficiariosDe, contratoParaEnviar, envioDeContrato } from "./contratos";
+import { beneficiariosDe, contratoParaEnviar, envioDeContrato, porConvocatoria } from "./contratos";
 
 const historial = (...estados) => estados.map(([estado, fecha, extra]) => ({ estado, fecha, nota: "", ...extra }));
 const aprobada = (id, extra = {}) => ({
@@ -69,6 +69,22 @@ describe("beneficiariosDe", () => {
       ["JURIDICO_FAVORABLE", "2026-11-25", { evento: "CONTRATO_ENVIADO" }],
     ]);
     expect(envioDeContrato(s).fecha).toBe("2026-11-25");
+  });
+});
+
+describe("porConvocatoria", () => {
+  it("agrupa por convocatoria, la más reciente primero, y respeta el orden de cada grupo", () => {
+    const convocatorias = [
+      { id: 3, programa: "manejo-forestal", fechaApertura: "2026-02-02" },
+      { id: 10, programa: "manejo-forestal", fechaApertura: "2026-12-08" },
+      { id: 4, programa: "plantaciones", fechaApertura: "2026-02-02" },
+    ];
+    const filas = [
+      { id: 1, convocatoriaId: 3 }, { id: 2, convocatoriaId: 4 }, { id: 3, convocatoriaId: 3 }, { id: 4, convocatoriaId: 10 },
+    ];
+    const grupos = porConvocatoria(filas, convocatorias);
+    expect(grupos.map((g) => g.convocatoria.id)).toEqual([10, 3, 4]); // 3 y 4 abren igual: por programa
+    expect(grupos[1].filas.map((f) => f.id)).toEqual([1, 3]);
   });
 });
 
@@ -108,5 +124,15 @@ describe("validarFormalizacion (HU-2.8-01)", () => {
     const datos = { firmadoEl: "2026-12-02", fechaLimite: "2027-06-30", contratoFirmado: null };
     expect(validarFormalizacion(datos, contexto)).toHaveProperty("contratoFirmado");
     expect(validarFormalizacion(datos, { ...contexto, yaTieneArchivo: true })).toEqual({});
+  });
+});
+
+describe("firma fuera de plazo (RO 8.1.9.2 e)", () => {
+  const contexto = { envio: "2026-12-01", hoy: "2026-12-20", yaTieneArchivo: true, limiteFirma: "2026-12-10" };
+  it("pide la causa solo si se firmó después del límite", () => {
+    const datos = { firmadoEl: "2026-12-15", fechaLimite: "2027-06-30" };
+    expect(validarFormalizacion(datos, contexto).causaFirmaTardia).toMatch(/causa justificada/);
+    expect(validarFormalizacion({ ...datos, causaFirmaTardia: "Asamblea pospuesta" }, contexto)).toEqual({});
+    expect(validarFormalizacion({ ...datos, firmadoEl: "2026-12-09" }, contexto)).toEqual({});
   });
 });

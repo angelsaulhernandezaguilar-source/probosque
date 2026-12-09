@@ -25,6 +25,7 @@ import SolicitudesCheque from "./paginas/SolicitudesCheque";
 import Pagos from "./paginas/Pagos";
 import PagosDisponibles from "./paginas/PagosDisponibles";
 import Reintegros from "./paginas/Reintegros";
+import Sanciones from "./paginas/Sanciones";
 import VerificacionFinal from "./paginas/VerificacionFinal";
 import CierreExpedientes from "./paginas/CierreExpedientes";
 import PadronUnico from "./paginas/PadronUnico";
@@ -281,6 +282,8 @@ function RutaDictamenTecnico() {
       programa: nombrePrograma(s.programa),
       ...estadoDe(s),
       poligono: s.poligono,
+      areaTrazada: s.areaTrazada,
+      areaTrazadaHa: s.areaTrazadaHa,
       documentos: s.documentos,
       plazo: `Dictaminar a más tardar el ${fechaLarga(s.fechaLimiteDictamen)} (45 días hábiles).`, // N5
       pidio: [
@@ -507,6 +510,7 @@ export default function App() {
               <Route path="/pagos" element={<Protegida roles={[FINANZAS]}><Pagos /></Protegida>} />
               <Route path="/pagos-disponibles" element={<Protegida roles={[DELEGACION]}><PagosDisponibles /></Protegida>} />
               <Route path="/reintegros" element={<Protegida roles={[JURIDICO]}><Reintegros /></Protegida>} />
+              <Route path="/sanciones" element={<Protegida roles={[COMITE, CAPITAN]}><Sanciones /></Protegida>} />
               {/* Módulo 5 · Cierre */}
               <Route path="/verificacion-final" element={<Protegida roles={[DELEGACION]}><VerificacionFinal /></Protegida>} />
               <Route path="/cierre" element={<Protegida roles={[COMITE, CAPITAN]}><CierreExpedientes /></Protegida>} />

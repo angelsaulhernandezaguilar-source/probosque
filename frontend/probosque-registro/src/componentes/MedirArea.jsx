@@ -9,6 +9,7 @@ import { areaGeoJSON, textoHectareas } from "../utilidades/medicion";
 // polígono) y dice cuántas hectáreas tiene y cuántas caen dentro del predio.
 //   poligono: GeoJSON del predio · medir(area) → promesa { hectareas, dentro_del_predio }
 //   onUsar(hectareas): pasa la medida al campo "Superficie arbolada"
+//   onArea(area): avisa el área dibujada (GeoJSON o null) para guardarla con el dictamen
 const FONDOS = {
   satelite: L.tileLayer.bind(null, "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
     maxZoom: 19,
@@ -20,7 +21,7 @@ const FONDOS = {
   }),
 };
 
-export default function MedirArea({ poligono, alto = 360, medir, onUsar }) {
+export default function MedirArea({ poligono, alto = 360, medir, onUsar, onArea }) {
   const contenedor = useRef(null);
   const mapa = useRef(null);
   const capaFondo = useRef(null);
@@ -76,6 +77,7 @@ export default function MedirArea({ poligono, alto = 360, medir, onUsar }) {
   // 4) Medir: con 3 puntos o más se pregunta a Django (espera 300 ms por si sigue haciendo clic)
   useEffect(() => {
     const area = areaGeoJSON(puntos);
+    onArea?.(area);
     setError("");
     if (!area) {
       setMedida(null);

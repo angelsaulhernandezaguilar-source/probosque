@@ -67,6 +67,7 @@ export const SECCIONES = [
   { a: "/pagos", texto: "Pagos", roles: [ROLES.FINANZAS] }, // HU-4.1-03 cheque o depósito
   { a: "/pagos-disponibles", texto: "Pagos disponibles", roles: [ROLES.DELEGACION] }, // HU-4.1-04 aviso
   { a: "/reintegros", texto: "Reintegros", roles: [ROLES.JURIDICO] }, // HU-4.2-01
+  { a: "/sanciones", texto: "Sanciones y sustituciones", roles: [ROLES.COMITE, ROLES.CAPITAN] }, // N9 y N21 · RO 8.1.9 y 10.2
   // Módulo 5 · Cierre
   { a: "/verificacion-final", texto: "Verificación final", roles: [ROLES.DELEGACION] }, // HU-5.2-01
   { a: "/cierre", texto: "Cierre", roles: [ROLES.COMITE, ROLES.CAPITAN] }, // HU-5.1-01 expediente e informe
