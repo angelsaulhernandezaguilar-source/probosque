@@ -1,6 +1,6 @@
 # Escenario completo de Restauración Hidrológico-Forestal (RHF): una solicitud recorre TODO el trámite usando
 # la API real, igual que lo haría React:
-#   registro → cotejo → visita de campo → dictámenes → cola del Comité → listado → contrato → firma del
+#   registro → cotejo → visita de campo → dictámenes → listado → contrato → firma del
 #   beneficiario → datos bancarios → formalización → reportes → 1ª ministración → informe final → 2ª
 #   ministración. (La verificación final y el cierre son del módulo 5: ver docs/restauracion/PENDIENTE_MODULO5.md)
 # Sirve para revisar el flujo de las RO de RHF y ver cómo se suman los montos.
@@ -21,7 +21,6 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from aprobacion.models import RevisionComite
 from registro.geo import leer_poligono_subido
 from registro.management.commands.datos_prueba import SOLICITUDES, clabe_de_prueba
 from registro.models import Convocatoria, Programa, Solicitud
@@ -141,13 +140,8 @@ class Command(BaseCommand):
             'solicitud': sid, 'tipo': 'JURIDICO', 'resultado': 'FAVORABLE', 'observaciones': 'Documentación en orden.',
             'evaluacion': contestar_todo(ev['tablas'])}, format='json'))
 
-        # 5. Cola del Comité: se reparte y cada integrante vota (HU-2.5-01)
-        api.get('/api/comite/cola/')
-        for revision in RevisionComite.objects.filter(solicitud_id=sid, revisada_el__isnull=True):
-            self.paso(f'Voto a favor de {revision.miembro}', api.post(
-                f'/api/comite/cola/{revision.pk}/revisar/', {'voto': 'A_FAVOR', 'comentario': 'Cumple.'}, format='json'))
-
-        # 6. Listado definitivo: el monto sale de las hectáreas verificadas (RO RHF 7.2.2 y 7.2.3)
+        # 5. Listado definitivo (Secretaría Técnica del Comité): el monto sale de
+        #    las hectáreas verificadas (RO RHF 7.2.2 y 7.2.3)
         solicitud.refresh_from_db()
         monto = Decimal(str(solicitud.apoyo['total']))
         folio_proyecto = f'{solicitud.folio}-E'
@@ -156,7 +150,7 @@ class Command(BaseCommand):
             'filas': [], 'aprobadas': [{'solicitud': sid, 'folio_proyecto': folio_proyecto, 'monto': str(monto)}],
         }, format='json'))
 
-        # 7. Contrato (HU-2.7-01), firma con botón y formalización (HU-2.8-01), datos bancarios (HU-2.9-01)
+        # 6. Contrato (HU-2.7-01), firma con botón y formalización (HU-2.8-01), datos bancarios (HU-2.9-01)
         token = self.paso('Beneficiario crea su cuenta', api.post('/api/cuentas/beneficiarios/registrar/', {
             'folio': solicitud.folio, 'correo': correo, 'clave': 'probosque2026'}, format='json'))['token']
         beneficiario.credentials(HTTP_AUTHORIZATION=f'Token {token}')
@@ -178,12 +172,12 @@ class Command(BaseCommand):
         self.paso('Comité formaliza el contrato', api.post('/api/formalizaciones/registrar/', {
             'solicitud': sid, 'fecha_limite_obligaciones': (hoy + timedelta(days=300)).isoformat()}, format='multipart'))
 
-        # 8. Reporte mensual con el formato del sistema (HU-3.1-01)
+        # 7. Reporte mensual con el formato del sistema (HU-3.1-01)
         self.paso('Beneficiario envía su reporte mensual', beneficiario.post('/api/reportes/mios/', {
             'tipo': 'PERIODICO', 'periodo': hoy.strftime('%Y-%m'), 'actividades': 'Obras de conservación de suelo.',
             'archivo': pdf('reporte.pdf')}, format='multipart'))
 
-        # 9. Ministraciones 70% y 30% (HU-4.1-01 a 4.1-04); el informe final va antes de la segunda
+        # 8. Ministraciones 70% y 30% (HU-4.1-01 a 4.1-04); el informe final va antes de la segunda
         esquemas = self.paso('Esquemas de pago de las RO', api.get(f'/api/ministraciones/esquemas/?solicitud={sid}'))
         creadas = self.paso(f"Comité asigna el esquema {esquemas[0]['clave']}", api.post(
             '/api/ministraciones/asignar/', {'solicitud': sid, 'esquema': esquemas[0]['clave']}, format='json'))

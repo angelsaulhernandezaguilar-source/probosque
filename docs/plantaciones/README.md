@@ -142,7 +142,7 @@ programa) · ⏳ falta para Plantaciones
 | Script para ver cómo se suman los montos | ✅ | El mismo comando, con `--ejecutado` (tabla de arriba) |
 | Script de estadísticas | ✅ | `estadisticas_plantaciones`: estados, conceptos, suma de montos (solicitado, aprobado, pagado, final, reintegros), nómina, planta, puntajes y cola del Comité. Las estadísticas generales del portal regresan con el módulo 5 |
 | Revisar escenarios de cada programa | ✅ | Plantaciones tiene el suyo; Restauración usa `escenario_completo` |
-| Cola de atención del Comité | ✅ | El expediente se asigna a un integrante y el listado no se aprueba sin su voto |
+| Cola de atención del Comité | ➖ | Se quitó en la rama de Restauración (el Comité queda con Secretaría Técnica y Presidencia); Plantaciones sigue ese cambio |
 | Dictámenes aprobados y que el monto concuerde | ✅ | El listado rechaza un monto distinto a tarifa × superficie |
 | Número del criterio de priorización para ir sumando | ✅ | El dictamen técnico de Plantaciones contesta los criterios del RO 8.1.2 por inciso y suma el puntaje (en el escenario: 4 de 6 = 66.67) |
 | Desempate por fecha y hora de la solicitud | ✅ | El listado ordena por puntaje y, si empatan, por `recibida_en` (inciso g del RO 8.1.2) |

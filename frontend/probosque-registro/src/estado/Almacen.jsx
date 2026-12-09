@@ -116,12 +116,6 @@ const firmaDesdeApi = (f) =>
     contratoNombre: nombreDeArchivo(f.contrato_pdf),
   };
 
-// Comité
-const revisionDesdeApi = (r) => ({
-  id: r.id, solicitud: r.solicitud, folio: r.folio, programa: r.programa, nombre: r.nombre, municipio: r.municipio,
-  estado: r.estado, puntaje: r.puntaje, monto: r.monto, miembro: r.miembro, miembroNombre: r.miembro_nombre,
-  asignadaEl: r.asignada_el, voto: r.voto, comentario: r.comentario, revisadaEl: r.revisada_el,
-});
 // ---------- Módulo 3 · Seguimiento ----------
 
 // HU-3.1-01 · Reporte de cumplimiento con sus soportes
@@ -479,18 +473,8 @@ export function ProveedorAlmacen({ children }) {
       return Object.fromEntries(lista.map((f) => [f.solicitud, firmaDesdeApi(f)]));
     },
 
-    // ---------- Comité: cola de atención y lista oficial (HU-2.6-01) ----------
+    // ---------- Lista oficial (HU-2.6-01) ----------
     // Django ya regresa estos datos listos para mostrarse; solo se cambian las llaves a camelCase.
-    async leerCola(miembro = "") {
-      const lista = await pedir(`/comite/cola/${miembro ? `?miembro=${encodeURIComponent(miembro)}` : ""}`);
-      return lista.map(revisionDesdeApi);
-    },
-    async revisarExpediente(id, voto, comentario) {
-      return revisionDesdeApi(await pedir(`/comite/cola/${id}/revisar/`, { metodo: "POST", datos: { voto, comentario } }));
-    },
-    async leerMiembrosComite() {
-      return pedir("/comite/miembros/");
-    },
     async leerListaOficial() {
       return (await pedir("/publico/resultados/")).map((f) => ({
         folioProyecto: f.folio_proyecto, programa: f.programa, clave: f.clave, ejercicio: f.ejercicio,

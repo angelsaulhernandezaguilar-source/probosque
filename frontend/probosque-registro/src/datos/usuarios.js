@@ -12,11 +12,11 @@ export const ROLES = {
   TECNICO: "tecnico",
   JURIDICO: "juridico",
   COMITE: "comite", // Secretaría Técnica del Comité (Instancia Ejecutora): listados, contratos y pagos
-  PRESIDENTE: "presidente", // Presidencia del Comité: supervisa la cola (el cierre, HU-5.1-01, llega con el módulo 5)
-  VOCAL: "vocal", // Vocales del Comité (RO 9.4.1 c): revisan los expedientes de su cola
+  PRESIDENTE: "presidente", // Presidencia del Comité: consulta resultados, beneficiarios y pagos (el cierre, HU-5.1-01, llega con el módulo 5)
   VIVERO: "vivero", // HU-3.3-01 responsable de entrega de planta
   SERVICIOS: "servicios", // HU-4.1-02 Departamento de Servicios Ambientales
   FINANZAS: "finanzas", // HU-4.1-03 Dirección de Administración, Finanzas y de Gestión Documental
+  CONTROL: "control", // Órgano Interno de Control (RO 9.4.1 d num. 3): solo consulta el expediente completo (cuenta del profesor)
 };
 
 export const NOMBRE_ROL = {
@@ -28,10 +28,10 @@ export const NOMBRE_ROL = {
   [ROLES.JURIDICO]: "Unidad Jurídica",
   [ROLES.COMITE]: "Instancia Ejecutora / Comité",
   [ROLES.PRESIDENTE]: "Presidencia del Comité",
-  [ROLES.VOCAL]: "Vocal del Comité",
   [ROLES.VIVERO]: "Responsable de entrega de planta",
   [ROLES.SERVICIOS]: "Departamento de Servicios Ambientales",
   [ROLES.FINANZAS]: "Dirección de Administración y Finanzas",
+  [ROLES.CONTROL]: "Órgano Interno de Control (consulta)",
 };
 
 // Pantalla a la que llega cada rol al iniciar sesión
@@ -43,12 +43,22 @@ export const INICIO_DE_ROL = {
   [ROLES.TECNICO]: "/dictamen-tecnico",
   [ROLES.JURIDICO]: "/dictamenes",
   [ROLES.COMITE]: "/listados",
-  [ROLES.PRESIDENTE]: "/cola-comite",
-  [ROLES.VOCAL]: "/mi-cola",
+  [ROLES.PRESIDENTE]: "/resultados",
   [ROLES.VIVERO]: "/planta",
   [ROLES.SERVICIOS]: "/solicitudes-cheque",
   [ROLES.FINANZAS]: "/pagos",
+  [ROLES.CONTROL]: "/expedientes",
 };
+
+// Quién abre el expediente completo: todos los roles que agregan un dictamen, documento o evidencia al
+// expediente. Quedan fuera la persona beneficiaria (ve lo suyo en "Mis solicitudes") y la Presidencia del
+// Comité, que solo consulta resultados sin generar documentos. Dirección General y el Órgano Interno de Control
+// entran como supervisión. Qué carpetas abre cada rol dentro del expediente: utilidades/carpetas.js.
+export const ROLES_EXPEDIENTE = [
+  ROLES.DELEGACION, ROLES.CAMPO, ROLES.TECNICO, ROLES.JURIDICO, ROLES.COMITE,
+  ROLES.DIRECCION, ROLES.VIVERO, ROLES.SERVICIOS, ROLES.FINANZAS, ROLES.CONTROL,
+];
+export const puedeVerExpediente = (usuario) => Boolean(usuario && ROLES_EXPEDIENTE.includes(usuario.rol));
 
 // Secciones de la barra. "roles" vacío = la ve todo el mundo, con o sin sesión.
 export const SECCIONES = [
@@ -62,10 +72,8 @@ export const SECCIONES = [
   { a: "/seguimiento", texto: "Seguimiento", roles: [ROLES.TECNICO] }, // HU-3.2-01 bitácora e inspecciones
   { a: "/dictamenes", texto: "Dictámenes", roles: [ROLES.JURIDICO] },
   { a: "/lista-oficial", texto: "Lista oficial", roles: [], soloSinSesion: true }, // HU-2.6-01 pública
-  { a: "/mi-cola", texto: "Mi cola", roles: [ROLES.COMITE, ROLES.VOCAL] }, // expedientes que me tocan revisar
-  { a: "/cola-comite", texto: "Cola del Comité", roles: [ROLES.PRESIDENTE] }, // avance de cada integrante
   { a: "/listados", texto: "Listados", roles: [ROLES.COMITE] },
-  { a: "/resultados", texto: "Resultados", roles: [ROLES.COMITE, ROLES.JURIDICO] }, // HU-2.5-01 consulta
+  { a: "/resultados", texto: "Resultados", roles: [ROLES.COMITE, ROLES.JURIDICO, ROLES.PRESIDENTE] }, // HU-2.5-01 consulta
   { a: "/contratos", texto: "Contratos", roles: [ROLES.JURIDICO] }, // HU-2.7-01
   { a: "/adhesion", texto: "Contratos de adhesión", roles: [ROLES.COMITE] }, // HU-2.7-01 envío al beneficiario
   { a: "/formalizacion", texto: "Formalización", roles: [ROLES.COMITE] }, // HU-2.8-01 firma y fechas
@@ -78,6 +86,7 @@ export const SECCIONES = [
   { a: "/nomina", texto: "Nómina", roles: [ROLES.FINANZAS, ROLES.PRESIDENTE] }, // ministraciones como nómina
   { a: "/pagos-disponibles", texto: "Pagos disponibles", roles: [ROLES.DELEGACION] }, // HU-4.1-04 aviso
   { a: "/reintegros", texto: "Reintegros", roles: [ROLES.JURIDICO] }, // HU-4.2-01
+  { a: "/expedientes", texto: "Expedientes", roles: ROLES_EXPEDIENTE }, // consulta del expediente completo
 ];
 
 export const seccionesDe = (usuario) =>
@@ -113,14 +122,13 @@ export const CUENTAS_DEMO = [
   { correo: "tecnico@probosque.test", nombre: "Área Técnica del Programa", rol: ROLES.TECNICO },
   { correo: "juridico@probosque.test", nombre: "Unidad Jurídica", rol: ROLES.JURIDICO },
   { correo: "comite@probosque.test", nombre: "Secretaría Técnica del Comité", rol: ROLES.COMITE },
-  // Comité (RO 9.4.1): Presidencia y Vocales. Deben coincidir con MIEMBROS_COMITE de backend/aprobacion/models.py
+  // Comité de Admisión (CASPEG): Secretaría Técnica (arriba) y Presidencia. Las HU no piden vocales.
   { correo: "presidente@probosque.test", nombre: "Presidencia del Comité", rol: ROLES.PRESIDENTE },
-  { correo: "vocal.conafor@probosque.test", nombre: "Vocal CONAFOR", rol: ROLES.VOCAL },
-  { correo: "vocal.semarnat@probosque.test", nombre: "Vocal SEMARNAT", rol: ROLES.VOCAL },
-  { correo: "vocal.uach@probosque.test", nombre: "Vocal UACh", rol: ROLES.VOCAL },
   { correo: "vivero@probosque.test", nombre: "Viveros de PROBOSQUE", rol: ROLES.VIVERO },
   { correo: "servicios@probosque.test", nombre: "Departamento de Servicios Ambientales", rol: ROLES.SERVICIOS },
   { correo: "finanzas@probosque.test", nombre: "Dirección de Administración y Finanzas", rol: ROLES.FINANZAS },
+  // Consulta de solo lectura: todas las carpetas de todos los expedientes (pensada para el profesor)
+  { correo: "control@probosque.test", nombre: "Órgano Interno de Control", rol: ROLES.CONTROL },
 ];
 
 // "Delegación Regional Forestal · Toluca"

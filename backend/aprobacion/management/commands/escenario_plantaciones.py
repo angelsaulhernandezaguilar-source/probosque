@@ -1,6 +1,6 @@
 # Escenario completo de Plantaciones Sustentables (PS): una solicitud recorre TODO el trámite usando la API real,
 # igual que lo haría React, y en el camino se comprueba que las reglas de las RO PS 2026 detienen lo que no cumple:
-#   registro → cotejo → visita de campo → dictamen técnico (puntaje) → dictamen jurídico → cola del Comité →
+#   registro → cotejo → visita de campo → dictamen técnico (puntaje) → dictamen jurídico →
 #   listado → contrato → firma del beneficiario →
 #   datos bancarios → formalización → vale y entrega de planta → 1ª ministración (70%) → informe final →
 #   verificación final en campo → 2ª ministración (30% o la parte proporcional).
@@ -22,7 +22,6 @@ from django.core.management.base import CommandError
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from aprobacion.models import RevisionComite
 from registro.geo import leer_poligono_subido
 from registro.management.commands.datos_prueba import SOLICITUDES, clabe_de_prueba
 from registro.models import Convocatoria, Programa, Solicitud
@@ -144,12 +143,6 @@ class Command(EscenarioRestauracion):
         self.paso('Dictamen jurídico favorable', api.post('/api/dictamenes/', {
             'solicitud': sid, 'tipo': 'JURIDICO', 'resultado': 'FAVORABLE', 'observaciones': 'Documentación en orden.',
             'evaluacion': contestar_todo(ev['tablas'])}, format='json'))
-
-        # 5. Cola del Comité: se reparte y cada integrante vota (HU-2.5-01)
-        api.get('/api/comite/cola/')
-        for revision in RevisionComite.objects.filter(solicitud_id=sid, revisada_el__isnull=True):
-            self.paso(f'Voto a favor de {revision.miembro}', api.post(
-                f'/api/comite/cola/{revision.pk}/revisar/', {'voto': 'A_FAVOR', 'comentario': 'Cumple.'}, format='json'))
 
         # 6. Listado definitivo: el monto es tarifa × superficie; el Comité no puede aprobar otro (RO PS 7.2)
         folio_proyecto = f'{solicitud.folio}-E'

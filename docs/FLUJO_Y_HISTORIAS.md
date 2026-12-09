@@ -24,7 +24,7 @@ La bitácora de todo lo que se agregó y cambió está en `docs/restauracion/CAM
 | 5b | Cruce con capas del SIG (áreas elegibles, Bosque de Agua, ANP, zonas críticas) y sobreposiciones | Sistema (PostGIS) | Visitas de campo, Dictamen técnico | `/api/diagnosticos/guia/` | 2.2-01 |
 | 6 | Dictamen técnico con puntaje por criterio | Área Técnica | Dictamen técnico | `/api/dictamenes/` | 2.3-01 |
 | 7 | Dictamen jurídico | Unidad Jurídica | Dictámenes | `/api/dictamenes/` | 2.4-01 |
-| 8 | Cola de atención: a cada integrante del Comité le toca un número parejo de expedientes y vota | Secretaría Técnica y Vocales | Mi cola | `/api/comite/cola/`, `/cola/<id>/revisar/` | 2.5-01 |
+| 8 | ~~Cola de votos por integrante~~ (se quitó: las HU no piden vocales; ver la nota del Comité abajo) | — | — | — | 2.5-01 |
 | 9 | Listado con puntaje, desempate por fecha y hora, techo presupuestal y monto de las RO | Comité | Listados | `/api/listados/aprobar/` | 2.5-01 |
 | 10 | Lista oficial pública (sin datos personales) y resultado en el portal de cada quien | Público / solicitante | Lista oficial, Mis solicitudes | `/api/publico/resultados/` | 2.6-01 |
 | 11 | Genera y valida el contrato | Unidad Jurídica | Contratos | `/api/contratos/generar/`, `/validar/` | 2.7-01 |
@@ -45,8 +45,9 @@ La bitácora de todo lo que se agregó y cambió está en `docs/restauracion/CAM
 | 26 | Exportar el padrón de quienes concluyeron | Presidencia del Comité | Cierre → Cerrados | ⏸ En espera del módulo 5 | 5.3-01 |
 
 **Todo lo generado se revisa en un solo lugar:** `/#/expediente/<folio>` es el expediente como una carpeta
-con pestañas (Solicitud, Dictámenes, Contrato, Pagos, Seguimiento, Historial y cierre). Cada documento,
-comprobante, foto, reporte y firma tiene su enlace ahí.
+con pestañas (Solicitud, Dictámenes, Contrato, Pagos, Seguimiento e Historial). Cada documento,
+comprobante, foto, reporte y firma tiene su enlace ahí. Se llega desde el menú **Expedientes**, que tienen todos los
+roles que le agregan algo (menos el beneficiario y la Presidencia), y se actualiza cada vez que se abre.
 
 ---
 
@@ -89,7 +90,7 @@ comprobante, foto, reporte y firma tiene su enlace ahí.
 | **2.2-02 Diagnóstico técnico en campo (nueva)** | ✅ | Visitas de campo (técnico de campo): dos capas, coincidencia %, lista Sí/No, fotos, desviaciones, PDF | |
 | 2.3-01 Dictamen técnico | ✅ | Dictamen técnico | |
 | 2.4-01 Dictamen jurídico | ✅ | Dictámenes | |
-| 2.5-01 Consolidación y aprobación de listados | ✅ | Mi cola, Cola del Comité, Listados | |
+| 2.5-01 Consolidación y aprobación de listados | ✅ | Listados (Secretaría Técnica); Resultados (Presidencia) | |
 | 2.6-01 Publicación y notificación de resultados | ✅ | Lista oficial (pública) y Mis solicitudes | |
 | 2.7-01 Estructuración y validación de contratos | ✅ | Contratos, Contratos de adhesión | |
 | 2.8-01 Formalización de contratos y fechas | ✅ | Firma con botón (beneficiario) + Formalización | La firma es "electrónica simple" (botón + huella); no es e.firma del SAT |
@@ -126,9 +127,14 @@ docker compose exec backend python manage.py escenario_completo
   rectángulos cerca de Amecameca (un Bosque de Agua, un área elegible, una ANP y una zona crítica) para probar el
   cruce. Con las capas oficiales se usa el mismo comando (`--tipo ANP` si el archivo no trae la propiedad `tipo`).
 - `escenario_completo` lleva un expediente de Restauración de principio a fin por la API (registro → cotejo →
-  visita de campo → dictámenes → cola del Comité → listado → contrato → firma → CLABE → formalización → reporte →
+  visita de campo → dictámenes → listado → contrato → firma → CLABE → formalización → reporte →
   ministraciones; la verificación final y el cierre esperan al módulo 5). Si una regla detiene un paso, dice cuál y por qué.
 - `estadisticas` se quitó junto con el módulo 5 (ver `docs/restauracion/PENDIENTE_MODULO5.md`).
 
 **Cuentas** (contraseña `probosque2026`): `delegacion.amecameca@` (ventanilla), `campo.amecameca@` (técnico de
-campo), `tecnico@`, `juridico@`, `comite@`, `presidente@` y `vocal.conafor@`, `vocal.semarnat@`, `vocal.uach@probosque.test`.
+campo), `tecnico@`, `juridico@`, `comite@`, `presidente@probosque.test`.
+
+**Comité.** Las historias de usuario solo nombran a la Instancia Ejecutora / Comité y a su Secretaría Técnica, así
+que el Comité tiene dos cuentas: `comite@` (Secretaría Técnica: arma y aprueba el listado, contratos y
+ministraciones) y `presidente@` (consulta resultados, beneficiarios y nómina). Se quitó la cola de votos por
+integrante y las cuentas de vocales: el listado se aprueba en cuanto hay dictamen jurídico favorable.

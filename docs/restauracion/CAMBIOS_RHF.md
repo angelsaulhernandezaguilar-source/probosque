@@ -154,9 +154,10 @@ predios.
 - El PDF incluye los requisitos no cumplidos.
 
 ### HU-2.5-01 · Comité y listados
-- **Cola del Comité:** cada expediente con dictamen jurídico favorable se asigna a un integrante. El reparto es
-  parejo (nadie lleva más de uno de diferencia) y nunca se reasigna. Cada integrante vota a favor o en contra; en
-  contra exige comentario. Cuentas: Secretaría Técnica, **Presidencia** y tres **Vocales** (CONAFOR, SEMARNAT, UACh).
+- **Comité con dos cuentas:** Secretaría Técnica (`comite@`, arma y aprueba el listado) y **Presidencia**
+  (`presidente@`, consulta resultados, beneficiarios y nómina). Hubo una cola de votos con tres Vocales, pero **se
+  quitó** (migración `aprobacion/0013_sin_cola_del_comite.py`): las HU no piden vocales y la cola atoraba el listado
+  mientras faltara un voto.
 - **Listado:**
   - desglose del puntaje por criterio;
   - orden por puntaje y, si hay empate, por **fecha y hora** de recepción (etiqueta "Desempate");
@@ -200,9 +201,42 @@ predios.
   estadístico por programa.
 - **Padrón:** exportación en CSV de quienes concluyeron. Las RO no definen el formato institucional del Padrón Único.
 
-### Expediente como carpeta
-- `/#/expediente/<folio>` tiene pestañas: Solicitud, Dictámenes, Contrato, Pagos, Seguimiento, Historial y cierre.
-  Cada documento, foto, firma y comprobante tiene su enlace ahí.
+### Expediente como sistema de carpetas
+- `/#/expediente/<folio>` es un **árbol de 13 carpetas**, una por etapa del trámite. A la izquierda el árbol con el
+  número de elementos de cada carpeta; a la derecha el contenido con sus enlaces (PDF, archivos, fotos, comprobantes).
+- **Cada rol ve solo sus carpetas** según la RO RHF 9.4 y 10.1. La tabla vive en `utilidades/carpetas.js`
+  (`CARPETAS` y `carpetasDe(rol)`), con el numeral de la RO en cada carpeta. Regla: un rol abre la carpeta si la RO
+  le pide generarla, revisarla o usarla para su siguiente paso.
+
+| Carpeta | Ventanilla | Campo | Área Técnica | Jurídica | Vivero | Servicios | Finanzas | Supervisión* |
+|---|---|---|---|---|---|---|---|---|
+| 01 Solicitud y documentos (10.1 c, b) | ✔ | ✔ | ✔ | ✔ | | | | ✔ |
+| 02 Cotejo en ventanilla (10.1 c, d, e) | ✔ | | ✔ | ✔ | | | | ✔ |
+| 03 Visita de campo (10.1 c, f) | ✔ | ✔ | ✔ | | | | | ✔ |
+| 04 Dictamen técnico (10.1 f) | | | ✔ | | | | | ✔ |
+| 05 Dictamen jurídico (10.1 b, f) | | | ✔ | ✔ | | | | ✔ |
+| 06 Comité y listado (9.4.3 b, 10.1 g-i) | ✔ | | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| 07 Contrato de adhesión (10.1 j, k, m, n) | ✔ | ✔ | ✔ | ✔ | | ✔ | ✔ | ✔ |
+| 08 Datos bancarios (10.1 a, m) | | | | | | ✔ | ✔ | ✔ |
+| 09 Planta (10.1 i, s) | ✔ | ✔ | ✔ | | ✔ | | | ✔ |
+| 10 Seguimiento (10.1 n, t, u, b) | ✔ | ✔ | ✔ | ✔ | | ✔ | | ✔ |
+| 11 Pagos (10.1 a, l, m, o) | ✔ | | ✔ | ✔ | | ✔ | ✔ | ✔ |
+| 12 Reintegros (10.1 b; 9.4.3 d, e) | | | | ✔ | | | ✔ | ✔ |
+| 13 Historial | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+
+  \* Supervisión = Secretaría Técnica del Comité, Dirección General y Órgano Interno de Control.
+- **Carpeta raíz "Expediente completo (de inicio a fin)":** la tienen los roles que ven las 13 carpetas. Muestra todas
+  las subcarpetas seguidas, en el orden del trámite, como un solo expediente. Es la vista para el profesor.
+- **Cuenta del profesor:** `control@probosque.test` (rol nuevo `control`, "Órgano Interno de Control (consulta)",
+  invitado del Comité según RO 9.4.1 d num. 3). Solo consulta: su menú es Convocatorias y Expedientes, y entra
+  directo a la lista de expedientes.
+- **Menú "Expedientes"** (`/#/expedientes`) con buscador (folio, nombre, municipio o correo) y filtros de programa y
+  estado (`ROLES_EXPEDIENTE` en `datos/usuarios.js`). **No** lo tienen la persona beneficiaria (ve lo suyo en "Mis
+  solicitudes") ni la Presidencia del Comité. La ventanilla y el técnico de campo solo ven su delegación.
+- El expediente **se actualiza** cada vez que se abre y con el botón "Actualizar". Las carpetas de etapas que no han
+  llegado dicen qué las va a llenar ("Se llena cuando…").
+- **Límite honesto:** el filtro por carpetas vive en React. La API sigue abierta (`AllowAny`, decisión del equipo; la
+  N10 queda fuera). Para que fuera seguridad real habría que dar token a cada rol y filtrar también en Django.
 
 ### Purga de historias
 - **Se quitaron HU-5.4-01 y HU-5.5-01** (certificado de graduación): la RO RHF 8.2 define la graduación como "dar
@@ -232,7 +266,7 @@ predios.
 | `aprobacion` | `FirmaContrato` | Firma electrónica del contrato |
 | `aprobacion` | `ZonaEspecial` | Capas del SIG (HU-2.2-01) |
 | `cierre` (**app nueva**) | `VerificacionFinal`, `EvidenciaVerificacion` | Verificación final con firma (HU-5.2-01) |
-| `cierre` | `RevisionComite` | Cola del Comité |
+| ~~`RevisionComite`~~ | — | Cola del Comité (se quitó) |
 | `cierre` | `CierreExpediente` | Cierre e informe (HU-5.1-01) |
 
 Campos nuevos en `Solicitud`: `recibida_en` (hora de recepción) y `origen` (en línea o ventanilla).
@@ -251,7 +285,7 @@ Campos nuevos en `Solicitud`: `recibida_en` (hora de recepción) y `origen` (en 
 | `/api/dictamenes/evaluacion-tecnica/`, `/evaluacion-juridica/` | Listas de criterios de RHF ya contestadas en lo automático |
 | `/api/firmas-contrato/mia/` | Firma del contrato por el beneficiario |
 | `/api/verificaciones-finales/` | Verificación final y firma del acta |
-| `/api/comite/cola/`, `/cola/<id>/revisar/` | Cola y voto del Comité |
+| ~~`/api/comite/cola/`~~ | Cola del Comité (se quitó) |
 | `/api/cierres/cerrar/`, `/pendientes/`, `/padron/`, `/estadisticas/` | Cierre, padrón CSV y estadísticas |
 | `/api/publico/resultados/` | Lista oficial pública |
 
@@ -276,16 +310,16 @@ Formalización, Pagos y Estatus.
 | `juridico@` | Unidad Jurídica |
 | `comite@` | Secretaría Técnica del Comité |
 | `presidente@` | Presidencia del Comité |
-| `vocal.conafor@`, `vocal.semarnat@`, `vocal.uach@` | Vocales del Comité |
 | `servicios@` | Servicios Ambientales |
 | `finanzas@` | Finanzas |
 | `vivero@` | Viveros |
+| `control@` | Órgano Interno de Control: consulta del expediente completo (para el profesor) |
 
 Todas terminan en `@probosque.test`. El beneficiario del escenario es `escenario-restauracion-1@datos-prueba.mx`.
 
 ### Pruebas automáticas
 - Backend: **137 pruebas** (`registro aprobacion seguimiento finanzas cierre`).
-- Frontend: **117 pruebas** (`npx vitest run`).
+- Frontend: **122 pruebas** (`npx vitest run`).
 - Todas pasan.
 
 ---

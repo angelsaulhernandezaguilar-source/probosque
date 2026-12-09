@@ -62,6 +62,7 @@ Cada usuario ve solo las pantallas de su rol. El personal de PROBOSQUE entra con
 | Unidad Jurídica | `juridico@probosque.test` | Dictámenes, Resultados y Contratos |
 | Instancia Ejecutora / Comité | `comite@probosque.test` | Listados y Resultados |
 | Técnico de campo (Delegación) | `campo.amecameca@probosque.test` (una por delegación) | Visitas de campo (Restauración; la verificación final espera al módulo 5) |
+| Órgano Interno de Control (consulta) | `control@probosque.test` | Expedientes: árbol de carpetas completo de cualquier beneficiario, de inicio a fin |
 
 ### Módulo 2 · Resultados y contratos
 

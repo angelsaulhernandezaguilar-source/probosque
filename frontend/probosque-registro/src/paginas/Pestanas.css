@@ -56,3 +56,48 @@
   padding-left: 1.2rem;
   line-height: 1.7;
 }
+/* Expediente como sistema de carpetas: árbol a la izquierda y contenido a la derecha */
+.exp-carpetas {
+  display: grid;
+  grid-template-columns: minmax(14rem, 18rem) 1fr;
+  gap: 1rem;
+  align-items: start;
+  margin-top: 1rem;
+}
+.exp-arbol ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.exp-arbol-hijos {
+  padding-left: 1rem !important;
+  border-left: 2px solid var(--linea);
+  margin-left: 0.8rem !important;
+}
+.exp-arbol-boton {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.exp-arbol-boton:hover { background: var(--salvia); }
+.exp-arbol-boton--activa {
+  background: var(--salvia);
+  border-color: var(--pino);
+  font-weight: 600;
+}
+.exp-arbol-raiz { font-weight: 700; }
+.exp-arbol-boton .pestana-cuenta { margin-left: auto; }
+.exp-vacia { opacity: 0.5; }
+.exp-carpeta + .exp-carpeta { margin-top: 1rem; }
+@media (max-width: 760px) {
+  .exp-carpetas { grid-template-columns: 1fr; }
+}

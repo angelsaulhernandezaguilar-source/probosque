@@ -1,5 +1,5 @@
 # Estadísticas de Plantaciones Sustentables: en qué va cada solicitud, cómo se suman los montos (solicitado,
-# aprobado, pagado, ajustado y reintegrado), cuánta planta se entregó y cómo va la cola del Comité.
+# aprobado, pagado, ajustado y reintegrado) y cuánta planta se entregó.
 # Solo lee la base de datos; no cambia nada.
 #
 #   docker compose exec backend python manage.py estadisticas_plantaciones
@@ -12,7 +12,7 @@ from decimal import Decimal
 from django.core.management.base import BaseCommand
 from django.db.models import Sum
 
-from aprobacion.models import MIEMBROS_COMITE, Dictamen, RevisionComite
+from aprobacion.models import Dictamen
 from finanzas.models import Ministracion, Reintegro, total_pagado
 from registro.apoyos import CONCEPTOS_PS, PROGRAMA_PS, ajuste_ps
 from registro.models import Solicitud
@@ -24,7 +24,7 @@ def pesos(monto):
 
 
 class Command(BaseCommand):
-    help = 'Muestra las estadísticas de Plantaciones Sustentables: estados, montos, planta y cola del Comité.'
+    help = 'Muestra las estadísticas de Plantaciones Sustentables: estados, montos y planta.'
 
     def add_arguments(self, parser):
         parser.add_argument('--ejercicio', type=int, help='Solo las convocatorias de ese ejercicio fiscal.')
@@ -103,16 +103,10 @@ class Command(BaseCommand):
         self.fila('Amparada en vales', f'{sum(v.cantidad for v in vales if v.estado != "VENCIDO"):,}')
         self.fila('Entregada en vivero', f'{sum(v.cantidad for v in vales if v.estado == "ENTREGADO"):,}')
 
-        self.titulo('6. Priorización y cola del Comité')
+        self.titulo('6. Priorización')
         puntajes = [d.puntaje for s in solicitudes for d in s.dictamenes.all()
                     if d.tipo == Dictamen.Tipo.TECNICO and d.puntaje is not None]
         if puntajes:
             self.fila('Puntaje de priorización (mínimo · promedio · máximo)',
                       f'{min(puntajes):.0f} · {sum(puntajes) / len(puntajes):.1f} · {max(puntajes):.0f}')
-        revisiones = RevisionComite.objects.filter(solicitud__in=solicitudes)
-        for miembro in MIEMBROS_COMITE:
-            suyas = revisiones.filter(miembro=miembro['correo'])
-            hechas = suyas.filter(revisada_el__isnull=False)
-            self.fila(miembro['nombre'][:50],
-                      f"{suyas.count()} asig · {hechas.count()} rev · {hechas.filter(voto='A_FAVOR').count()} a favor")
         self.stdout.write('')
