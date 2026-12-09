@@ -1,11 +1,12 @@
 # Escenario completo de Restauración Hidrológico-Forestal (RHF): una solicitud recorre TODO el trámite usando
 # la API real, igual que lo haría React:
 #   registro → cotejo → visita de campo → dictámenes → listado → contrato → firma del
-#   beneficiario → datos bancarios → formalización → reportes → 1ª ministración → informe final → 2ª
-#   ministración. (La verificación final y el cierre son del módulo 5: ver docs/restauracion/PENDIENTE_MODULO5.md)
+#   beneficiario → datos bancarios → formalización → reporte → 1ª ministración → aviso de término (informe final)
+#   → verificación final en campo → 2ª ministración (ajustada si se trabajó menos del 100%) → cierre → Padrón.
 # Sirve para revisar el flujo de las RO de RHF y ver cómo se suman los montos.
 #
 #   docker compose exec backend python manage.py escenario_completo
+#   docker compose exec backend python manage.py escenario_completo --porcentaje 85   (ajuste, RO RHF 7.2 y 10.1 u)
 #
 # Analogía con Node: es como un script de "supertest" que llama a la API paso por paso, pero sobre la base real.
 # Crea su propia convocatoria ("Escenario completo") para no tocar los listados de las demás. Los correos son
@@ -62,7 +63,14 @@ def contestar_todo(tablas):
 class Command(BaseCommand):
     help = 'Recorre un expediente de Restauración de principio a fin por la API y muestra los montos.'
 
+    def add_arguments(self, parser):
+        parser.add_argument('--porcentaje', type=int, default=100,
+                            help='Porcentaje de la superficie asignada que se trabajó (70 a 100; menos de 70 es incumplimiento).')
+
     def handle(self, *args, **opciones):
+        self.porcentaje = opciones.get('porcentaje', 100)
+        if not 70 <= self.porcentaje <= 100:
+            raise CommandError('El porcentaje va de 70 a 100: con menos no hay ajuste sino reintegro (RO RHF 8.1.9 c).')
         # Los correos (contrato, aviso de pago...) se guardan en memoria para no llenar la consola
         settings.EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
         logging.getLogger('django.request').setLevel(logging.CRITICAL)  # los 400 ya los explica cada paso
@@ -113,6 +121,15 @@ class Command(BaseCommand):
         solicitud.save(update_fields=['poligono', 'ubicacion'])
         sid = solicitud.id
         self.stdout.write(f'  ✓ Solicitud registrada: {solicitud.folio} ({correo})')
+        # Requisitos 1 a 6 del FO-PB-501A para un núcleo agrario (los sube React con el formulario). El cierre
+        # (HU-5.1-01) revisa que el expediente los tenga.
+        for tipo in ('identificacionOficial', 'curp', 'registroPersona', 'acreditaPropiedad',
+                     'actaIncorporacion', 'actaRepresentantes'):
+            respuesta = api.post('/api/documentos/', {'solicitud': sid, 'tipo': tipo, 'archivo': pdf(f'{tipo}.pdf')},
+                                 format='multipart')
+            if respuesta.status_code != 201:
+                raise CommandError(f'Documento {tipo}: HTTP {respuesta.status_code} {getattr(respuesta, "data", "")}')
+        self.stdout.write('  ✓ Documentos del registro (FO-PB-501A, requisitos 1 a 6)')
 
         # 2. Cotejo en ventanilla (HU-2.1-01)
         self.paso('Ventanilla acepta el expediente', api.post(f'/api/expedientes/{sid}/aceptar/'))
@@ -179,20 +196,43 @@ class Command(BaseCommand):
             'tipo': 'PERIODICO', 'periodo': hoy.strftime('%Y-%m'), 'actividades': 'Obras de conservación de suelo.',
             'archivo': pdf('reporte.pdf')}, format='multipart'))
 
-        # 8. Ministraciones 70% y 30% (HU-4.1-01 a 4.1-04); el informe final va antes de la segunda
+        # 8. Ministraciones 70% y 30% (HU-4.1-01 a 4.1-04). Antes de la segunda: aviso de término (HU-3.1-01) y
+        #    verificación final en campo (HU-5.2-01), que ajusta la segunda al porcentaje realizado (RO RHF 7.2)
         esquemas = self.paso('Esquemas de pago de las RO', api.get(f'/api/ministraciones/esquemas/?solicitud={sid}'))
         creadas = self.paso(f"Comité asigna el esquema {esquemas[0]['clave']}", api.post(
             '/api/ministraciones/asignar/', {'solicitud': sid, 'esquema': esquemas[0]['clave']}, format='json'))
-        for i, m in enumerate(creadas):
-            if i == len(creadas) - 1:
-                self.informe_final(beneficiario)
-            self.pagar(api, sid, m, hoy)
-
-        # El cierre del expediente (HU-5.1-01) llega con el módulo 5 del equipo
+        self.pagar(api, sid, creadas[0], hoy)
+        self.informe_final(beneficiario)
+        self.verificar(api, sid, hoy)
+        for m in api.get(f'/api/ministraciones/?solicitud={sid}').data:
+            if m['estado'] != 'PAGADA':
+                self.pagar(api, sid, m, hoy)
         pagadas = [m for m in api.get(f'/api/ministraciones/?solicitud={sid}').data if m['estado'] == 'PAGADA']
         pagado = float(sum(Decimal(str(m['importe'] or m['monto'])) for m in pagadas))
         self.stdout.write(f"    aprobado ${monto:,.2f} · pagado ${pagado:,.2f} en {len(pagadas)} ministración(es)")
+
+        # 9. Cierre del expediente (HU-5.1-01, RO RHF 8.2: concluido con el ajuste, sin certificado) y Padrón (HU-5.3-01)
+        expediente = self.paso('Expediente comprobatorio', api.get(f'/api/cierres/expediente/?solicitud={sid}'))
+        faltan = [p['documento'] for p in expediente if not p['listo']]
+        if faltan:
+            raise CommandError('Expediente incompleto: ' + '; '.join(faltan))
+        self.paso('Instancia Ejecutora cierra el expediente como concluido (RO RHF 8.2)', api.post(
+            '/api/cierres/cerrar/', {'solicitud': sid, 'resultado': 'CONCLUIDO'}, format='json'))
+        self.paso('Envío de los datos finales al Padrón Único', api.post(
+            '/api/cierres/padron/', {'solicitudes': [sid]}, format='json'))
         return {'folio': folio_proyecto, 'aprobado': float(monto), 'pagado': pagado}
+
+    def verificar(self, api, sid, hoy):
+        """La Delegación mide en campo lo trabajado y firma el acta (HU-5.2-01, RO RHF 10.1 n, t y u)."""
+        guia = self.paso('Guía de la verificación final', api.get(f'/api/verificaciones-finales/guia/?solicitud={sid}'))
+        trabajada = (Decimal(str(guia['superficie_asignada'])) * self.porcentaje / 100).quantize(Decimal('0.01'))
+        v = self.paso(f'Delegación firma la verificación final ({trabajada} ha trabajadas)', api.post(
+            '/api/verificaciones-finales/firmar/', {
+                'solicitud': sid, 'fecha': hoy.isoformat(), 'resultado': 'CUMPLE', 'superficie_trabajada': str(trabajada),
+                'compromisos': json.dumps([{'texto': t, 'cumplido': True} for t in guia['compromisos']]),
+                'firmante': 'Ing. de campo (escenario)', 'cargo': 'Personal técnico de la Delegación Regional',
+            }, format='multipart'))
+        self.stdout.write(f"    {v['resultado_texto']} · segunda ministración ${Decimal(v['segunda_ministracion']):,.2f}")
 
     def pagar(self, api, sid, m, hoy):
         """Soportes → turno (Área Responsable del Programa) → pago (Finanzas) → aviso (Ventanilla)."""
@@ -209,7 +249,7 @@ class Command(BaseCommand):
         self.paso(f"M{m['numero']}: Ventanilla avisa que hay dinero", api.post(f"/api/ministraciones/{m['id']}/notificar/"))
 
     def informe_final(self, beneficiario):
-        """El beneficiario avisa que terminó (RO RHF 10.1 t). La verificación en campo es del módulo 5."""
+        """El beneficiario avisa que terminó (RO RHF 10.1 t); después la Delegación verifica en campo."""
         self.paso('Beneficiario envía su informe final', beneficiario.post('/api/reportes/mios/', {
             'tipo': 'FINAL', 'actividades': 'Se terminaron las obras del contrato.', 'archivo': pdf('final.pdf'),
         }, format='multipart'))

@@ -60,8 +60,16 @@ def esquemas_de(solicitud):
         if hectareas is not None and hectareas <= 5:
             return [{'clave': 'UNICO', 'nombre': 'Pago único (5 ha o menos)', 'montos': [total]}]
     montos = _repartir(total, [70, 30])
-    # PENDIENTE (módulo 5, ver docs/restauracion/PENDIENTE_MODULO5.md): en RHF la segunda es "la parte
-    # proporcional del porcentaje realizado" (RO RHF 7.2) y sale de la verificación final (HU-5.2-01).
+    if clave == PROGRAMA_RHF:
+        # RO RHF 7.2: la segunda es el 30% "o en su caso la parte proporcional del porcentaje realizado". Si la
+        # Delegación ya verificó con ajuste (HU-5.2-01), el esquema nace ajustado; con 70% exacto no hay segunda.
+        from cierre.models import VerificacionFinal  # aquí adentro: cierre importa finanzas
+        verificacion = VerificacionFinal.objects.filter(solicitud=solicitud, resultado='CUMPLE',
+                                                        monto_final__isnull=False).first()
+        if verificacion is not None and verificacion.monto_final < total:
+            segunda = max(Decimal(0), verificacion.monto_final - montos[0])
+            return [{'clave': '70-30', 'nombre': f'70% y la parte proporcional de lo realizado ({float(verificacion.porcentaje):g}%)',
+                     'montos': [montos[0], segunda] if segunda > 0 else [montos[0]]}]
     return [{'clave': '70-30', 'nombre': 'Dos ministraciones (70% y 30%)', 'montos': montos}]
 
 
@@ -186,12 +194,22 @@ class Ministracion(models.Model):
 
 
 def motivos_segunda_rhf(ministracion):
-    """RO RHF 10.1 t: la segunda ministración se tramita cuando el beneficiario avisa que terminó (informe final).
-    PENDIENTE (módulo 5, ver docs/restauracion/PENDIENTE_MODULO5.md): además pedía la verificación técnica final
-    en campo (RO 10.1 n), el monto ajustado y no pagar si hubo incumplimiento (RO 8.1.9 c)."""
-    if not ministracion.solicitud.reportes.filter(tipo=Reporte.Tipo.FINAL).exists():
-        return ['Falta el informe final del beneficiario (aviso de término, RO RHF 10.1 t).']
-    return []
+    """RO RHF 10.1 n, o y t: la segunda ministración se tramita después del aviso de término (informe final) y de la
+    verificación final en campo de la Delegación (HU-5.2-01), ya con el monto ajustado al porcentaje realizado
+    (RO 7.2; lo ajusta la verificación al firmarse). Si no cumple, no se paga y procede el reintegro (RO 8.1.9 c)."""
+    from cierre.models import VerificacionFinal  # aquí adentro: cierre importa finanzas
+    solicitud = ministracion.solicitud
+    verificacion = VerificacionFinal.objects.filter(solicitud=solicitud).first()
+    if verificacion is not None and verificacion.resultado != VerificacionFinal.Resultado.CUMPLE:
+        return [f'La verificación final no cumple ({verificacion.resultado_texto.lower()}): no se paga la segunda '
+                'ministración y procede el reintegro (RO RHF 8.1.9 c), que gestiona la Unidad Jurídica (HU-4.2-01). '
+                'Si la persona termina dentro del plazo, la Delegación puede registrar una nueva visita.']
+    motivos = []
+    if not solicitud.reportes.filter(tipo=Reporte.Tipo.FINAL).exists():
+        motivos.append('Falta el aviso de término de actividades del beneficiario (informe final, RO RHF 10.1 t).')
+    if verificacion is None:
+        motivos.append('Falta la verificación final en campo de la Delegación Regional (HU-5.2-01, RO RHF 10.1 n).')
+    return motivos
 
 
 def asignar_esquema(solicitud, clave):

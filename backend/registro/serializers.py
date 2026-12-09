@@ -87,6 +87,8 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
     superficie_poligono = serializers.SerializerMethodField()
     # HU-2.5-01: puntaje que ordena el listado (RO 8.1.2) y de dónde sale
     prioridad = serializers.SerializerMethodField()
+    # RO RHF 8.1.1.2: PTRFI actualizado que debe entregar la persona beneficiaria (null si no aplica)
+    ptrfi_actualizado = serializers.SerializerMethodField()
 
     class Meta:
         model = Solicitud
@@ -97,7 +99,7 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
             'datos_programa', 'origen', 'estado', 'fecha_registro', 'limite_subsanacion',
             'limite_aviso_faltantes', 'fecha_limite_dictamen', 'fecha_limite_firma', 'historial', 'documentos', 'apoyo',
             'folio_proyecto', 'monto_aprobado', 'fecha_aprobacion_comite', 'dictamenes', 'prioridad',
-            'superficie_poligono',
+            'superficie_poligono', 'ptrfi_actualizado',
         ]
         # El estado solo cambia con las acciones (aceptar, rechazar, dictaminar...), nunca editándolo directo.
         # El polígono se llena al subir el archivo SIG.
@@ -121,6 +123,11 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
              'area_trazada_ha': float(hectareas(d.area_trazada)) if d.area_trazada else None}
             for d in solicitud.dictamenes.all()
         ]
+
+    def get_ptrfi_actualizado(self, solicitud) -> dict | None:
+        """{solicitadas, asignadas, fecha_limite, entregado} o None (ver aprobacion.models.ptrfi_actualizado)."""
+        from aprobacion.models import ptrfi_actualizado  # aquí adentro: aprobacion importa registro
+        return ptrfi_actualizado(solicitud)
 
     def get_prioridad(self, solicitud) -> dict:
         """{regla, puntaje}: regla DICTAMEN_TECNICO (MFS), CRITERIOS o FECHA (ver aprobacion/priorizacion.py).

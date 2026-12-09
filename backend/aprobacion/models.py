@@ -13,11 +13,12 @@ from django.db import transaction
 from django.utils import timezone
 
 from registro.apoyos import (
-    PRESERVACION, PROGRAMA_MFS, PROGRAMA_RHF, POLIGONO_MINIMO_RHF, SUPERFICIE_MINIMA_RHF, TARIFAS_RHF,
+    PRESERVACION, PROGRAMA_MFS, PROGRAMA_RHF, POLIGONO_MINIMO_RHF, RFI_DOS, RFI_UNO, SUPERFICIE_MINIMA_RHF, TARIFAS_RHF,
     hectareas_rhf_del_formulario,
 )
 from registro.geo import leer_poligono_subido
-from registro.models import Convocatoria, Solicitud
+from registro.models import Convocatoria, Documento, Solicitud
+from registro.plazos import sumar_dias_habiles
 from registro.validadores import clabe_valida
 
 from . import criterios_mfs, criterios_rhf
@@ -737,6 +738,44 @@ def superficie_solicitada(solicitud):
     return None
 
 
+# ---------- RO RHF 8.1.1.2 (último párrafo) y 8.1.9 b num. 4 · PTRFI actualizado ----------
+DIAS_PTRFI = 10  # días hábiles después de que se le notifica que es persona beneficiaria
+
+
+def ptrfi_actualizado(solicitud):
+    """Restauración Forestal Integral: si la superficie asignada (la verificada en campo, RO 8.1.7 g) es distinta a la
+    solicitada, la persona beneficiaria ajusta su PTRFI y lo entrega en 10 días hábiles; con él se elabora el contrato.
+    None si no aplica. Si aplica: {'solicitadas', 'asignadas', 'fecha_limite', 'entregado'}."""
+    if not es_rhf(solicitud) or solicitud.estado != Solicitud.Estado.BENEFICIARIO or not solicitud.fecha_aprobacion_comite:
+        return None
+    try:
+        pedidas = hectareas_rhf_del_formulario(solicitud.datos_programa or {})
+    except ValueError:
+        return None
+    diagnostico = DiagnosticoTecnico.objects.filter(solicitud=solicitud).first()
+    verificadas = diagnostico.hectareas_por_concepto() if diagnostico else {}
+    solicitadas = sum((pedidas.get(c, Decimal(0)) for c in (RFI_UNO, RFI_DOS)), Decimal(0))
+    asignadas = sum((verificadas.get(c, Decimal(0)) for c in (RFI_UNO, RFI_DOS)), Decimal(0))
+    if not asignadas or asignadas == solicitadas:
+        return None
+    return {
+        'solicitadas': float(solicitadas), 'asignadas': float(asignadas),
+        'fecha_limite': sumar_dias_habiles(solicitud.fecha_aprobacion_comite, DIAS_PTRFI),
+        'entregado': solicitud.documentos.filter(tipo=Documento.TIPO_PTRFI_ACTUALIZADO).exists(),
+    }
+
+
+def motivo_ptrfi(solicitud):
+    """Qué falta para elaborar el contrato por el PTRFI actualizado, o '' si no aplica o ya se entregó."""
+    ptrfi = ptrfi_actualizado(solicitud)
+    if ptrfi is None or ptrfi['entregado']:
+        return ''
+    return (f'Falta el PTRFI actualizado: se asignaron {ptrfi["asignadas"]:g} ha de Restauración Forestal Integral y '
+            f'se pidieron {ptrfi["solicitadas"]:g}. La persona beneficiaria lo entrega a más tardar el '
+            f'{ptrfi["fecha_limite"]:%d/%m/%Y} desde "Mis solicitudes"; con él se elabora el contrato (RO RHF 8.1.1.2). '
+            'Si no lo entrega sin causa justificada, el Comité puede darla de baja (RO RHF 8.1.9 b num. 4).')
+
+
 class Contrato(models.Model):
     """HU-2.7-01 · Contrato de adhesión que estructura y valida la Unidad Jurídica (uno por solicitud).
     El PDF no se guarda: se arma con la plantilla (frontend) a partir de estos datos y los de la solicitud.
@@ -772,6 +811,9 @@ class Contrato(models.Model):
             raise ValidationError({'superficie': f'La superficie aprobada no puede ser mayor que la solicitada ({float(maxima):g} ha).'})
         if not (self.fundamento or '').strip():
             raise ValidationError({'fundamento': 'Escribe el fundamento legal aplicable.'})
+        ptrfi = motivo_ptrfi(self.solicitud)  # Restauración Forestal Integral con superficie ajustada
+        if ptrfi:
+            raise ValidationError(ptrfi)
 
 
 def fecha_envio_contrato(solicitud):

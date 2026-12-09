@@ -22,7 +22,7 @@ from registro.views import aplicar_regla
 from . import criterios_mfs, criterios_rhf, priorizacion
 from .models import (
     Contrato, CuentaBancaria, DiagnosticoTecnico, Dictamen, Formalizacion, Listado, Priorizacion, Sustitucion,
-    dictamenes_requeridos, en_area_elegible, zonas_de, es_rhf, hectareas, motivo_sin_diagnostico,
+    dictamenes_requeridos, en_area_elegible, zonas_de, es_rhf, hectareas, motivo_ptrfi, motivo_sin_diagnostico,
     registrar_diagnostico, sobreposiciones_de,
 )
 from .notificaciones import avisar_alta_beneficiario, avisar_faltantes, enviar_contrato
@@ -86,6 +86,9 @@ class ExpedienteViewSet(viewsets.GenericViewSet):
             ]})
         if datos.validated_data['folio_proyecto'] != solicitud.folio_proyecto:
             raise ValidationError({'folio_proyecto': [f'El folio de proyecto de esta solicitud es {solicitud.folio_proyecto}.']})
+        ptrfi = motivo_ptrfi(solicitud)  # RO RHF 8.1.1.2: el contrato se elabora con el PTRFI actualizado
+        if ptrfi:
+            raise ValidationError({'non_field_errors': [ptrfi]})
         numero = datos.validated_data['numero']
         try:
             enviar_contrato(solicitud, datos.validated_data['contrato'], numero, datos.validated_data['folio_proyecto'])

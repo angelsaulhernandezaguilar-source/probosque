@@ -1,6 +1,8 @@
 // Restauración Hidrológico-Forestal. Reglas puras (sin React) que repiten las de Django para avisar antes de
 // enviar; el backend las vuelve a revisar y su respuesta es la que vale.
-// Pantallas: paginas/DiagnosticoCampo.jsx (HU-2.2-01).
+// Pantallas: paginas/DiagnosticoCampo.jsx (HU-2.2-01), componentes/PtrfiActualizado.jsx y paginas/Contratos.jsx
+// (PTRFI actualizado, RO RHF 8.1.1.2).
+import { fechaLarga } from "./reglas";
 
 const extension = (archivo) => String(archivo?.name ?? "").toLowerCase().split(".").pop();
 const numero = (valor) => (valor === "" || valor === null || valor === undefined ? null : Number(valor));
@@ -72,3 +74,28 @@ const FORMATOS_FOTO = ["jpg", "jpeg", "png"];
 export const fotosInvalidas = (fotos) => (fotos ?? []).filter((f) => !FORMATOS_FOTO.includes(extension(f))).map((f) => f.name);
 
 
+
+// ---------- RO RHF 8.1.1.2 (último párrafo) y 8.1.9 b num. 4 · PTRFI actualizado ----------
+// Con Restauración Forestal Integral, si la superficie asignada es distinta a la solicitada, la persona beneficiaria
+// ajusta su PTRFI y lo entrega en 10 días hábiles; sin él no se elabora el contrato.
+// ptrfi = solicitud.ptrfiActualizado: { solicitadas, asignadas, fechaLimite, entregado } o null si no aplica.
+
+// Último PTRFI actualizado que subió la persona ({ url, nombre }) o null
+export const documentoPtrfi = (solicitud) =>
+  (solicitud?.documentos ?? []).filter((d) => d.tipo === "ptrfiActualizado").at(-1) ?? null;
+
+export function avisoPtrfi(ptrfi, hoy) {
+  if (!ptrfi) return "";
+  const base = `Se asignaron ${ptrfi.asignadas} ha de Restauración Forestal Integral y se pidieron ${ptrfi.solicitadas} ha`;
+  if (ptrfi.entregado) return `${base}: el PTRFI actualizado ya se entregó y el contrato se elabora con él (RO RHF 8.1.1.2).`;
+  if (hoy > ptrfi.fechaLimite) {
+    return (
+      `${base}: el PTRFI ajustado a la superficie asignada debía entregarse a más tardar el ${fechaLarga(ptrfi.fechaLimite)}. ` +
+      "Sin él no se elabora el contrato de adhesión y, si no hay causa justificada, el Comité puede dar de baja (RO RHF 8.1.9 b num. 4)."
+    );
+  }
+  return (
+    `${base}: ajusta el PTRFI a la superficie asignada y entrégalo a más tardar el ${fechaLarga(ptrfi.fechaLimite)}. ` +
+    "Sin él no se elabora el contrato de adhesión (RO RHF 8.1.1.2)."
+  );
+}

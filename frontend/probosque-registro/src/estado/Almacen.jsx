@@ -82,6 +82,15 @@ function solicitudDesdeApi(s) {
     montoAprobado: s.monto_aprobado === null || s.monto_aprobado === undefined ? null : Number(s.monto_aprobado),
     fechaAprobacionComite: s.fecha_aprobacion_comite,
     fechaLimiteFirma: s.fecha_limite_firma, // RO 8.1.9.2 e: 10 días hábiles después de la aprobación
+    // RO RHF 8.1.1.2: PTRFI actualizado que debe entregar la persona beneficiaria; null si no aplica
+    ptrfiActualizado: s.ptrfi_actualizado
+      ? {
+          solicitadas: s.ptrfi_actualizado.solicitadas,
+          asignadas: s.ptrfi_actualizado.asignadas,
+          fechaLimite: s.ptrfi_actualizado.fecha_limite,
+          entregado: s.ptrfi_actualizado.entregado,
+        }
+      : null,
   };
 }
 
@@ -241,6 +250,7 @@ const reintegroDesdeApi = (r) => ({
 // { techo, montos: { [idSolicitud]: monto }, aprobadoEl, comprometido, disponible, filas }
 const LISTADO_VACIO = { techo: "", montos: {} };
 const numeroONada = (valor) => (valor === null || valor === undefined ? undefined : Number(valor));
+const numeroONulo = (valor) => (valor === null || valor === undefined ? null : Number(valor));
 
 function listadoDesdeApi(l) {
   return {
@@ -344,6 +354,27 @@ const verificacionDesdeApi = (v) => ({
   firmadaEl: v.firmada_el,
   sello: v.sello,
   selloValido: v.sello_valido,
+  // Solo Restauración (RO RHF 7.2 y 10.1 u): superficie medida, porcentaje y ajuste del apoyo; null en los demás
+  superficieTrabajada: numeroONulo(v.superficie_trabajada),
+  superficieAsignada: numeroONulo(v.superficie_asignada),
+  porcentaje: numeroONulo(v.porcentaje),
+  montoFinal: numeroONulo(v.monto_final),
+  conAjuste: Boolean(v.con_ajuste),
+  segundaMinistracion: numeroONulo(v.segunda_ministracion),
+});
+
+// GET /verificaciones-finales/guia/: motivo = por qué todavía no se puede verificar ("" = ya se puede).
+// compromisos null = los arma el frontend con el contrato del programa; Restauración los trae de Django.
+const guiaVerificacionDesdeApi = (g) => ({
+  programa: g.programa,
+  motivo: g.motivo,
+  compromisos: g.compromisos,
+  superficieAsignada: numeroONulo(g.superficie_asignada),
+  montoAprobado: numeroONulo(g.monto_aprobado),
+  primeraMinistracion: numeroONulo(g.primera_ministracion),
+  porcentajeMinimo: numeroONulo(g.porcentaje_minimo),
+  fechaLimiteActividades: g.fecha_limite_actividades ?? null,
+  fechaLimiteVerificacion: g.fecha_limite_verificacion ?? null,
 });
 
 // HU-5.1-01 y HU-5.3-01 · Cierre del expediente
@@ -496,6 +527,17 @@ export function ProveedorAlmacen({ children }) {
         for (const archivo of lista) datos.append(tipo, archivo); // mismo nombre de campo = varios archivos
       }
       return actualizar(await pedir(`/solicitudes/${id}/reenviar/`, { metodo: "POST", datos }));
+    },
+
+    // Beneficiario · RO RHF 8.1.1.2: entrega el PTRFI ajustado a la superficie asignada (PDF). Es el único documento
+    // que Django recibe después del cotejo; con él, Jurídica elabora el contrato (HU-2.7-01).
+    async entregarPtrfiActualizado(solicitudId, archivo) {
+      const datos = new FormData();
+      datos.append("solicitud", solicitudId);
+      datos.append("tipo", "ptrfiActualizado");
+      datos.append("archivo", archivo);
+      await pedir("/documentos/", { metodo: "POST", datos });
+      return actualizar(await pedir(`/solicitudes/${solicitudId}/`));
     },
 
     // Beneficiario · HU-2.9-01: sus datos bancarios (pide el token de su cuenta).
@@ -873,6 +915,11 @@ export function ProveedorAlmacen({ children }) {
     async leerDiagnosticos() {
       return pedir("/diagnosticos/");
     },
+    // Unidad Jurídica · HU-2.7-01 (RHF): superficie verificada en campo, la que asienta el contrato (RO RHF 8.1.7 g)
+    async superficieVerificada(id) {
+      const [diagnostico] = await pedir(`/diagnosticos/?solicitud=${id}`);
+      return diagnostico ? Number(diagnostico.superficie_verificada) : null;
+    },
     // datos: { fechaVisita, tecnico, zonaClimatica, tipoVegetacion, coberturaArborea, sobrevivencia,
     //          observaciones, respuestas, superficies, archivoPoligono: File|null, fotos: [File] }
     async registrarDiagnostico(id, d) {
@@ -914,8 +961,13 @@ export function ProveedorAlmacen({ children }) {
     async leerVerificacionesFinales() {
       return porSolicitud(await pedir("/verificaciones-finales/"), verificacionDesdeApi);
     },
-    // { fecha, compromisos: [{ texto, cumplido }], resultado, observaciones, firmante, cargo, acta: File | null }
-    async firmarVerificacionFinal(solicitudId, { fecha, compromisos, resultado, observaciones, firmante, cargo, acta }) {
+    // Qué falta para la visita final y, en Restauración, compromisos, superficie asignada y plazos (RO RHF 10.1 t)
+    async leerGuiaVerificacion(solicitudId) {
+      return guiaVerificacionDesdeApi(await pedir(`/verificaciones-finales/guia/?solicitud=${solicitudId}`));
+    },
+    // { fecha, compromisos: [{ texto, cumplido }], resultado, observaciones, firmante, cargo, acta: File | null,
+    //   superficieTrabajada (solo Restauración) }
+    async firmarVerificacionFinal(solicitudId, { fecha, compromisos, resultado, observaciones, firmante, cargo, acta, superficieTrabajada }) {
       const datos = new FormData();
       datos.append("solicitud", solicitudId);
       datos.append("fecha", fecha);
@@ -925,6 +977,9 @@ export function ProveedorAlmacen({ children }) {
       datos.append("firmante", firmante);
       datos.append("cargo", cargo);
       if (acta) datos.append("acta", acta);
+      if (superficieTrabajada !== undefined && superficieTrabajada !== null && superficieTrabajada !== "") {
+        datos.append("superficie_trabajada", superficieTrabajada);
+      }
       const verificacion = verificacionDesdeApi(await pedir("/verificaciones-finales/firmar/", { metodo: "POST", datos }));
       actualizar(await pedir(`/solicitudes/${solicitudId}/`));
       return verificacion;

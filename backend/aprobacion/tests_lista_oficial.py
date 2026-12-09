@@ -1,5 +1,5 @@
 # Pruebas de la lista oficial pública (HU-2.6-01) y el escenario completo,
-# todo con Restauración Hidrológico-Forestal. (El cierre y el padrón son del módulo 5: ver PENDIENTE_MODULO5.md)
+# todo con Restauración Hidrológico-Forestal. El escenario termina con la verificación final, el cierre y el Padrón.
 # Correr con: docker compose exec backend python manage.py test aprobacion
 from io import StringIO
 

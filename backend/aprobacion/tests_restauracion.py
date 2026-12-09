@@ -1,8 +1,8 @@
 # Pruebas del flujo completo de Restauración Hidrológico-Forestal (RO RHF 2026):
 #   registro (HU-1.2-01) → cotejo y desecho (HU-2.1-01) → visita de campo (HU-2.2-01) → dictamen técnico
 #   (HU-2.3-01) → dictamen jurídico (HU-2.4-01) → listado (HU-2.5-01) → contrato (HU-2.7-01) → planta
-#   (HU-3.3-01). La verificación final (HU-5.2-01) se quitó mientras entra el módulo 5 del equipo:
-# sus pruebas están en docs/restauracion/pendiente_modulo5/.
+#   (HU-3.3-01), más el PTRFI actualizado (RO RHF 8.1.1.2). La verificación final y el cierre (módulo 5) se
+#   prueban en cierre/tests_restauracion.py.
 # Correr con: docker compose exec backend python manage.py test aprobacion
 import json
 from io import StringIO
@@ -337,3 +337,52 @@ class BeneficiarioRestauracionTests(BaseRestauracion):
         self.assertIn('4,800', str(r.data))  # 6 ha × 800
         r = self.client.post('/api/vales-planta/', {**vale, 'cantidad': 4000}, format='multipart')
         self.assertEqual(r.status_code, 201, r.data)
+
+
+class PtrfiActualizadoTests(BaseRestauracion):
+    """RO RHF 8.1.1.2 (último párrafo) y 8.1.9 b num. 4: Restauración Forestal Integral con superficie ajustada."""
+
+    def setUp(self):
+        super().setUp()
+        # Pide 6 ha de Restauración Forestal Integral modalidad dos; en campo solo se verifican 5
+        self.solicitud = self.nueva_solicitud({'superficieTotal': 6, 'restauracionIntegral': 6,
+                                               'modalidadRestauracion': 'Modalidad dos'}, correo='rfi@correo.mx')
+        Solicitud.objects.filter(pk=self.solicitud.pk).update(fecha_registro=self.hoy - timedelta(days=30))
+        self.solicitud.refresh_from_db()
+        self.solicitud.aceptar_expediente()
+        self.assertEqual(self.diagnosticar(superficies={'RFI_DOS': 5}).status_code, 200)
+        self.assertEqual(self.dictaminar('TECNICO', 'FAVORABLE', self.TECNICO_OK).status_code, 201)
+        self.assertEqual(self.dictaminar('JURIDICO', 'FAVORABLE', self.JURIDICO_OK).status_code, 201)
+        self.solicitud.refresh_from_db()
+        monto = f"{self.solicitud.apoyo['total']:.2f}"  # 5 ha × $14,000 (RO 7.2.1.2)
+        r = self.client.post('/api/listados/aprobar/', {
+            'convocatoria': self.convocatoria.id, 'techo': '100000', 'comprometido': monto,
+            'disponible': str(Decimal('100000') - Decimal(monto)), 'filas': [],
+            'aprobadas': [{'solicitud': self.solicitud.id, 'monto': monto}],
+        }, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.solicitud.refresh_from_db()
+
+    def test_sin_ptrfi_actualizado_no_se_elabora_el_contrato(self):
+        ptrfi = self.client.get(f'/api/solicitudes/{self.solicitud.id}/').data['ptrfi_actualizado']
+        self.assertEqual((ptrfi['solicitadas'], ptrfi['asignadas'], ptrfi['entregado']), (6.0, 5.0, False))
+        contrato = Contrato(solicitud=self.solicitud, superficie=5, fundamento='RO RHF')
+        with self.assertRaisesMessage(ValidationError, 'Falta el PTRFI actualizado'):
+            contrato.full_clean()
+        # Ya como beneficiaria solo se recibe ese documento (y en PDF)
+        r = self.client.post('/api/documentos/', {'solicitud': self.solicitud.id, 'tipo': 'curp',
+                                                   'archivo': archivo('curp.pdf')}, format='multipart')
+        self.assertEqual(r.status_code, 400)
+        r = self.client.post('/api/documentos/', {'solicitud': self.solicitud.id, 'tipo': 'ptrfiActualizado',
+                                                   'archivo': archivo('ptrfi.docx')}, format='multipart')
+        self.assertEqual(r.status_code, 400)
+        r = self.client.post('/api/documentos/', {'solicitud': self.solicitud.id, 'tipo': 'ptrfiActualizado',
+                                                   'archivo': archivo('ptrfi.pdf')}, format='multipart')
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertTrue(self.client.get(f'/api/solicitudes/{self.solicitud.id}/').data['ptrfi_actualizado']['entregado'])
+        contrato.full_clean()  # ya se puede elaborar
+
+    def test_sin_cambio_de_superficie_no_se_pide(self):
+        self.assertIsNotNone(self.client.get(f'/api/solicitudes/{self.solicitud.id}/').data['ptrfi_actualizado'])
+        DiagnosticoTecnico.objects.get(solicitud=self.solicitud).superficies.filter(concepto='RFI_DOS').update(hectareas=6)
+        self.assertIsNone(self.client.get(f'/api/solicitudes/{self.solicitud.id}/').data['ptrfi_actualizado'])

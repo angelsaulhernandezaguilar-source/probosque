@@ -13,6 +13,8 @@ Cambios respecto al PDF:
 | ✏️ Se corrige | HU-4.1-02 Soportes de la solicitud de cheque | El rol "Departamento de Servicios Ambientales" **no aparece en ninguna RO**. La RO RHF 10.1 l y o le da esta tarea al **Área Responsable del Programa** |
 | ✏️ Se corrigen | 1.2-01, 1.3-01, 2.1-01, 2.3-01, 2.5-01 a 2.9-01, 3.1-01 a 3.3-01, 4.1-01, 4.1-03, 4.2-01, 5.1-01 y 5.2-01 | Roles y plazos que no coincidían con las RO RHF. Ver "Revisión de roles y plazos contra las RO RHF" |
 | ✏️ Se precisa | HU-2.2-01 Visita técnica y evaluación espacial | La hace la **Delegación Regional** (como dice la HU y la RO 10.1 c y f): visita al predio con la poligonal trazada en el mapa, más el cruce con las capas del SIG |
+| ➕ Se agrega | **HU-2.7-02 Entrega del PTRFI actualizado** | La RO RHF 8.1.1.2 (párrafo final) pide el PTRFI ajustado en 10 días hábiles cuando la superficie asignada de Restauración Forestal Integral es distinta a la solicitada, y la 8.1.9 b num. 4 permite dar de baja a quien no lo entrega. Ninguna HU del PDF lo cubría. Va dentro del servicio 2.7 (con ese PTRFI se elabora el contrato): no es un servicio nuevo |
+| ✏️ Se precisa | HU-5.2-01 Verificación técnica final | En Restauración la visita mide la **superficie trabajada**: con 70 % o más se ajusta el apoyo y con menos procede el reintegro (RO 7.2, 8.1.9 c num. 4 y 10.1 u). Si la persona no avisa el término, la Delegación verifica al vencer la fecha límite (RO 10.1 n y t) |
 
 > **Depuración (diciembre de 2026).** Antes había una HU-2.2-02 y un rol "Técnico de campo". **Se quitaron**
 > porque no están en las HU del equipo: la visita de campo es de la Delegación Regional según la HU-2.2-01 y la
@@ -52,6 +54,35 @@ verifican en campo y las fotografías.
 7. Sin diagnóstico, el Área Técnica no puede emitir el dictamen técnico, y la pantalla dice quién sigue. Ya emitido el dictamen, el diagnóstico no se edita.
 
 Estado: ✅. Pruebas: `aprobacion/tests_restauracion.py` (`DiagnosticoTecnicoTests`).
+
+---
+
+## HU agregada
+
+### HU-2.7-02 | Entrega del PTRFI actualizado
+
+**Como** persona beneficiaria de Restauración Forestal Integral **deseo** entregar el Proyecto Técnico de
+Restauración Forestal Integral (PTRFI) ajustado a la superficie que me asignaron, **considerando** el plazo de 10
+días hábiles posteriores a la notificación (RO RHF 8.1.1.2, párrafo final) y que sin él no se elabora el contrato y el
+Comité puede darme de baja (RO RHF 8.1.9 b num. 4), **para** que mi contrato de adhesión se elabore con la superficie
+correcta.
+
+| Dato | Valor |
+|---|---|
+| Rol | Persona beneficiaria (con su cuenta). La Unidad Jurídica lo consulta al elaborar el contrato |
+| Actividad | **Mis solicitudes** → panel "PTRFI actualizado" (sube el PDF). En **Contratos**, Jurídica ve el aviso y el enlace al archivo |
+| API | `POST /api/documentos/` con `tipo = ptrfiActualizado` (multipart). `GET /api/solicitudes/<id>/` trae `ptrfi_actualizado = {solicitadas, asignadas, fecha_limite, entregado}`, o `null` si no aplica |
+| Fundamento | RO RHF 8.1.1.2 (párrafo final: "En caso de ser asignado con superficie diferente a la solicitada…"), 8.1.9 b num. 4 (baja por no entregarlo) y 10.1 k (el contrato se elabora después de la aprobación) |
+
+**Criterios de aceptación**
+
+1. Solo aplica a Restauración Forestal Integral (modalidad uno o dos), cuando la superficie verificada en campo (HU-2.2-01) es distinta a la solicitada y el Comité ya aprobó la solicitud. En los demás casos `ptrfi_actualizado` es `null` y no se pide nada.
+2. La persona ve cuántas hectáreas pidió, cuántas le asignaron y la fecha límite (10 días hábiles desde la aprobación del Comité, que es cuando se le notifica). Si ya venció, el aviso cambia de color y dice que el Comité puede darla de baja.
+3. Solo se acepta un PDF. Después del cotejo, es el único documento que se le puede agregar al expediente.
+4. Sin el PTRFI actualizado, la Unidad Jurídica no puede guardar el contrato ni el Comité enviarlo: Django responde "Falta el PTRFI actualizado…" con el numeral y quién sigue. Ya entregado, el contrato se elabora con la superficie verificada, que la pantalla propone sola (RO 8.1.7 g).
+5. La baja por no entregarlo la registra el Comité en **Sanciones y sustituciones** (RO 8.1.9 b num. 4); el sistema no la aplica solo, porque la RO deja a salvo la "causa justificada".
+
+Estado: ✅. Pruebas: `aprobacion/tests_restauracion.py` (`PtrfiActualizadoTests`) y `utilidades/restauracion.test.js`.
 
 ---
 
@@ -96,19 +127,39 @@ de pago.
 
 **Como** Delegación Regional **deseo** registrar y **firmar digitalmente** la
 verificación final en campo, **considerando** la superficie contratada y la trabajada, **para** validar el
-cumplimiento antes del cierre (RO RHF 8.2, 10.1 t y u, 8.1.9 c num. 4).
+cumplimiento antes del cierre (RO RHF 7.2, 8.1.9 c num. 4, 8.2 y 10.1 n, t y u).
+
+| Dato | Valor |
+|---|---|
+| Rol | Delegación Regional Forestal (`delegacion.<delegacion>@probosque.test`) |
+| Actividad | Pantalla **Verificación final** → "Registrar verificación" → PDF del acta |
+| API | `GET /api/verificaciones-finales/guia/?solicitud=<id>` y `POST /api/verificaciones-finales/firmar/` (multipart) |
+| Base | La app `cierre` del `main` del equipo (sirve a los 6 programas). Restauración le agrega la superficie trabajada, el porcentaje y el ajuste del apoyo |
 
 **Criterios de aceptación**
 
-1. Solo se verifica con el contrato formalizado y el informe final del beneficiario.
-2. Sin marcar "Firmo el acta" no se guarda. Al guardar se registran la fecha, la hora y una **huella SHA-256** de los datos de la visita.
-3. El PDF del acta trae la sección "Firma electrónica del personal técnico". Si alguien cambia los datos después, la huella deja de coincidir y la pantalla lo avisa.
-4. Con menos del 70 % de la superficie no hay ajuste: es incumplimiento. Con un ajuste, la segunda ministración se recalcula.
+1. Se verifica con el contrato formalizado y el **aviso de término** (informe final, RO 10.1 t). Si la persona no avisa, la Delegación espera a la fecha límite de las actividades (último día hábil de septiembre; de octubre con Restauración Integral modalidad uno) y después verifica de todos modos, porque la RO 10.1 n le pide verificar todos los predios. Mientras no se pueda, la pantalla muestra el motivo y quién sigue en lugar del formulario.
+2. La Delegación marca cada compromiso de Restauración (actividad obligatoria del concepto, actividades alternas, trabajos dentro de los polígonos dictaminados, densidad de plantación y planta establecida; los que no aplican al concepto no aparecen) y captura las **hectáreas trabajadas**, que no pueden pasar de la superficie del contrato (RO 8.1.8 j).
+3. El sistema calcula el porcentaje y el resultado: 100 % → cumple; de 70 % a menos de 100 % → **cumple con ajuste** y el apoyo final es la parte proporcional (RO 7.2); menos de 70 % o algún compromiso sin cumplir → **no cumple**: no hay segunda ministración y procede el reintegro (RO 8.1.9 c num. 4 y 10.1 u).
+4. Al firmar, la segunda ministración se recalcula sola (RO 7.2 y 10.1 o). Con 70 % exacto no queda segunda: el apoyo termina con la primera (RO 8.1.9 b num. 15). Todo queda en el historial (`VERIFICACION_FINAL` y `MINISTRACION_AJUSTADA`).
+5. Firma: nombre y cargo de quien inspecciona. Se guardan la fecha, la hora y un **sello HMAC-SHA256** de los datos (incluye la superficie y el porcentaje). Si alguien cambia un dato después, el sello deja de coincidir y la pantalla lo marca. Es una firma electrónica simple, no la e.firma del SAT.
+6. Plazo de la RO 10.1 t (10 días hábiles después de la fecha límite): si se firma después, el historial lo anota como entregado fuera de plazo. No se bloquea, porque la verificación es obligatoria.
+7. Una verificación que cumple ya no se cambia. Una que no cumple se puede repetir con una nueva visita mientras el expediente no esté cerrado.
+8. El acta en PDF trae la sección "Superficie trabajada y ajuste del apoyo", con la segunda ministración que queda.
 
-Es una firma electrónica **simple** (botón y huella) porque la HU pide "firmar digitalmente". No es la e.firma del SAT.
+Estado: ✅. Pruebas: `cierre/tests_restauracion.py` (11 pruebas) y `utilidades/cierre.test.js`.
 
-Estado: ⏸ **en espera del módulo 5**. Ya estaba hecha; se quitó para no chocar con la app `cierre` del compañero y
-se vuelve a poner sobre la suya. Lista completa en [PENDIENTE_MODULO5.md](PENDIENTE_MODULO5.md).
+### HU-5.1-01 y HU-5.3-01 | Cierre, informe y Padrón en Restauración
+
+Usan las pantallas del `main` (**Cierre** y **Padrón Único**, cuenta `comite@`, que hace de Instancia Ejecutora).
+Lo propio de Restauración:
+
+1. El expediente se cierra como **concluido** solo si la verificación final cumple (con o sin ajuste), todas las ministraciones están pagadas (con ajuste, la segunda ya recalculada) y no hay reintegros. El aviso de término aparece en la lista como "Aviso de término de actividades (informe final, RO RHF 10.1 t)".
+2. Con una verificación que no cumple, una baja o un reintegro, se cierra como **no concluido** con el motivo escrito. Nunca queda atorado: el cierre "no concluido" siempre está disponible.
+3. Solo los concluidos pasan al Padrón Único (HU-5.3-01). El informe estadístico por programa y ejercicio sale en la pantalla **Cierre** (HU-5.1-01).
+4. Restauración **no tiene certificado de graduación** (RO 8.2): la pantalla **Certificados** no lista sus expedientes y explica por qué, y Django rechaza generar uno.
+
+Estado: ✅. Pruebas: `cierre/tests_restauracion.py` y `escenario_completo` (llega hasta el Padrón).
 
 ---
 
@@ -241,8 +292,22 @@ límite de conclusión (RO 10.1 t) …
   2. Que las inspecciones de la HU-3.2-01 pasen de la cuenta `tecnico` a la Delegación.
   3. Que la elaboración del contrato pase de Jurídica a la cuenta del Área Responsable (HU-2.7-01).
   4. Que el reintegro pida registrar el acuerdo del Comité (HU-4.2-01).
-- **En las RO y sin HU** (ya avisado antes): adenda (10.1 j), PTRFI ajustado en 10 días hábiles (8.1.1.2), aviso de
-  conflictos en 15 días hábiles (8.1.7 i), capacitación (8.1.7 c), quejas (18), sustitución (10.2).
+- **En las RO y sin HU** (cómo quedó cada una):
+  - PTRFI ajustado en 10 días hábiles (8.1.1.2): ✅ nueva **HU-2.7-02**.
+  - Sanciones (8.1.9) y sustitución con lista de espera (10.2): ✅ con la pantalla **Sanciones y sustituciones**
+    del `main`, que hizo el compañero de Manejo Forestal para todos los programas (N9 y N21). Sus causas citan los
+    incisos de la RO de MFS; en Restauración corresponden a la RO RHF 8.1.9 a, b y c.
+  - Aviso de conflictos en 15 días hábiles (8.1.7 i): ✅ se registra en esa misma pantalla como sanción con causa
+    "Conflicto o litigio".
+  - Adenda (10.1 j): **por definir**. El ajuste de superficie no necesita adenda en el sistema: el acta sellada de la
+    verificación y la segunda ministración recalculada dejan constancia. Si el Comité la pide, se agrega como soporte.
+  - Reintegro del valor de la planta (8.1.9 c num. 5): **por definir**. Depende del tabulador de la Secretaría de
+    Finanzas, que no tenemos; el reintegro se captura con su importe en **Reintegros** (HU-4.2-01).
+  - Capacitación (8.1.7 c) y quejas (18): fuera de alcance (no hay servicio en el archivo general).
+- **Orden del listado (HU-2.5-01):** se queda como en el `main`. En Restauración se asigna por **fecha de registro**
+  cuando no alcanza el presupuesto (RO RHF 8.1.2 n, punto 7). Los criterios de priorización a–o se siguen contestando
+  en el dictamen técnico y el Comité ve su porcentaje, pero no reordenan; el inciso m (predio de una dependencia
+  pública) sí manda la solicitud al final. Si el equipo decide otra cosa, solo cambia `aprobacion/priorizacion.py`.
 
 ---
 
@@ -261,10 +326,11 @@ límite de conclusión (RO 10.1 t) …
 | 2.4-01 | Emisión de dictamen jurídico | ✅ |
 | 2.5-01 | Consolidación y aprobación de listados | ✅ |
 | 2.6-01 | Publicación y notificación de resultados | ✅ |
-| 2.7-01 | Estructuración y validación de contratos | ✅ |
+| 2.7-01 | Estructuración y validación de contratos | ✅ (la superficie verificada se propone sola) |
+| **2.7-02** | **Entrega del PTRFI actualizado** (nueva) | ✅ Mis solicitudes → "PTRFI actualizado"; sin él no hay contrato |
 | 2.8-01 | Formalización de contratos y asignación de fechas | ✅ |
 | 2.9-01 | Recepción de datos bancarios | ✅ |
-| 3.1-01 | Reportes de cumplimiento | ✅ |
+| 3.1-01 | Reportes de cumplimiento (en RHF: aviso de término de actividades) | ✅ |
 | 3.2-01 | Seguimiento e inspecciones | ✅ |
 | 3.3-01 | Vale y entrega de planta | ✅ |
 | 4.1-01 | Gestión de ministraciones | ✅ |
@@ -273,12 +339,12 @@ límite de conclusión (RO 10.1 t) …
 | 4.1-04 | Notificación de pago disponible | ✅ |
 | 4.2-01 | Gestión y notificación de reintegros | ✅ (registrar la devolución: hoy en el admin) |
 | 4.2-02 | Consulta del requerimiento de reintegro | ✅ |
-| 5.1-01 | Cierre de expediente e informe final | ⏸ En espera del módulo 5 ([PENDIENTE_MODULO5.md](PENDIENTE_MODULO5.md)) |
-| 5.2-01 | Verificación técnica final (con firma) | ⏸ En espera del módulo 5 |
-| 5.3-01 | Envío de datos finales al Padrón Único | ⏸ En espera del módulo 5 |
+| 5.1-01 | Cierre de expediente e informe final | ✅ Cierre (concluido o no concluido, informe estadístico) |
+| 5.2-01 | Verificación técnica final (con firma) | ✅ Verificación final: superficie trabajada, ajuste del 70 % y sello |
+| 5.3-01 | Envío de datos finales al Padrón Único | ✅ Padrón Único (solo concluidos) |
 | ~~5.4-01~~ | ~~Generación del certificado de graduación~~ | 🗑️ No aplica a RHF |
 | ~~5.5-01~~ | ~~Formalización y distribución del certificado~~ | 🗑️ No aplica a RHF |
 
-Total: 26 historias de Restauración (28 del PDF − 2 quitadas). 23 completas y 3 en espera del módulo 5
-(ya estaban hechas; se vuelven a poner sobre la rama del compañero). Los textos corregidos de cada HU están en
-"Revisión de roles y plazos contra las RO RHF".
+Total: **27 historias de Restauración** (28 del PDF − 2 quitadas + 1 agregada). **Las 27 están completas.**
+El módulo 5 ya está sobre la app `cierre` del `main` del equipo (diciembre de 2026). Los textos corregidos de cada
+HU están en "Revisión de roles y plazos contra las RO RHF".

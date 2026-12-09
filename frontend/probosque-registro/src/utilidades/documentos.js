@@ -565,11 +565,15 @@ export function reciboMinistracionDe({ ministracion: m, solicitud, convocatoria,
 // en la pantalla y el sistema arma el PDF. Ya no necesita descargar, llenar y escanear un formato.
 export function reporteCumplimientoDe({ solicitud, tipo, periodoTexto, actividades, recorridos, superficie, incidencias, hoy }) {
   const final = tipo === "FINAL";
+  // RO RHF 10.1 t: en Restauración el informe final es el aviso de que se terminaron las actividades
+  const avisoRhf = final && solicitud?.programa === "restauracion";
   const nombre = [solicitud?.nombres, solicitud?.apellidos, solicitud?.segundoApellido].filter(Boolean).join(" ");
   return {
     archivo: `${final ? "Informe_final" : "Reporte"}_${solicitud?.folio ?? "solicitud"}${final ? "" : `_${periodoTexto.replaceAll(" ", "_")}`}.pdf`,
-    titulo: final ? "Informe final de actividades" : "Reporte mensual de actividades",
-    subtitulo: final ? "Cumplimiento de las obligaciones del contrato" : `Periodo: ${periodoTexto}`,
+    titulo: avisoRhf ? "Aviso de término de actividades" : final ? "Informe final de actividades" : "Reporte mensual de actividades",
+    subtitulo: avisoRhf
+      ? "Informe final para la verificación en campo (RO RHF 10.1 t)"
+      : final ? "Cumplimiento de las obligaciones del contrato" : `Periodo: ${periodoTexto}`,
     folio: solicitud?.folioProyecto || solicitud?.folio,
     fecha: fechaLarga(hoy),
     secciones: [
@@ -621,6 +625,21 @@ export function actaVerificacionDe({ solicitud, convocatoria, fila, verificacion
         ]),
       },
       ...seccionExpediente(solicitud, convocatoria),
+      // Restauración: superficie medida en campo y ajuste del apoyo (RO RHF 7.2, 8.1.9 c y 10.1 u)
+      ...(verificacion.porcentaje === null || verificacion.porcentaje === undefined
+        ? []
+        : [
+            {
+              titulo: "Superficie trabajada y ajuste del apoyo",
+              filas: filas([
+                ["Superficie asignada en el contrato", `${verificacion.superficieAsignada} ha`],
+                ["Superficie trabajada (medida en campo)", `${verificacion.superficieTrabajada} ha`],
+                ["Porcentaje realizado", `${verificacion.porcentaje}%`],
+                ["Apoyo final", verificacion.montoFinal === null ? "Sin ajuste: procede el reintegro (RO RHF 8.1.9 c)" : moneda(verificacion.montoFinal)],
+                ["Segunda ministración", moneda(verificacion.segundaMinistracion ?? 0)],
+              ]),
+            },
+          ]),
       {
         titulo: "Compromisos verificados",
         lista: verificacion.compromisos.map((c) => `${c.cumplido ? "Cumplido" : "No cumplido"}: ${c.texto}`),

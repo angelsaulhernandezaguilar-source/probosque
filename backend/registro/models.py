@@ -449,6 +449,9 @@ class Documento(models.Model):
     fecha_carga = models.DateTimeField(auto_now_add=True)
 
     TIPO_POLIGONO = 'validacionSig'  # id del campo "Validación de polígonos (SIG)" en React
+    # RO RHF 8.1.1.2 (último párrafo): PTRFI ajustado a la superficie asignada. Se entrega ya como persona
+    # beneficiaria, para elaborar el contrato (HU-2.7-01); es el único documento que entra después del cotejo.
+    TIPO_PTRFI_ACTUALIZADO = 'ptrfiActualizado'
 
     def __str__(self):
         return f'{self.tipo} · {self.solicitud}'
@@ -458,7 +461,12 @@ class Documento(models.Model):
         # ya en dictamen, los documentos quedan fijos.
         editables = [Solicitud.Estado.RECIBIDA, Solicitud.Estado.SUBSANACION]
         if self.solicitud_id and self._state.adding and self.solicitud.estado not in editables:
-            raise ValidationError('El expediente ya pasó el cotejo: no se le pueden agregar documentos.')
+            ptrfi = (self.tipo == self.TIPO_PTRFI_ACTUALIZADO and self.solicitud.estado == Solicitud.Estado.BENEFICIARIO
+                     and self.solicitud.convocatoria.programa.clave == 'restauracion')
+            if not ptrfi:
+                raise ValidationError('El expediente ya pasó el cotejo: no se le pueden agregar documentos.')
+            if not str(self.archivo.name).lower().endswith('.pdf'):
+                raise ValidationError({'archivo': 'El PTRFI actualizado debe ser un PDF.'})
         # HU-1.3-01: si es el polígono, se revisa que GDAL lo pueda leer ANTES de guardarlo
         if self.tipo == self.TIPO_POLIGONO and self.archivo and not self.archivo._committed:
             try:

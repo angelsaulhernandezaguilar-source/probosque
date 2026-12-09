@@ -25,14 +25,15 @@ La bitácora de todo lo que se agregó y cambió está en `docs/restauracion/CAM
 | 6 | Dictamen técnico con puntaje por criterio | Área Técnica | Dictamen técnico | `/api/dictamenes/` | 2.3-01 |
 | 7 | Dictamen jurídico | Unidad Jurídica | Dictámenes | `/api/dictamenes/` | 2.4-01 |
 | 8 | ~~Cola de votos por integrante~~ (se quitó: las HU no piden vocales; ver la nota del Comité abajo) | — | — | — | 2.5-01 |
-| 9 | Listado con puntaje de priorización (RO 8.1.2), techo presupuestal y monto de las RO (7.2) | Comité | Listados | `/api/listados/aprobar/` | 2.5-01 |
+| 9 | Listado por fecha de registro (RO 8.1.2 n, punto 7; el % de priorización se muestra), techo presupuestal y monto de las RO (7.2) | Comité | Listados | `/api/listados/aprobar/` | 2.5-01 |
 | 10 | Lista oficial pública (sin datos personales) y resultado en el portal de cada quien | Público / solicitante | Lista oficial, Mis solicitudes | `/api/publico/resultados/` | 2.6-01 |
-| 11 | Genera y valida el contrato | Unidad Jurídica | Contratos | `/api/contratos/generar/`, `/validar/` | 2.7-01 |
+| 10b | Entrega el PTRFI actualizado si la superficie asignada de Restauración Integral cambió (RO 8.1.1.2) | Beneficiario | Mis solicitudes | `/api/documentos/` (`tipo = ptrfiActualizado`) | 2.7-02 |
+| 11 | Genera y valida el contrato con la superficie verificada (sin PTRFI actualizado no se puede) | Unidad Jurídica | Contratos | `/api/contratos/generar/`, `/validar/` | 2.7-01 |
 | 12 | Envía el contrato al beneficiario | Comité | Contratos de adhesión | `/api/expedientes/<id>/enviar-contrato/` | 2.7-01 |
 | 13 | El beneficiario firma el contrato en papel en su Delegación (RO 10.1 k) | Beneficiario y Delegación | — | — | 2.8-01 |
 | 14 | Captura su CLABE | Beneficiario | Mis solicitudes | `/api/cuentas-bancarias/mia/` | 2.9-01 |
 | 15 | Formaliza (toma la fecha de la firma) y fija la fecha límite de obligaciones | Comité | Formalización | `/api/formalizaciones/registrar/` | 2.8-01 |
-| 16 | Reporte mensual con formato simple: llena campos y el sistema genera el PDF | Beneficiario | Mis solicitudes | `/api/reportes/mios/` | 3.1-01 |
+| 16 | Aviso de término de actividades (informe final, RO 10.1 t); el reporte mensual es opcional | Beneficiario | Mis solicitudes | `/api/reportes/mios/` | 3.1-01 |
 | 17 | Inspecciones (campo o gabinete) | Área Técnica | Seguimiento | `/api/inspecciones/` | 3.2-01 |
 | 18 | Vale y entrega de planta | Viveros | Entrega de planta | `/api/vales-planta/` | 3.3-01 |
 | 19 | Esquema de ministraciones según las RO | Comité | Ministraciones | `/api/ministraciones/asignar/` | 4.1-01 |
@@ -40,9 +41,9 @@ La bitácora de todo lo que se agregó y cambió está en `docs/restauracion/CAM
 | 21 | Pago con el comprobante del banco | Finanzas | Pagos, Nómina | `/api/ministraciones/<id>/pagar/` | 4.1-03 |
 | 22 | Aviso de pago disponible (uno o "Avisar a todos") con el comprobante a la vista | Ventanilla | Pagos disponibles | `/api/ministraciones/<id>/notificar/` | 4.1-04 |
 | 23 | Reintegros y bloqueo | Unidad Jurídica / beneficiario | Reintegros, Mis solicitudes | `/api/reintegros/` | 4.2-01, 4.2-02 |
-| 24 | Verificación técnica final y **firma electrónica del acta** (huella SHA-256) | Delegación Regional | Verificación final | ⏸ En espera del módulo 5 | 5.2-01 |
-| 25 | Cierre del expediente, informe final e informe estadístico | Presidencia del Comité | Cierre | ⏸ En espera del módulo 5 | 5.1-01 |
-| 26 | Exportar el padrón de quienes concluyeron | Presidencia del Comité | Cierre → Cerrados | ⏸ En espera del módulo 5 | 5.3-01 |
+| 24 | Verificación técnica final: superficie trabajada, ajuste del 70 % y **sello HMAC-SHA256** del acta; la segunda ministración se recalcula | Delegación Regional | Verificación final | `/api/verificaciones-finales/guia/`, `/firmar/` | 5.2-01 |
+| 25 | Cierre del expediente (concluido o no concluido) e informe estadístico | Instancia Ejecutora (`comite@`) | Cierre | `/api/cierres/expediente/`, `/cerrar/`, `/informe/` | 5.1-01 |
+| 26 | Envío de los concluidos al Padrón Único (Restauración no lleva certificado, RO 8.2) | Instancia Ejecutora (`comite@`) | Padrón Único | `/api/cierres/padron/` | 5.3-01 |
 
 **Todo lo generado se revisa en un solo lugar:** `/#/expediente/<folio>` es el expediente como un árbol de 13
 carpetas, una por etapa; cada rol solo ve las carpetas que la RO le asigna (`utilidades/carpetas.js`) y la
@@ -63,13 +64,17 @@ roles que le agregan algo (menos el beneficiario y la Presidencia), y se actuali
 | Un dictamen desfavorable → no factible; todos favorables → factible | `aprobacion.models` | Cambio de estado automático |
 | Polígonos que se enciman con otra solicitud vigente (RO RHF 8.1.9 b) | PostGIS `__intersects` | El dictamen técnico no puede ser favorable |
 | Restauración Integral modalidad uno dentro de las áreas elegibles (RO RHF 8.1.2 i) | `en_area_elegible()` con la capa `ZonaEspecial` | El criterio de priorización queda en "No" |
-| El acta de verificación final lleva la firma del técnico (HU-5.2-01) | `registrar_verificacion(firmo=True)` | 400 "Marca Firmo el acta" |
-| Monto del listado igual al de la tabla de las RO (RO RHF 7.2) | `ListadoViewSet.aprobar` | 400 |
-| El listado no se aprueba con revisiones del Comité pendientes | `pendientes_de_revision()` | 400 "Faltan revisiones del Comité" |
-| La firma exige contrato enviado; no se firma dos veces | `firmar_contrato()` | 400 |
+| La verificación final lleva nombre y cargo de quien firma y un sello HMAC (HU-5.2-01) | `VerificacionFinal.clean()` y `firmar()` | 400 con el campo que falta |
+| Monto del listado igual al de la tabla de las RO (RO RHF 7.2) | `Solicitud.aprobar_por_comite()` | 400 con el monto correcto |
+| PTRFI actualizado antes del contrato si cambió la superficie de Restauración Integral (RO 8.1.1.2) | `motivo_ptrfi()` en `Contrato.clean()` y al enviar | 400 con la fecha límite y quién sigue |
+| La formalización exige el contrato enviado y los datos bancarios | `Formalizacion.clean()` | 400 |
 | Ministraciones en orden; la anterior pagada; soportes completos; la segunda pide la verificación final (RO RHF 7.2) | `Ministracion.revisar_turno()` | 400 con lo que falta |
 | Pago = importe de la ministración, con comprobante | `Ministracion.clean()` | 400 |
-| Cierre solo con todo pagado y la evaluación/verificación final que cumple (RO 8.2) | `motivo_sin_cierre()` | La pantalla dice qué falta |
+| Verificación final con aviso de término, o al vencer la fecha límite de las actividades (RO RHF 10.1 n y t) | `motivo_sin_verificacion()` | La pantalla muestra el motivo en lugar del formulario |
+| Con menos del 70 % de la superficie no hay ajuste: no cumple y procede el reintegro (RO RHF 8.1.9 c num. 4 y 10.1 u) | `VerificacionFinal.clean()` | 400 |
+| La segunda ministración se ajusta a la parte proporcional (RO RHF 7.2) | `aplicar_ajuste_rhf()` | Se recalcula al firmar |
+| Cierre como concluido solo con todo pagado, sin reintegros y con la verificación final que cumple (RO 8.2) | `Cierre.clean()` con `expediente_de()` | 400 con lo que falta |
+| Restauración no tiene certificado de graduación (RO RHF 8.2) | `Certificado.clean()` | 400 |
 | La lista pública no lleva nombres, correos, CURP ni CLABE | `PublicoViewSet.resultados` | (prueba automática) |
 
 ---
@@ -92,10 +97,11 @@ roles que le agregan algo (menos el beneficiario y la Presidencia), y se actuali
 | 2.4-01 Dictamen jurídico | ✅ | Dictámenes | |
 | 2.5-01 Consolidación y aprobación de listados | ✅ | Listados (Secretaría Técnica); Resultados (Presidencia) | |
 | 2.6-01 Publicación y notificación de resultados | ✅ | Lista oficial (pública) y Mis solicitudes | |
-| 2.7-01 Estructuración y validación de contratos | ✅ | Contratos, Contratos de adhesión | |
+| 2.7-01 Estructuración y validación de contratos | ✅ | Contratos (propone la superficie verificada), Contratos de adhesión | |
+| 2.7-02 Entrega del PTRFI actualizado (**nueva**, RO 8.1.1.2) | ✅ | Mis solicitudes → "PTRFI actualizado"; aviso en Contratos | |
 | 2.8-01 Formalización de contratos y fechas | ✅ | Formalización: fecha de la firma en papel y contrato firmado escaneado | RO 10.1 k: firma y sello a través de la Delegación |
 | 2.9-01 Recepción de datos bancarios | ✅ | Mis solicitudes | |
-| 3.1-01 Reportes de cumplimiento | ✅ | Mis solicitudes (formato simple que genera el PDF) | |
+| 3.1-01 Reportes de cumplimiento | ✅ | Mis solicitudes (en Restauración: aviso de término de actividades) | |
 | 3.2-01 Seguimiento e inspecciones | ✅ | Seguimiento | |
 | 3.3-01 Vale y entrega de planta | ✅ | Entrega de planta | |
 | 4.1-01 Gestión de ministraciones | ✅ | Ministraciones | |
@@ -104,9 +110,9 @@ roles que le agregan algo (menos el beneficiario y la Presidencia), y se actuali
 | 4.1-04 Notificación de pago disponible | ✅ | Pagos disponibles | |
 | 4.2-01 Gestión y notificación de reintegros | ✅ | Reintegros | Registrar que ya se devolvió (hoy se quita el bloqueo en el admin) |
 | 4.2-02 Consulta del requerimiento de reintegro | ✅ | Mis solicitudes | |
-| 5.1-01 Cierre de expediente e informe final | ⏸ | | ⏸ **En espera del módulo 5** (se quitó para no chocar con la rama del compañero; ver [PENDIENTE_MODULO5.md](restauracion/PENDIENTE_MODULO5.md)) |
-| 5.2-01 Verificación técnica final | ⏸ | | ⏸ **En espera del módulo 5** (se quitó para no chocar con la rama del compañero; ver [PENDIENTE_MODULO5.md](restauracion/PENDIENTE_MODULO5.md)) |
-| 5.3-01 Envío de datos al Padrón Único | ⏸ | | ⏸ **En espera del módulo 5** (se quitó para no chocar con la rama del compañero; ver [PENDIENTE_MODULO5.md](restauracion/PENDIENTE_MODULO5.md)) |
+| 5.1-01 Cierre de expediente e informe final | ✅ | Cierre (concluido o no concluido, informe estadístico) | |
+| 5.2-01 Verificación técnica final | ✅ | Verificación final (superficie trabajada, ajuste del 70 %, sello del acta) | |
+| 5.3-01 Envío de datos al Padrón Único | ✅ | Padrón Único (solo concluidos) | |
 | 5.4-01 Certificado de graduación | 🗑️ | | Las RO de Restauración no prevén certificado de graduación |
 | 5.5-01 Formalización y distribución del certificado | 🗑️ | | Depende de la 5.4-01 |
 
@@ -128,8 +134,8 @@ docker compose exec backend python manage.py escenario_completo
   cruce. Con las capas oficiales se usa el mismo comando (`--tipo ANP` si el archivo no trae la propiedad `tipo`).
 - `escenario_completo` lleva un expediente de Restauración de principio a fin por la API (registro → cotejo →
   visita de campo → dictámenes → listado → contrato → firma → CLABE → formalización → reporte →
-  ministraciones; la verificación final y el cierre esperan al módulo 5). Si una regla detiene un paso, dice cuál y por qué.
-- `estadisticas` se quitó junto con el módulo 5 (ver `docs/restauracion/PENDIENTE_MODULO5.md`).
+  ministraciones → aviso de término → verificación final → segunda ministración → cierre → Padrón Único). Con `--porcentaje 85` prueba el ajuste de superficie. Si una regla detiene un paso, dice cuál y por qué.
+- El informe estadístico ya no es un comando: está en la pantalla **Cierre** del `main` (`/api/cierres/informe/`).
 
 **Cuentas** (contraseña `probosque2026`): `delegacion.amecameca@` (ventanilla y visitas de campo), `tecnico@`, `juridico@`, `comite@`, `presidente@probosque.test`.
 

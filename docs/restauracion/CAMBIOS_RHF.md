@@ -15,10 +15,9 @@ Documentos relacionados:
 > la RO RHF 2026 ni de `Historias_de_usuario.pdf` (menos el trazo de la poligonal en el mapa). Detalle en la
 > sección 8. Lo que este documento cuenta de esas piezas es historia: ya no están en el código.
 
-> ⚠️ **Módulo 5 en espera.** La verificación final (HU-5.2-01), el cierre (HU-5.1-01), el padrón (HU-5.3-01) y el
-> informe estadístico **se quitaron** para no chocar con la app `cierre` que hizo otro integrante en la rama
-> `formularios`. Lo que este documento dice de ellos describe lo que había y hay que volver a poner:
-> **[PENDIENTE_MODULO5.md](PENDIENTE_MODULO5.md)** tiene la lista y la copia del código.
+> ✅ **Módulo 5 de vuelta (sección 9).** La verificación final, el cierre y el padrón de Restauración ya están sobre
+> la app `cierre` del `main` del equipo. Lo que las secciones 1 a 8 cuentan del módulo 5 "propio" es historia: el
+> código actual es el de la sección 9.
 
 **Idea central.** Las RO de Restauración piden cosas físicas, como ir al predio, medir la superficie o revisar
 escrituras. El sistema no puede hacerlas, pero sí **obliga a que cada paso quede registrado**: una lista Sí/No
@@ -379,4 +378,33 @@ Las mejoras de pantalla (máscaras, colores de delegaciones, contadores del men�
 
 **Para decidir (Saul):** el aviso de "polígono 20 % más chico que lo declarado" y el 90 % de coincidencia en la
 visita de campo son ayudas, no reglas de la RO (los porcentajes son nuestros). Se dejaron porque son parte del mapa.
+
+---
+
+## 9. Adaptación al `main` del equipo (diciembre de 2026)
+
+Se unió el `main` más reciente (módulo 5 del compañero, priorización por programa, sanciones y sustituciones) y se
+completó el proceso de Restauración según la RO RHF, sin callejones sin salida.
+
+| Qué | HU | RO RHF | Dónde |
+|---|---|---|---|
+| Verificación final con **superficie trabajada**: cumple (100 %), cumple con ajuste (70 % a 99 %) o no cumple (menos de 70 % o un compromiso sin cumplir). Compromisos propios de Restauración según el concepto | 5.2-01 | 7.2, 8.1.9 c num. 4, 10.1 u | `cierre/models.py` (`VerificacionFinal`, `compromisos_rhf`, `calcular_rhf`), pantalla Verificación final |
+| La segunda ministración se recalcula al firmar; con 70 % exacto se cancela y el apoyo termina con la primera | 5.2-01, 4.1-01 | 7.2, 8.1.9 b num. 15, 10.1 o | `aplicar_ajuste_rhf()`, `esquemas_de()` |
+| Sin aviso de término, la Delegación verifica al vencer la fecha límite (septiembre u octubre) | 5.2-01 | 10.1 n y t | `motivo_sin_verificacion()` |
+| Plazo de 10 días hábiles del formato de verificación (se anota si se entrega tarde) | 5.2-01 | 10.1 t | `views.firmar` |
+| Acta en PDF con la sección "Superficie trabajada y ajuste del apoyo" | 5.2-01 | 10.1 u | `utilidades/documentos.js` |
+| Cierre: el aviso de término cuenta como informe final; Restauración no tiene certificado | 5.1-01, 5.3-01 | 8.2 | `expediente_de()`, `Certificado.clean()`, pantalla Certificados |
+| **Nueva HU-2.7-02:** PTRFI actualizado en 10 días hábiles si cambió la superficie de Restauración Integral; sin él no hay contrato | 2.7-02 | 8.1.1.2, 8.1.9 b num. 4 | `ptrfi_actualizado()`, `motivo_ptrfi()`, `componentes/PtrfiActualizado.jsx` |
+| El contrato propone la superficie verificada en campo | 2.7-01 | 8.1.7 g | `paginas/Contratos.jsx` |
+| `escenario_completo` llega al Padrón Único (`--porcentaje 85` prueba el ajuste) | todas | — | `aprobacion/management/commands/escenario_completo.py` |
+
+**Se tomó del `main` sin cambios:** priorización por fecha de registro para Restauración (RO 8.1.2 n, punto 7),
+sanciones y sustituciones (RO 8.1.9 y 10.2), informe estadístico en la pantalla Cierre (el comando `estadisticas` ya
+no hace falta) y el sello HMAC del acta (en lugar de la huella SHA-256 anterior).
+
+**Se borró** `PENDIENTE_MODULO5.md` y la carpeta `pendiente_modulo5/`: ya se aplicó todo. Quedan en el historial de Git.
+
+**Base de datos:** una migración nueva, `cierre/migrations/0002_superficie_trabajada_rhf.py`.
+
+**Pruebas:** `cierre/tests_restauracion.py` (11) y `PtrfiActualizadoTests` en `aprobacion/tests_restauracion.py`.
 
