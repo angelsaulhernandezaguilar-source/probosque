@@ -474,7 +474,7 @@ function Navegacion() {
     "/dictamen-tecnico": solicitudes.filter((s) => llevaTecnico(s) && pendienteDe(s, "TECNICO")).length,
     "/dictamenes": solicitudes.filter((s) => pendienteDe(s, "JURIDICO")).length,
     "/listados": solicitudes.filter((s) => s.estado === ESTADOS.JURIDICO_FAVORABLE).length,
-    // Restauración de la delegación del técnico de campo que esperan la visita (sin evento de diagnóstico)
+    // Restauración de la Delegación que esperan la visita (sin evento de diagnóstico)
     "/diagnostico": solicitudes.filter(
       (s) => s.programa === "restauracion" && s.delegacion === usuario?.delegacion && s.estado === ESTADOS.EN_DICTAMEN &&
         !(s.historial ?? []).some((h) => h.evento === "DIAGNOSTICO_REGISTRADO")
@@ -579,7 +579,7 @@ function AvisoConexion() {
 }
 
 export default function App() {
-  const { DIRECCION, DELEGACION, TECNICO, JURIDICO, COMITE, VIVERO, SERVICIOS, FINANZAS, CAMPO, PRESIDENTE } = ROLES;
+  const { DIRECCION, DELEGACION, TECNICO, JURIDICO, COMITE, VIVERO, SERVICIOS, FINANZAS, PRESIDENTE } = ROLES;
   return (
     <ProveedorSesion>
       <ProveedorAlmacen>
@@ -620,11 +620,11 @@ export default function App() {
               <Route path="/ministraciones" element={<Protegida roles={[COMITE]}><Ministraciones /></Protegida>} />
               <Route path="/solicitudes-cheque" element={<Protegida roles={[SERVICIOS]}><SolicitudesCheque /></Protegida>} />
               <Route path="/pagos" element={<Protegida roles={[FINANZAS]}><Pagos /></Protegida>} />
-              <Route path="/nomina" element={<Protegida roles={[FINANZAS, PRESIDENTE, COMITE]}><Nomina /></Protegida>} />
+              <Route path="/nomina" element={<Protegida roles={[FINANZAS]}><Nomina /></Protegida>} />
               <Route path="/pagos-disponibles" element={<Protegida roles={[DELEGACION]}><PagosDisponibles /></Protegida>} />
               <Route path="/reintegros" element={<Protegida roles={[JURIDICO]}><Reintegros /></Protegida>} />
-              {/* Restauración Hidrológico-Forestal · técnico de campo de la Delegación Regional */}
-              <Route path="/diagnostico" element={<Protegida roles={[CAMPO]}><DiagnosticoCampo /></Protegida>} />
+              {/* Restauración Hidrológico-Forestal · visita de campo de la Delegación Regional (HU-2.2-01) */}
+              <Route path="/diagnostico" element={<Protegida roles={[DELEGACION]}><DiagnosticoCampo /></Protegida>} />
               {/* Documentos en PDF: diagnostico y dictamen-tecnico */}
               <Route
                 path="/documento/:tipo/:folio"

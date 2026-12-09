@@ -91,7 +91,7 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
             'tipo_persona', 'nombres', 'primer_apellido', 'segundo_apellido',
             'telefono', 'correo', 'delegacion', 'municipio', 'poligono', 'ubicacion',
             'datos_programa', 'origen', 'estado', 'fecha_registro', 'limite_subsanacion',
-            'recibida_en', 'limite_aviso_faltantes', 'fecha_limite_dictamen', 'historial', 'documentos', 'apoyo',
+            'limite_aviso_faltantes', 'fecha_limite_dictamen', 'historial', 'documentos', 'apoyo',
             'folio_proyecto', 'monto_aprobado', 'fecha_aprobacion_comite', 'dictamenes', 'superficie_poligono',
         ]
         # El estado solo cambia con las acciones (aceptar, rechazar, dictaminar...), nunca editándolo directo.

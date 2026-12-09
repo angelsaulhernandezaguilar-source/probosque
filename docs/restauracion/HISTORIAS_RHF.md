@@ -10,27 +10,31 @@ Cambios respecto al PDF:
 |---|---|---|
 | 🗑️ Se quita | HU-5.4-01 Generación del certificado de graduación | La RO RHF 8.2 define la graduación como "dar por concluido" el apoyo cuando se cumplió el contrato o su ajuste. No prevé ningún certificado. La conclusión ya queda registrada en el cierre (HU-5.1-01) y en el padrón (HU-5.3-01) |
 | 🗑️ Se quita | HU-5.5-01 Formalización y distribución del certificado | Depende de la 5.4-01. Además, las RO no fijan firmas ni plazo de entrega |
-| ➕ Se agrega | **HU-2.2-02 Diagnóstico técnico en campo** | La HU-2.2-01 junta dos cosas que en RHF hacen personas distintas: la visita física al predio (personal técnico de la Delegación) y el cruce en el SIG. Se separan para que cada una tenga su rol y sus criterios |
-| ✏️ Se precisa | HU-2.2-01 Visita técnica y evaluación espacial | Queda como el **cruce del polígono con las capas geográficas** (áreas elegibles, Bosque de Agua, ANP, zonas críticas) y con otras solicitudes |
-| ✏️ Se precisa | HU-5.2-01 Verificación técnica final | La hace el mismo **técnico de campo** de la HU-2.2-02 y firma el acta electrónicamente |
+| ✏️ Se precisa | HU-2.2-01 Visita técnica y evaluación espacial | La hace la **Delegación Regional** (como dice la HU y la RO 10.1 c y f): visita al predio con la poligonal trazada en el mapa, más el cruce con las capas del SIG |
 
-No se agregan servicios al archivo general: la HU-2.2-02 pertenece al servicio 2.2 que ya existe.
+> **Depuración (diciembre de 2026).** Antes había una HU-2.2-02 y un rol "Técnico de campo". **Se quitaron**
+> porque no están en las HU del equipo: la visita de campo es de la Delegación Regional según la HU-2.2-01 y la
+> RO RHF 10.1 c y f. La pantalla (con el trazo en el mapa) se quedó igual, ahora en la cuenta de la Delegación.
+> También se quitó la firma electrónica del contrato: la RO 10.1 k pide firma y sello en papel a través de las
+> Delegaciones, y la HU-2.8-01 solo pide registrar esas firmas. La firma digital del acta de la HU-5.2-01 sí
+> se queda porque esa HU la pide ("registrar y firmar digitalmente la inspección final").
 
 ---
 
-## HU nueva
+## Cómo se cumple la HU-2.2-01 en Restauración
 
-### HU-2.2-02 | Diagnóstico técnico en campo
+### HU-2.2-01 | Visita técnica y evaluación espacial (parte de la visita al predio)
 
-**Como** personal técnico de campo de la Delegación Regional Forestal **deseo** registrar la visita al predio,
-con la poligonal levantada, la cobertura arbórea, la zona climática, la sobrevivencia (si es preservación), las
-hectáreas aptas por concepto, la lista de criterios que se verifican en campo y las fotografías, **considerando**
-los criterios de selección y priorización de las RO, **para** emitir el Diagnóstico Técnico en el que se basa el
-dictamen técnico.
+Texto de la HU: "Como **Delegación Regional** o Área Técnica deseo registrar la información de la visita de campo,
+evaluar la poligonal y cruzar el polígono con capas geográficas mediante el SIG, considerando los datos técnicos
+del predio y las restricciones aplicables, para generar el diagnóstico técnico preliminar".
+En Restauración la visita la registra la Delegación con: la poligonal levantada, la cobertura arbórea, la zona
+climática, la sobrevivencia (si es preservación), las hectáreas aptas por concepto, la lista de criterios que se
+verifican en campo y las fotografías.
 
 | Dato | Valor |
 |---|---|
-| Rol | Técnico de campo (Delegación Regional Forestal). En el sistema: `campo.<delegacion>@probosque.test` |
+| Rol | Delegación Regional Forestal. En el sistema: `delegacion.<delegacion>@probosque.test` |
 | Actividad | Pantalla **Visitas de campo** → "Registrar visita" → PDF del Diagnóstico Técnico |
 | API | `GET /api/diagnosticos/guia/?solicitud=<id>`, `POST /api/diagnosticos/registrar/` |
 | Fundamento | RO RHF, glosario ("Diagnóstico Técnico": lo emite la Delegación con visitas a predios y el SIG); 10.1 c y f (levantamiento en campo de la poligonal y datos técnicos); 8.1.1.1 a y d (cobertura máxima de 49% y sobrevivencia); 7.2 (hectáreas por concepto); 10.1 s (plantas por hectárea según la cobertura) |
@@ -70,7 +74,7 @@ Estado: ✅ (con la capa de ejemplo).
 
 ### HU-5.2-01 | Verificación técnica final (firma del acta)
 
-**Como** técnico de campo de la Delegación Regional **deseo** registrar y **firmar digitalmente** la
+**Como** Delegación Regional **deseo** registrar y **firmar digitalmente** la
 verificación final en campo, **considerando** la superficie contratada y la trabajada, **para** validar el
 cumplimiento antes del cierre (RO RHF 8.2, 10.1 t y u, 8.1.9 c num. 4).
 
@@ -81,7 +85,7 @@ cumplimiento antes del cierre (RO RHF 8.2, 10.1 t y u, 8.1.9 c num. 4).
 3. El PDF del acta trae la sección "Firma electrónica del personal técnico". Si alguien cambia los datos después, la huella deja de coincidir y la pantalla lo avisa.
 4. Con menos del 70 % de la superficie no hay ajuste: es incumplimiento. Con un ajuste, la segunda ministración se recalcula.
 
-Es una firma electrónica **simple** (botón y huella), igual que la del contrato. No es la e.firma del SAT.
+Es una firma electrónica **simple** (botón y huella) porque la HU pide "firmar digitalmente". No es la e.firma del SAT.
 
 Estado: ⏸ **en espera del módulo 5**. Ya estaba hecha; se quitó para no chocar con la app `cierre` del compañero y
 se vuelve a poner sobre la suya. Lista completa en [PENDIENTE_MODULO5.md](PENDIENTE_MODULO5.md).

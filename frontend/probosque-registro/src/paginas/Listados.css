@@ -179,14 +179,10 @@
 .li-desglose li.li-cumple b {
   color: var(--pino);
 }
-.li-empate,
 .li-concuerda {
   display: block;
   margin-top: 4px;
   font-size: 0.8rem;
-}
-.li-empate {
-  color: var(--ambar);
 }
 .li-concuerda {
   color: var(--pino);

@@ -1,4 +1,4 @@
-// HU-2.2-02 · El técnico de campo traza la poligonal sobre la imagen de satélite.
+// HU-2.2-01 · El personal técnico de la Delegación Regional traza la poligonal sobre la imagen de satélite.
 // Parte del polígono que declaró el solicitante (verde) y lo ajusta (naranja):
 //   · arrastra un punto para moverlo · clic en el mapa agrega un punto en el lado más cercano
 //   · clic sobre un punto lo quita  · "Agregar mi ubicación" usa el GPS del celular, parado en cada esquina

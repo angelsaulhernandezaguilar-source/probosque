@@ -98,7 +98,7 @@ describe("pantallas por rol", () => {
 
   it("cada rol ve únicamente sus pantallas de trabajo", () => {
     expect(rutas({ rol: ROLES.SOLICITANTE })).toEqual(["/", "/estatus"]);
-    expect(rutas({ rol: ROLES.DELEGACION })).toEqual(["/", "/recepcion", "/pagos-disponibles", "/expedientes"]);
+    expect(rutas({ rol: ROLES.DELEGACION })).toEqual(["/", "/recepcion", "/diagnostico", "/pagos-disponibles", "/expedientes"]);
     expect(rutas({ rol: ROLES.JURIDICO })).toEqual(["/", "/dictamenes", "/resultados", "/contratos", "/reintegros", "/expedientes"]);
     expect(rutas({ rol: ROLES.COMITE })).toEqual(["/", "/listados", "/resultados", "/adhesion", "/formalizacion", "/beneficiarios", "/ministraciones", "/expedientes"]);
     expect(rutas({ rol: ROLES.DIRECCION })).toEqual(["/", "/publicar", "/beneficiarios", "/expedientes"]);
@@ -106,9 +106,7 @@ describe("pantallas por rol", () => {
     expect(rutas({ rol: ROLES.VIVERO })).toEqual(["/", "/planta", "/expedientes"]);
     expect(rutas({ rol: ROLES.SERVICIOS })).toEqual(["/", "/solicitudes-cheque", "/expedientes"]);
     expect(rutas({ rol: ROLES.FINANZAS })).toEqual(["/", "/pagos", "/nomina", "/expedientes"]);
-    expect(rutas({ rol: ROLES.PRESIDENTE })).toEqual(["/", "/resultados", "/beneficiarios", "/nomina"]);
-    expect(rutas({ rol: ROLES.CAMPO })).toEqual(["/", "/diagnostico", "/expedientes"]);
-    expect(rutas({ rol: ROLES.CONTROL })).toEqual(["/", "/expedientes"]); // consulta del profesor
+    expect(rutas({ rol: ROLES.PRESIDENTE })).toEqual(["/", "/resultados", "/beneficiarios"]);
   });
 
   it("hay una cuenta de ventanilla por cada delegación", () => {

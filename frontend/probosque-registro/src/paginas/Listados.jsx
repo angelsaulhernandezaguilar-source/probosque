@@ -5,11 +5,9 @@ import {
   asignarPresupuesto,
   ETIQUETA_RESULTADO,
   folioProyecto,
-  motivoDesempate,
   ordenPrioridad,
   RESULTADO,
 } from "../utilidades/listados";
-import { fechaHora } from "../utilidades/documentos";
 import { apoyoDe, fechaLarga, pesos } from "../utilidades/reglas";
 import "./Listados.css";
 
@@ -101,7 +99,6 @@ export default function Listados() {
       nombre: nombreDe(s),
       municipio: s.Municipio_predio,
       registradaEl: s.registradaEl,
-      recibidaEn: s.recibidaEn,
       puntajeTecnico: s.puntajeTecnico,
       desglose: s.desglosePuntaje,
       montoCalculado: Boolean(apoyo),
@@ -294,12 +291,8 @@ export default function Listados() {
                             </small>
                           </details>
                         )}
-                        {motivoDesempate(filas, i) && <small className="li-empate">{motivoDesempate(filas, i)}</small>}
                       </td>
-                      <td>
-                        {fechaLarga(f.registradaEl)}
-                        {f.recibidaEn && <small>{fechaHora(f.recibidaEn).split(", ").at(-1)}</small>}
-                      </td>
+                      <td>{fechaLarga(f.registradaEl)}</td>
                       <td className="li-numero">
                         {aprobado || f.montoCalculado ? (
                           <>
@@ -372,8 +365,8 @@ export default function Listados() {
             </p>
           )}
           <p className="li-nota">
-            Orden del listado: primero el puntaje de priorización más alto; si dos empatan, va primero la que llegó
-            antes (fecha y hora de recepción). El monto lo fijan las Reglas de Operación cuando el programa tiene
+            Orden del listado: primero el puntaje de priorización más alto (RO RHF 8.1.2); si dos empatan, queda el
+            orden en que se recibieron. El monto lo fijan las Reglas de Operación cuando el programa tiene
             cálculo (Manejo Forestal y Restauración): el Comité no puede aprobar otro.
           </p>
         </>

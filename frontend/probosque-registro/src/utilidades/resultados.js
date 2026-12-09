@@ -115,7 +115,7 @@ export function filtrarResultados(filas, { resultado = "", programa = "", texto 
 // Un polígono MÁS GRANDE es normal (puede ser todo el predio y solo se pide una parte). El problema es uno
 // MÁS CHICO: no se pueden restaurar 110 ha en un polígono de 4 ha. El polígono oficial lo levanta la Delegación
 // en campo (RO RHF 10.1 c y f), así que esto solo AVISA: a la ventanilla para pedir que se corrija (subsanación,
-// RO 8.1.1.2) y al técnico de campo para levantar el predio completo. Tolerancia: 20 % (por definir).
+// RO 8.1.1.2) y a la Delegación para levantar en campo el predio completo. Tolerancia: 20 % (por definir).
 export const TOLERANCIA_SUPERFICIE = 20;
 
 export function diferenciaSuperficie(solicitud) {

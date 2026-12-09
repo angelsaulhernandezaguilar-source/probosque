@@ -4,7 +4,7 @@ import { ETIQUETA_ESTADO, nombreConcepto } from "../datos/catalogos";
 import { useAlmacen } from "../estado/Almacen";
 import { useSesion } from "../estado/Sesion";
 import { carpetasDe, veExpedienteCompleto } from "../utilidades/carpetas";
-import { fechaHora, valePlantaDe } from "../utilidades/documentos";
+import { valePlantaDe } from "../utilidades/documentos";
 import { descargarPdf } from "../utilidades/pdf";
 import { fechaLarga, pesos } from "../utilidades/reglas";
 import { nombreSolicitante } from "../utilidades/resultados";
@@ -63,7 +63,6 @@ export default function Expediente() {
     const id = solicitud.id;
     // allSettled: si una parte falla (por ejemplo, un programa sin diagnóstico) lo demás se muestra igual
     Promise.allSettled([
-      almacen.leerFirmas(),
       almacen.leerFormalizaciones(),
       almacen.leerMinistraciones(`?solicitud=${id}`),
       almacen.bitacoraDe(id),
@@ -75,14 +74,13 @@ export default function Expediente() {
       if (!vigente) return;
       const valor = (i, otro) => (r[i].status === "fulfilled" ? r[i].value : otro);
       setEvidencias({
-        firma: valor(0, {})[id] ?? null,
-        formalizacion: valor(1, {})[id] ?? null,
-        ministraciones: valor(2, []),
-        bitacora: valor(3, { reportes: [], inspecciones: [] }),
-        reintegros: valor(4, []).filter((x) => x.solicitud === id),
-        diagnostico: valor(5, {})?.diagnostico ?? null,
-        cuenta: valor(6, null),
-        vales: valor(7, []).filter((v) => v.solicitud === id),
+        formalizacion: valor(0, {})[id] ?? null,
+        ministraciones: valor(1, []),
+        bitacora: valor(2, { reportes: [], inspecciones: [] }),
+        reintegros: valor(3, []).filter((x) => x.solicitud === id),
+        diagnostico: valor(4, {})?.diagnostico ?? null,
+        cuenta: valor(5, null),
+        vales: valor(6, []).filter((v) => v.solicitud === id),
       });
       setActualizadoEn(new Date());
     });
@@ -115,7 +113,7 @@ export default function Expediente() {
     tecnico: dictamen("TECNICO") ? 1 : 0,
     juridico: dictamen("JURIDICO") ? 1 : 0,
     comite: resultadoComite.length + (solicitud.montoAprobado != null ? 1 : 0),
-    contrato: (contrato ? 1 : 0) + (envio ? 1 : 0) + (e?.firma ? 1 : 0) + (e?.formalizacion ? 1 : 0),
+    contrato: (contrato ? 1 : 0) + (envio ? 1 : 0) + (e?.formalizacion ? 1 : 0),
     bancarios: e?.cuenta ? 1 : 0,
     planta: e?.vales.length ?? 0,
     seguimiento: (e?.bitacora.reportes.length ?? 0) + (e?.bitacora.inspecciones.length ?? 0),
@@ -176,7 +174,7 @@ export default function Expediente() {
     campo: () => {
       if (!e) return <Cargando />;
       const g = e.diagnostico;
-      if (!g) return <p className="app-vacio">Se llena cuando el técnico de campo registre la visita al predio.</p>;
+      if (!g) return <p className="app-vacio">Se llena cuando la Delegación Regional registre la visita al predio.</p>;
       return (
         <article className="exp-bloque">
           <h3 className="app-subtitulo">Diagnóstico técnico de campo · {g.resultado}</h3>
@@ -221,19 +219,11 @@ export default function Expediente() {
         </dd>
         <dt>Contrato de adhesión enviado (Comité)</dt>
         <dd>{envio ? `${fechaLarga(envio.fecha)} · ${envio.nota}` : "Sin enviar"}</dd>
-        <dt>Firma del beneficiario</dt>
-        <dd>
-          {e.firma ? (
-            <>Firmado el {fechaHora(e.firma.firmadoEn)} por {e.firma.firmante} ·{" "}
-              📄 <Archivo url={e.firma.contratoUrl}>contrato firmado (PDF)</Archivo>
-              <small className="exp-huella">Huella SHA-256: {e.firma.huella}</small></>
-          ) : "Sin firmar"}
-        </dd>
-        <dt>Formalización</dt>
+        <dt>Firma y formalización (en papel, RO 10.1 k)</dt>
         <dd>
           {e.formalizacion ? (
-            <>Formalizado el {fechaLarga(e.formalizacion.firmadoEl)}; obligaciones hasta el {fechaLarga(e.formalizacion.fechaLimite)} ·{" "}
-              📄 <Archivo url={e.formalizacion.contratoFirmadoUrl}>contrato (PDF)</Archivo></>
+            <>Firmado el {fechaLarga(e.formalizacion.firmadoEl)}; obligaciones hasta el {fechaLarga(e.formalizacion.fechaLimite)} ·{" "}
+              📄 <Archivo url={e.formalizacion.contratoFirmadoUrl}>contrato firmado (PDF)</Archivo></>
           ) : "Sin formalizar"}
         </dd>
       </dl>

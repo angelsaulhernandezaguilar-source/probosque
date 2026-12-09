@@ -117,7 +117,7 @@ class Command(BaseCommand):
         # 2. Cotejo en ventanilla (HU-2.1-01)
         self.paso('Ventanilla acepta el expediente', api.post(f'/api/expedientes/{sid}/aceptar/'))
 
-        # 3. Visita de campo del técnico de la Delegación (HU-2.2-02)
+        # 3. Visita de campo del técnico de la Delegación (HU-2.2-01)
         guia = self.paso('Guía de la visita de campo', api.get(f'/api/diagnosticos/guia/?solicitud={sid}'))
         d = self.paso('Diagnóstico técnico de campo', api.post('/api/diagnosticos/registrar/', {
             'solicitud': sid, 'fecha_visita': hoy.isoformat(), 'tecnico': 'Ing. de campo (escenario)',
@@ -150,7 +150,7 @@ class Command(BaseCommand):
             'filas': [], 'aprobadas': [{'solicitud': sid, 'folio_proyecto': folio_proyecto, 'monto': str(monto)}],
         }, format='json'))
 
-        # 6. Contrato (HU-2.7-01), firma con botón y formalización (HU-2.8-01), datos bancarios (HU-2.9-01)
+        # 6. Contrato (HU-2.7-01), firma en papel y formalización (HU-2.8-01), datos bancarios (HU-2.9-01)
         token = self.paso('Beneficiario crea su cuenta', api.post('/api/cuentas/beneficiarios/registrar/', {
             'folio': solicitud.folio, 'correo': correo, 'clave': 'probosque2026'}, format='json'))['token']
         beneficiario.credentials(HTTP_AUTHORIZATION=f'Token {token}')
@@ -163,14 +163,13 @@ class Command(BaseCommand):
         self.paso('Comité envía el contrato de adhesión', api.post(f'/api/expedientes/{sid}/enviar-contrato/', {
             'contrato': pdf('contrato.pdf'), 'numero': f'CA-{folio_proyecto}', 'folio_proyecto': folio_proyecto,
         }, format='multipart'))
-        firma = self.paso('Beneficiario firma con el botón', beneficiario.post('/api/firmas-contrato/mia/', {
-            'acepto': 'true', 'contrato': pdf('contrato.pdf')}, format='multipart'))
-        self.stdout.write(f"    huella SHA-256 {firma['firma']['huella'][:16]}…")
         self.paso('Beneficiario captura su CLABE', beneficiario.post('/api/cuentas-bancarias/mia/', {
             'clabe': CLABE, 'titular': base['nombres'], 'banco': 'Banamex', 'estado_cuenta': pdf('estado_cuenta.pdf'),
         }, format='multipart'))
-        self.paso('Comité formaliza el contrato', api.post('/api/formalizaciones/registrar/', {
-            'solicitud': sid, 'fecha_limite_obligaciones': (hoy + timedelta(days=300)).isoformat()}, format='multipart'))
+        # RO RHF 10.1 k: el beneficiario firma en papel en la Delegación; el Comité adjunta el escaneo
+        self.paso('Comité formaliza el contrato firmado en papel', api.post('/api/formalizaciones/registrar/', {
+            'solicitud': sid, 'firmado_el': hoy.isoformat(), 'contrato_firmado': pdf('contrato_firmado.pdf'),
+            'fecha_limite_obligaciones': (hoy + timedelta(days=300)).isoformat()}, format='multipart'))
 
         # 7. Reporte mensual con el formato del sistema (HU-3.1-01)
         self.paso('Beneficiario envía su reporte mensual', beneficiario.post('/api/reportes/mios/', {

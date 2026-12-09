@@ -136,7 +136,7 @@ function entregableMfs(conceptos = []) {
 
 // Obligaciones que se transcriben en el contrato. Todas las RO las reúnen en el numeral 8.1.7;
 // aquí van las que aplican a la ejecución del apoyo, y cada programa agrega las suyas.
-// La persona beneficiaria las ve antes de firmar (componentes/FirmaContrato.jsx).
+// La persona beneficiaria las firma en papel a través de su Delegación Regional (RO RHF 10.1 k).
 const OBLIGACIONES_PROPIAS = {
   restauracion: [
     "Ejecutar las obras de restauración en la superficie contratada y dar aviso de término con el informe final " +
@@ -168,8 +168,7 @@ export function obligacionesDe(programa) {
 //   resultado: fila aprobada del listado definitivo ({ folioProyecto, monto, ejercicio })
 //   contrato: { numero, superficie, fundamento, generadoEl, validadoEl }
 //   conValidacion: false en el contrato que se envía al beneficiario (no lleva el estado interno de Jurídico)
-//   firma: firma electrónica de la persona beneficiaria ({ firmadoEn, firmante, huella }) si ya firmó
-export function contratoDe({ solicitud, convocatoria, resultado, contrato, conValidacion = true, firma = null }) {
+export function contratoDe({ solicitud, convocatoria, resultado, contrato, conValidacion = true }) {
   const r = solicitud.respuestas;
   const claveProg = convocatoria?.programa ?? solicitud.programa;
   const programa = nombrePrograma(claveProg);
@@ -257,31 +256,13 @@ export function contratoDe({ solicitud, convocatoria, resultado, contrato, conVa
             "de la fecha de su firma.",
         ],
       },
-      ...(firma
-        ? [
-            {
-              titulo: "Firma electrónica de la persona beneficiaria",
-              filas: [
-                ["Firmó", firma.firmante],
-                ["Fecha y hora", fechaHora(firma.firmadoEn)],
-                ["Huella SHA-256", firma.huella],
-              ],
-              parrafos: [
-                "La persona beneficiaria aceptó los términos de este contrato en el portal de PROBOSQUE. La huella " +
-                  "identifica el documento que firmó: si el PDF guardado cambia, la huella deja de coincidir.",
-              ],
-            },
-          ]
-        : []),
     ],
     firmas: [
-      firma ? `Persona beneficiaria · firmado electrónicamente` : "Persona beneficiaria",
+      "Persona beneficiaria",
       ...(segunda ? [`Segunda persona beneficiaria · ${segunda}`] : []),
       reglasRhf ? reglasRhf.firmas.at(-1) : "PROBOSQUE · Instancia Ejecutora",
     ],
-    pie: firma
-      ? `Firmado electrónicamente · huella ${firma.huella.slice(0, 16)}…`
-      : "Contrato generado con la plantilla automatizada del sistema. Adquiere validez con las firmas de formalización.",
+    pie: "Contrato generado con la plantilla automatizada del sistema. Adquiere validez con las firmas de formalización.",
   };
 }
 
@@ -577,33 +558,6 @@ export function reciboMinistracionDe({ ministracion: m, solicitud, convocatoria,
     ],
     firmas: [nombre || "Persona beneficiaria"],
     pie: "Recibo generado por el sistema; se firma al recibir el pago.",
-  };
-}
-
-// Comprobante del pago: Finanzas solo captura la forma, la referencia y la fecha; el PDF lo arma el sistema
-export function comprobantePagoDe({ ministracion: m, solicitud, convocatoria, cuenta, nombre, pago }) {
-  const transferencia = pago.formaPago === "TRANSFERENCIA";
-  return {
-    archivo: `Comprobante_pago_${m.folioProyecto}_M${m.numero}.pdf`,
-    titulo: transferencia ? "Comprobante de depósito por transferencia" : "Comprobante de pago con cheque",
-    subtitulo: "Dirección de Administración, Finanzas y de Gestión Documental",
-    folio: m.folioProyecto,
-    fecha: fechaLarga(pago.pagadaEl),
-    secciones: [
-      { titulo: "Ministración", filas: filasMinistracion(m, solicitud, convocatoria) },
-      {
-        titulo: "Operación",
-        filas: filas([
-          ["Forma de pago", transferencia ? "Depósito por transferencia" : "Cheque"],
-          [transferencia ? "Clave de rastreo" : "Número de cheque", pago.referencia],
-          ["Importe", pesos(pago.importe)],
-          ["Fecha del pago", fechaLarga(pago.pagadaEl)],
-        ]),
-      },
-      { titulo: "Persona beneficiaria", filas: [["Nombre", nombre], ...(transferencia ? filasCuenta(cuenta) : [])] },
-    ],
-    firmas: ["Dirección de Administración, Finanzas y de Gestión Documental"],
-    pie: "Comprobante generado por el sistema con los datos de la operación registrada.",
   };
 }
 

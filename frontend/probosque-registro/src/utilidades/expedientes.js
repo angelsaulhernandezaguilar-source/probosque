@@ -3,8 +3,8 @@
 import { ROLES } from "../datos/usuarios";
 import { nombreSolicitante } from "./resultados";
 
-// La ventanilla y el técnico de campo solo atienden su delegación (RO RHF 10.1 c); los demás roles ven todo.
-const POR_DELEGACION = [ROLES.DELEGACION, ROLES.CAMPO];
+// La Delegación Regional (ventanilla y visitas de campo) solo atiende su delegación (RO RHF 10.1 c); los demás roles ven todo.
+const POR_DELEGACION = [ROLES.DELEGACION];
 
 const sinAcentos = (texto) =>
   String(texto ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();

@@ -4,7 +4,6 @@ import { ESTADOS, ESTADO_CORTO, ETIQUETA_ESTADO, TONO_ESTADO, nombrePrograma } f
 import { campoVisible, camposDeConvocatoria, etiquetaCompleta, formatearRespuesta } from "../datos/camposFormulario";
 import ZonaArchivo from "../componentes/ZonaArchivo";
 import DatosBancarios from "../componentes/DatosBancarios";
-import FirmaContrato from "../componentes/FirmaContrato";
 import ReportesCumplimiento from "../componentes/ReportesCumplimiento";
 import RequerimientoReintegro from "../componentes/RequerimientoReintegro";
 import { estaFormalizada } from "../utilidades/seguimiento";
@@ -281,8 +280,6 @@ export default function Estatus() {
           Solo para la solicitud ligada a esta cuenta de beneficiario (sesiones viejas no traen folio). */}
       {solicitud?.estado === ESTADOS.BENEFICIARIO && (!usuario.folio || usuario.folio === solicitud.folio) && (
         <>
-          {/* HU-2.8-01: firma del contrato con la casilla "Acepto" y el botón "Firmar" */}
-          <FirmaContrato solicitud={solicitud} />
           <DatosBancarios />
           {/* HU-3.1-01: con el contrato formalizado empieza la entrega de reportes de cumplimiento */}
           {estaFormalizada(solicitud) && <ReportesCumplimiento solicitudId={solicitud.id} />}

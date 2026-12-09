@@ -3,7 +3,7 @@ import { geojsonDe, insertarPunto, puntosDe } from "./poligonoMapa";
 
 const cuadro = { type: "MultiPolygon", coordinates: [[[[-98.74, 19.11], [-98.73, 19.11], [-98.73, 19.12], [-98.74, 19.12], [-98.74, 19.11]]]] };
 
-describe("trazo de la poligonal en el mapa (HU-2.2-02)", () => {
+describe("trazo de la poligonal en el mapa (HU-2.2-01)", () => {
   it("toma los puntos del polígono del solicitante sin repetir el cierre", () => {
     expect(puntosDe(cuadro)).toEqual([[19.11, -98.74], [19.11, -98.73], [19.12, -98.73], [19.12, -98.74]]);
     expect(puntosDe(null)).toEqual([]);

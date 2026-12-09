@@ -24,8 +24,9 @@ hay que **volver a agregar todo lo de la lista de abajo sobre su app `cierre`** 
 
 ### A. HU-5.2-01 · Verificación técnica final de Restauración (lo más importante)
 
-- [ ] **La hace el técnico de campo** de la Delegación (`campo.<delegacion>@probosque.test`), el mismo de la visita
-  de campo (HU-2.2-02). Solo ve los predios de su delegación.
+- [ ] **La hace la Delegación Regional** (`delegacion.<delegacion>@probosque.test`), igual que la visita de campo
+  (HU-2.2-01). Solo ve los predios de su delegación. (La copia de respaldo ya usa
+  `ROLES.DELEGACION`: el rol "Técnico de campo" se quitó en la depuración contra las HU.)
 - [ ] Solo se verifica con el **contrato formalizado** y el **informe final** del beneficiario (RO RHF 10.1 t).
 - [ ] Plazos: fecha límite de las actividades y de la verificación (`fecha_limite_actividades()`,
   `fecha_limite_verificacion()`, RO 10.1 t).

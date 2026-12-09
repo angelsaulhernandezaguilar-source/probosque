@@ -15,7 +15,7 @@ from rest_framework.test import APITestCase
 from registro.models import Convocatoria, Documento, Programa, Solicitud
 from registro.plazos import sumar_dias_habiles
 
-from .models import CuentaBancaria, FirmaContrato, Formalizacion, Listado
+from .models import CuentaBancaria, Formalizacion, Listado
 
 
 MEDIA_PRUEBAS = tempfile.mkdtemp()  # los archivos de prueba no ensucian backend/media
@@ -586,43 +586,6 @@ class FlujoAprobacionTests(APITestCase):
         r = self.guardar_banco(clabe='032180000118359719')
         self.assertEqual(r.status_code, 400)
         self.assertEqual(CuentaBancaria.objects.get().clabe, self.CLABE)
-
-    # ---------- Firma electrónica del contrato (botón + huella SHA-256) ----------
-
-    def firmar(self, acepto=True):
-        return self.client.post('/api/firmas-contrato/mia/', {
-            'acepto': acepto, 'contrato': SimpleUploadedFile('contrato.pdf', b'%PDF contrato a firmar'),
-        }, format='multipart')
-
-    def test_beneficiario_firma_con_boton_y_la_formalizacion_usa_la_firma(self):
-        self.listo_para_formalizar()
-        token = Solicitud.objects.get(pk=self.solicitud.pk).usuario.auth_token.key
-        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token}')
-        self.assertEqual(self.client.get('/api/firmas-contrato/mia/').data['estado'], 'EN_FIRMA')
-        self.assertIn('acepto', self.firmar(acepto=False).data)  # sin marcar la casilla no firma
-        r = self.firmar()
-        self.assertEqual(r.status_code, 200, r.data)
-        self.assertEqual(r.data['estado'], 'FIRMADO')
-        self.assertEqual(len(r.data['firma']['huella']), 64)
-        self.assertEqual(self.firmar().status_code, 400)  # no se firma dos veces
-        firma = FirmaContrato.objects.get()
-        self.assertTrue(firma.huella_valida(firma.solicitud.usuario_id))
-        self.assertFalse(firma.huella_valida(999))  # otra cuenta da otra huella
-
-        # La Instancia Ejecutora ya no adjunta PDF ni captura la fecha: salen de la firma
-        self.client.credentials()
-        r = self.client.post('/api/formalizaciones/registrar/', {
-            'solicitud': self.solicitud.id,
-            'fecha_limite_obligaciones': (timezone.localdate() + timedelta(days=300)).isoformat(),
-        }, format='multipart')
-        self.assertEqual(r.status_code, 200, r.data)
-        self.assertEqual(r.data['firmado_el'], timezone.localtime(firma.firmado_en).date().isoformat())
-        self.assertEqual(Formalizacion.objects.get().contrato_firmado.name, firma.contrato_pdf.name)
-
-    def test_no_se_firma_un_contrato_que_no_se_ha_enviado(self):
-        self.entrar_como_beneficiario()
-        self.assertEqual(self.client.get('/api/firmas-contrato/mia/').data['estado'], 'PENDIENTE')
-        self.assertIn('Todavía no te envían', str(self.firmar().data))
 
     def test_beneficiario_no_crea_dos_cuentas_ni_con_otro_correo(self):
         self.llevar_a_beneficiario()

@@ -152,9 +152,6 @@ class Solicitud(models.Model):
     origen = models.CharField(max_length=10, choices=Origen.choices, default=Origen.EN_LINEA)
     estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.RECIBIDA)
     fecha_registro = models.DateField(default=timezone.localdate, editable=False)
-    # Fecha y hora exactas de recepción: desempatan el listado cuando dos solicitudes tienen el mismo puntaje
-    # (se atiende primero la que llegó antes, Convocatoria Base QUINTA: orden cronológico)
-    recibida_en = models.DateTimeField(default=timezone.now, editable=False, null=True)
     limite_subsanacion = models.DateField(null=True, blank=True)
     historial = models.JSONField(default=list, blank=True, editable=False)  # [{fecha, estado, nota}]
 

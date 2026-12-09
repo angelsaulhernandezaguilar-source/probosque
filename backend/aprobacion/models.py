@@ -2,7 +2,6 @@
 # HU-2.3-01 (dictamen técnico), HU-2.4-01 (dictamen jurídico), HU-2.8-01 (formalización del contrato)
 # y HU-2.9-01 (cuenta bancaria).
 # La HU-2.1-01 (cotejo) usa los métodos de Solicitud.
-import hashlib
 import json
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -761,88 +760,6 @@ def fecha_envio_contrato(solicitud):
         if entrada.get('evento') == 'CONTRATO_ENVIADO':
             return date.fromisoformat(entrada['fecha'])
     return None
-
-
-class FirmaContrato(models.Model):
-    """HU-2.8-01 · Firma electrónica simple del contrato de adhesión por la persona beneficiaria.
-    En lugar de imprimir, firmar a mano y escanear, la persona entra a "Mis solicitudes", lee el contrato,
-    marca "Acepto" y presiona "Firmar". Se guarda:
-      - el PDF exacto que firmó (contrato_pdf),
-      - la fecha y hora de la firma,
-      - una huella SHA-256 que identifica esa firma: se calcula con el contenido del PDF, el folio,
-        la fecha y hora y la cuenta que firmó. Si alguien cambia el PDF guardado, la huella ya no coincide.
-    Estados del contrato que ve el sistema: PENDIENTE (aún no se envía) → EN_FIRMA (enviado) → FIRMADO."""
-
-    solicitud = models.OneToOneField(
-        Solicitud, on_delete=models.CASCADE, primary_key=True, related_name='firma_contrato'
-    )
-    firmado_en = models.DateTimeField()
-    firmante = models.CharField(max_length=200)  # nombre de la persona beneficiaria
-    huella = models.CharField(max_length=64, unique=True)  # SHA-256 en hexadecimal
-    contrato_pdf = models.FileField(upload_to='contratos/firmados/%Y/')
-
-    class Meta:
-        verbose_name = 'firma de contrato'
-        verbose_name_plural = 'firmas de contratos'
-
-    def __str__(self):
-        return f'Firma de {self.solicitud}'
-
-    @staticmethod
-    def calcular_huella(contenido, solicitud, firmado_en, usuario_id):
-        """El "código hash": cualquier cambio en el PDF, el folio, la hora o la cuenta da otra huella."""
-        datos = contenido + f'|{solicitud.folio}|{firmado_en.isoformat()}|{usuario_id}'.encode()
-        return hashlib.sha256(datos).hexdigest()
-
-    def huella_valida(self, usuario_id):
-        """Vuelve a calcular la huella con el PDF guardado: True si nadie lo modificó."""
-        self.contrato_pdf.open('rb')
-        try:
-            contenido = self.contrato_pdf.read()
-        finally:
-            self.contrato_pdf.close()
-        return self.calcular_huella(contenido, self.solicitud, self.firmado_en, usuario_id) == self.huella
-
-
-def estado_contrato(solicitud):
-    """PENDIENTE (no se ha enviado) · EN_FIRMA (enviado, falta la firma) · FIRMADO · FORMALIZADO."""
-    if Formalizacion.objects.filter(solicitud=solicitud).exists():
-        return 'FORMALIZADO'
-    if FirmaContrato.objects.filter(solicitud=solicitud).exists():
-        return 'FIRMADO'
-    if fecha_envio_contrato(solicitud):
-        return 'EN_FIRMA'
-    return 'PENDIENTE'
-
-
-def firmar_contrato(solicitud, usuario, archivo):
-    """La persona beneficiaria firma su contrato (botón "Firmar"). Regresa la FirmaContrato creada."""
-    if solicitud.estado != Solicitud.Estado.BENEFICIARIO:
-        raise ValidationError('Solo firman su contrato las personas beneficiarias.')
-    if fecha_envio_contrato(solicitud) is None:
-        raise ValidationError('Todavía no te envían el contrato de adhesión: lo envía el Comité.')
-    if FirmaContrato.objects.filter(solicitud=solicitud).exists():
-        raise ValidationError('Este contrato ya está firmado.')
-    if not archivo.name.lower().endswith('.pdf'):
-        raise ValidationError({'contrato': 'El contrato debe ser un PDF.'})
-    contenido = archivo.read()
-    archivo.seek(0)
-    firmado_en = timezone.now().replace(microsecond=0)
-    firma = FirmaContrato(
-        solicitud=solicitud,
-        firmado_en=firmado_en,
-        firmante=' '.join(filter(None, [solicitud.nombres, solicitud.primer_apellido, solicitud.segundo_apellido])),
-        huella=FirmaContrato.calcular_huella(contenido, solicitud, firmado_en, usuario.pk),
-    )
-    firma.contrato_pdf.save(archivo.name, archivo, save=False)
-    with transaction.atomic():
-        firma.save()
-        solicitud.anotar(
-            f'La persona beneficiaria firmó electrónicamente su contrato de adhesión '
-            f'(huella SHA-256 {firma.huella[:16]}…).',
-            evento='CONTRATO_FIRMADO',
-        )
-    return firma
 
 
 class Formalizacion(models.Model):

@@ -12,7 +12,7 @@ import "./Contratos.css";
 import "./Formalizacion.css";
 import "../vistas/DictamenTecnico.css";
 
-// HU-5.2-01 · Verificación técnica final (Técnico de campo de la Delegación Regional).
+// HU-5.2-01 · Verificación técnica final (Delegación Regional).
 // Restauración Hidrológico-Forestal, RO 10.1 t) y u), 8.1.9 c) num. 4:
 //   - la persona beneficiaria avisa el término de sus actividades con su informe final (HU-3.1-01);
 //   - la Delegación verifica en campo dentro de los 10 días hábiles siguientes;

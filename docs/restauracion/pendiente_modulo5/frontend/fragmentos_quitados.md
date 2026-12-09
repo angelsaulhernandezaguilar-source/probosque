@@ -34,13 +34,13 @@ import CierreExpedientes from "./paginas/CierreExpedientes";
 ## `App.jsx`
 
 ```jsx
-              <Route path="/verificacion-final" element={<Protegida roles={[CAMPO]}><VerificacionFinal /></Protegida>} />
+              <Route path="/verificacion-final" element={<Protegida roles={[DELEGACION]}><VerificacionFinal /></Protegida>} />
 ```
 
 ## `datos/usuarios.js`
 
 ```jsx
-  { a: "/verificacion-final", texto: "Verificación final", roles: [ROLES.CAMPO] }, // HU-5.2-01 (RHF)
+  { a: "/verificacion-final", texto: "Verificación final", roles: [ROLES.DELEGACION] }, // HU-5.2-01 (RHF): la hace la Delegación Regional
 ```
 
 ## `datos/usuarios.js`
