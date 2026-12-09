@@ -299,6 +299,13 @@ class ApoyoManejoForestalTests(APITestCase):
         }, format='json')
         self.assertEqual(r.status_code, 400)
         self.assertIn('datos_programa', r.data)
+        # FO-PB-501B, III: un solo concepto, a) estudios técnicos o b) certificación FSC
+        r = self.client.post('/api/solicitudes/', {
+            **datos, 'datos_programa': {'estudiosTecnicos': ['Maderable'], 'superficiePredio': 120,
+                                        'certificacionesFsc': ['Declaración de servicios ecosistémicos']},
+        }, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('solo un concepto', str(r.data))
 
     def test_el_comite_no_puede_aprobar_otro_monto_en_mfs(self):
         from django.core.exceptions import ValidationError as DjangoValidationError

@@ -23,7 +23,8 @@ def cuenta_beneficiario_activa(solicitud):
     """HU-2.5-01: la cuenta es para personas beneficiarias, es decir, solicitudes que el Comité aprobó en el
     listado definitivo (estado BENEFICIARIO). Ese estado ya implica ventanilla aceptada y dictamen favorable.
     Si el Comité reabre el listado, la cuenta queda sin acceso hasta que lo vuelva a aprobar."""
-    if solicitud.estado != Solicitud.Estado.BENEFICIARIO:
+    # Con baja también entra: necesita ver su requerimiento de reintegro (HU-4.2-02)
+    if solicitud.estado not in (Solicitud.Estado.BENEFICIARIO, Solicitud.Estado.BAJA):
         raise ValidationError(
             {'folio': 'La solicitud todavía no ha sido aprobada por el Comité en el listado definitivo.'}
         )

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { nombrePrograma } from "../datos/catalogos";
 import ZonaArchivo from "../componentes/ZonaArchivo";
 import { useAlmacen } from "../estado/Almacen";
-import { beneficiariosDe, numeroContrato, validarFormalizacion } from "../utilidades/contratos";
+import { beneficiariosDe, firmaTardia, numeroContrato, validarFormalizacion } from "../utilidades/contratos";
 import { fechaLarga, hoyISO } from "../utilidades/reglas";
 import "./Listados.css"; // misma tabla y resumen que los listados del Comité
 import "./Contratos.css";
@@ -155,6 +155,7 @@ function EditorFormalizacion({ fila, formalizacion, onCancelar, onGuardada }) {
   const [datos, setDatos] = useState({
     firmadoEl: formalizacion?.firmadoEl ?? "",
     fechaLimite: formalizacion?.fechaLimite ?? "",
+    causaFirmaTardia: formalizacion?.causaFirmaTardia ?? "",
   });
   const [archivo, setArchivo] = useState([]);
   const [errores, setErrores] = useState({});
@@ -178,7 +179,7 @@ function EditorFormalizacion({ fila, formalizacion, onCancelar, onGuardada }) {
     e.preventDefault();
     const nuevos = validarFormalizacion(
       { ...datos, contratoFirmado: archivo[0] },
-      { envio: fila.envio.fecha, hoy, yaTieneArchivo: Boolean(formalizacion) }
+      { envio: fila.envio.fecha, hoy, yaTieneArchivo: Boolean(formalizacion), limiteFirma: fila.fechaLimiteFirma }
     );
     setErrores(nuevos);
     if (Object.keys(nuevos).length) return;
@@ -262,6 +263,9 @@ function EditorFormalizacion({ fila, formalizacion, onCancelar, onGuardada }) {
               onChange={(e) => setDatos({ ...datos, firmadoEl: e.target.value })}
               aria-invalid={Boolean(errores.firmadoEl)}
             />
+            {fila.fechaLimiteFirma && (
+              <small className="fo-nota">Plazo para firmar: {fechaLarga(fila.fechaLimiteFirma)} (10 días hábiles, RO 8.1.9.2 e)</small>
+            )}
             {errores.firmadoEl && <small className="fo-error">{errores.firmadoEl}</small>}
           </div>
           <div className="app-campo">
@@ -292,6 +296,20 @@ function EditorFormalizacion({ fila, formalizacion, onCancelar, onGuardada }) {
             />
             {errores.contratoFirmado && <small className="fo-error">{errores.contratoFirmado}</small>}
           </div>
+          {firmaTardia(datos.firmadoEl, fila.fechaLimiteFirma) && (
+            <div className="app-campo fo-ancho">
+              <label htmlFor="fo-causa">Causa justificada de la firma fuera de plazo</label>
+              <textarea
+                id="fo-causa"
+                rows={2}
+                value={datos.causaFirmaTardia}
+                onChange={(e) => setDatos({ ...datos, causaFirmaTardia: e.target.value })}
+                aria-invalid={Boolean(errores.causaFirmaTardia)}
+              />
+              <small className="fo-nota">Sin causa justificada procede la baja del programa (RO 8.1.9.2 e).</small>
+              {errores.causaFirmaTardia && <small className="fo-error">{errores.causaFirmaTardia}</small>}
+            </div>
+          )}
         </div>
 
         {error && <p className="app-aviso app-aviso--alerta" role="alert">{error}</p>}

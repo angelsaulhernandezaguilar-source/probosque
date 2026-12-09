@@ -1,5 +1,6 @@
 # Un serializer traduce entre JSON (lo que viaja por la API) y los modelos de Django.
 # Es como el paso de validar req.body y armar la respuesta res.json() en Express, pero declarativo.
+import json
 import os
 
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
@@ -76,6 +77,7 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
     documentos = DocumentoSerializer(many=True, read_only=True)  # los archivos ya cargados
     limite_aviso_faltantes = serializers.DateField(read_only=True)  # propiedades del modelo (plazos)
     fecha_limite_dictamen = serializers.DateField(read_only=True)
+    fecha_limite_firma = serializers.DateField(read_only=True)  # 10 días hábiles tras la aprobación del Comité
     # Monto del apoyo calculado con las RO (por ahora solo Manejo Forestal Sustentable). No se captura.
     apoyo = serializers.JSONField(read_only=True)
     # Dictámenes ya emitidos (técnico y jurídico), para saber cuál falta y mostrar el puntaje técnico
@@ -90,7 +92,7 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
             'tipo_persona', 'nombres', 'primer_apellido', 'segundo_apellido',
             'telefono', 'correo', 'delegacion', 'municipio', 'poligono', 'ubicacion',
             'datos_programa', 'estado', 'fecha_registro', 'limite_subsanacion',
-            'limite_aviso_faltantes', 'fecha_limite_dictamen', 'historial', 'documentos', 'apoyo',
+            'limite_aviso_faltantes', 'fecha_limite_dictamen', 'fecha_limite_firma', 'historial', 'documentos', 'apoyo',
             'folio_proyecto', 'monto_aprobado', 'fecha_aprobacion_comite', 'dictamenes', 'prioridad',
         ]
         # El estado solo cambia con las acciones (aceptar, rechazar, dictaminar...), nunca editándolo directo.
@@ -98,10 +100,14 @@ class SolicitudSerializer(ReglasDelModeloMixin, serializers.ModelSerializer):
         read_only_fields = ['estado', 'limite_subsanacion', 'poligono']
 
     def get_dictamenes(self, solicitud) -> list:
-        """[{tipo, resultado, puntaje, fecha}] · related_name='dictamenes' de aprobacion.Dictamen."""
+        """[{tipo, resultado, puntaje, fecha, area_trazada, area_trazada_ha}] · related_name='dictamenes'.
+        area_trazada: el área que dibujó el área técnica al revisar (GeoJSON), para mostrarla sobre el predio."""
+        from aprobacion.models import hectareas  # aquí adentro: aprobacion importa registro
         return [
             {'tipo': d.tipo, 'resultado': d.resultado, 'fecha': d.fecha,
-             'puntaje': float(d.puntaje) if d.puntaje is not None else None}
+             'puntaje': float(d.puntaje) if d.puntaje is not None else None,
+             'area_trazada': json.loads(d.area_trazada.geojson) if d.area_trazada else None,
+             'area_trazada_ha': float(hectareas(d.area_trazada)) if d.area_trazada else None}
             for d in solicitud.dictamenes.all()
         ]
 

@@ -3,6 +3,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "./MapaPredio.css";
 import { DELEGACIONES_FORESTALES, colorDeDelegacion } from "../datos/delegacionesForestales";
+import { textoHectareas } from "../utilidades/medicion";
 
 // Dibuja el polígono del predio sobre un mapa (HU-1.3-01).
 // "poligono" es el GeoJSON que regresa la API en Solicitud.poligono: Django lo leyó del KML o
@@ -10,7 +11,15 @@ import { DELEGACIONES_FORESTALES, colorDeDelegacion } from "../datos/delegacione
 // El fondo es OpenStreetMap; si no hay internet el polígono se dibuja igual, sin fondo.
 // Con "mostrarDelegaciones" también pinta las 9 Delegaciones Regionales Forestales debajo del predio,
 // cada una de su color, con su nombre al pasar el mouse y su oficina y municipios al hacer clic.
-export default function MapaPredio({ poligono, alto = 300, mostrarDelegaciones = false, delegacionResaltada = null }) {
+// Con "areaTrazada" (GeoJSON) pinta encima, en azul punteado, el área que marcó el área técnica al revisar la solicitud.
+export default function MapaPredio({
+  poligono,
+  alto = 300,
+  mostrarDelegaciones = false,
+  delegacionResaltada = null,
+  areaTrazada = null,
+  areaTrazadaHa = null,
+}) {
   const contenedor = useRef(null);
 
   useEffect(() => {
@@ -50,9 +59,17 @@ export default function MapaPredio({ poligono, alto = 300, mostrarDelegaciones =
       style: { color: "#1c4a37", weight: 3, fillColor: "#8fc49a", fillOpacity: 0.6 },
       interactive: false, // los clics pasan a la delegación que está debajo
     }).addTo(mapa);
-    mapa.fitBounds(capa.getBounds(), { padding: [24, 24] });
+    const limites = capa.getBounds();
+    if (areaTrazada) {
+      const trazada = L.geoJSON(areaTrazada, {
+        style: { color: "#0277bd", weight: 2.5, dashArray: "6 4", fillColor: "#4fc3f7", fillOpacity: 0.35 },
+        interactive: false,
+      }).addTo(mapa);
+      limites.extend(trazada.getBounds()); // por si una parte quedó fuera del predio
+    }
+    mapa.fitBounds(limites, { padding: [24, 24] });
     return () => mapa.remove(); // al cambiar de solicitud se destruye el mapa anterior
-  }, [poligono, mostrarDelegaciones, delegacionResaltada]);
+  }, [poligono, mostrarDelegaciones, delegacionResaltada, areaTrazada]);
 
   if (!poligono) {
     return <p className="mapa-vacio">Esta solicitud no tiene polígono georreferenciado.</p>;
@@ -66,6 +83,16 @@ export default function MapaPredio({ poligono, alto = 300, mostrarDelegaciones =
         role="img"
         aria-label="Mapa con el polígono del predio"
       />
+      {areaTrazada && (
+        <ul className="mapa-leyenda" aria-label="Simbología del mapa">
+          <li><span className="mapa-leyenda-color" style={{ background: "#8fc49a", border: "2px solid #1c4a37" }} />Tu predio</li>
+          <li>
+            <span className="mapa-leyenda-color" style={{ background: "#4fc3f7", border: "2px dashed #0277bd" }} />
+            Área marcada por el Área Técnica al revisar la solicitud
+            {areaTrazadaHa !== null && ` (${textoHectareas(areaTrazadaHa)})`}
+          </li>
+        </ul>
+      )}
       {/* Leyenda fuera del mapa para no taparlo */}
       {mostrarDelegaciones && (
         <ul className="mapa-leyenda" aria-label="Delegaciones Regionales Forestales">

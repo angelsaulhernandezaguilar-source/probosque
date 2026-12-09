@@ -719,6 +719,29 @@ class DictamenTecnicoMfsTests(APITestCase):
         r = self.client.get(f'/api/solicitudes/{otra.id}/')
         self.assertEqual({d['tipo'] for d in r.data['dictamenes']}, {'TECNICO', 'JURIDICO'})
 
+    def test_el_area_trazada_se_guarda_y_la_ve_la_solicitante(self):
+        area = {'type': 'Polygon', 'coordinates': [[[-99.70, 19.30], [-99.695, 19.30], [-99.695, 19.305], [-99.70, 19.30]]]}
+        r = self.client.post('/api/dictamenes/', {
+            'solicitud': self.solicitud.id, 'tipo': 'TECNICO', 'resultado': 'FAVORABLE',
+            'superficie_arbolada': '80', 'evaluacion': self.todo_si(), 'area_trazada': area,
+        }, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        tecnico = next(d for d in self.client.get(f'/api/solicitudes/{self.solicitud.id}/').data['dictamenes'] if d['tipo'] == 'TECNICO')
+        self.assertEqual(tecnico['area_trazada']['type'], 'Polygon')
+        self.assertGreater(tecnico['area_trazada_ha'], 0)
+
+    def test_area_trazada_invalida_o_en_el_juridico(self):
+        moño = {'type': 'Polygon', 'coordinates': [[[-99.70, 19.30], [-99.69, 19.31], [-99.69, 19.30], [-99.70, 19.31], [-99.70, 19.30]]]}
+        r = self.client.post('/api/dictamenes/', {
+            'solicitud': self.solicitud.id, 'tipo': 'TECNICO', 'resultado': 'FAVORABLE',
+            'superficie_arbolada': '80', 'evaluacion': self.todo_si(), 'area_trazada': moño,
+        }, format='json')
+        self.assertIn('no deben cruzarse', str(r.data))
+        bien = {'type': 'Polygon', 'coordinates': [[[-99.70, 19.30], [-99.695, 19.30], [-99.695, 19.305], [-99.70, 19.30]]]}
+        r = self.client.post('/api/dictamenes/', {'solicitud': self.solicitud.id, 'tipo': 'JURIDICO', 'resultado': 'FAVORABLE',
+                                                   'area_trazada': bien}, format='json')
+        self.assertIn('Solo el dictamen técnico', str(r.data))
+
     def test_tecnico_desfavorable_queda_no_factible(self):
         self.assertEqual(self.tecnico('DESFAVORABLE').status_code, 400)  # sin motivo
         r = self.tecnico('DESFAVORABLE', observaciones='Sin superficie arbolada aprovechable.')

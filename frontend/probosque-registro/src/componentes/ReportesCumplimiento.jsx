@@ -9,6 +9,7 @@ import "./ReportesCumplimiento.css";
 // HU-3.1-01 · La persona beneficiaria carga, envía y consulta sus reportes de cumplimiento con sus soportes.
 // Aparece en "Mis solicitudes" cuando el contrato ya está formalizado (HU-2.8-01).
 const VACIO = { tipo: "PERIODICO", periodo: "", actividades: "" };
+const TITULO = { FINAL: "Informe final de actividades", ENTREGABLE: "Entregable del concepto aprobado" };
 
 export default function ReportesCumplimiento({ solicitudId }) {
   const { leerMisReportes, enviarReporte } = useAlmacen();
@@ -37,13 +38,17 @@ export default function ReportesCumplimiento({ solicitudId }) {
   if (datosContrato === undefined) return <p className="app-aviso" role="status">Cargando tus reportes...</p>;
   if (datosContrato === null) return <p className="app-aviso app-aviso--alerta" role="alert">{error}</p>;
 
-  const { firmadoEl, fechaLimite, reportes } = datosContrato;
+  const { firmadoEl, fechaLimite, reportes, tipos } = datosContrato;
+  // MFS no reporta por mes: entrega su entregable (bitácora o autorización / solicitud de auditoría) y el final
+  const mensual = tipos.includes("PERIODICO");
   const enviados = reportes.filter((r) => r.tipo === "PERIODICO").map((r) => r.periodo);
-  const periodos = periodosPendientes(firmadoEl, fechaLimite, hoyISO(), enviados);
+  const periodos = mensual ? periodosPendientes(firmadoEl, fechaLimite, hoyISO(), enviados) : [];
   const tieneFinal = reportes.some((r) => r.tipo === "FINAL");
+  const faltaEntregable = tipos.includes("ENTREGABLE") && !reportes.some((r) => r.tipo === "ENTREGABLE");
 
   const abrir = () => {
-    setDatos({ ...VACIO, periodo: periodos[0] ?? "", tipo: periodos.length ? "PERIODICO" : "FINAL" });
+    const tipo = periodos.length ? "PERIODICO" : faltaEntregable ? "ENTREGABLE" : "FINAL";
+    setDatos({ ...VACIO, periodo: periodos[0] ?? "", tipo });
     setArchivo([]);
     setSoportes([]);
     setErrores({});
@@ -64,7 +69,7 @@ export default function ReportesCumplimiento({ solicitudId }) {
       const enviado = await enviarReporte(solicitudId, reporte);
       setDatosContrato({ ...datosContrato, reportes: [...reportes, enviado] });
       setAbierto(false);
-      setAviso(enviado.tipo === "FINAL" ? "Enviaste tu informe final de actividades." : `Enviaste tu reporte de ${mesLargo(enviado.periodo)}.`);
+      setAviso(enviado.tipo === "PERIODICO" ? `Enviaste tu reporte de ${mesLargo(enviado.periodo)}.` : `Enviaste tu ${TITULO[enviado.tipo].toLowerCase()}.`);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -72,7 +77,7 @@ export default function ReportesCumplimiento({ solicitudId }) {
     }
   };
 
-  const puedeEnviar = periodos.length > 0 || !tieneFinal;
+  const puedeEnviar = periodos.length > 0 || faltaEntregable || !tieneFinal;
 
   return (
     <section className="app-panel db rc" aria-labelledby="rc-titulo">
@@ -91,7 +96,7 @@ export default function ReportesCumplimiento({ solicitudId }) {
           {reportes.map((r) => (
             <li key={r.id}>
               <div>
-                <strong>{r.tipo === "FINAL" ? "Informe final de actividades" : mesLargo(r.periodo)}</strong>
+                <strong>{r.tipo === "PERIODICO" ? mesLargo(r.periodo) : TITULO[r.tipo]}</strong>
                 <small>Enviado el {fechaLarga(r.enviadoEl)}</small>
                 <p>{r.actividades}</p>
               </div>
@@ -110,6 +115,12 @@ export default function ReportesCumplimiento({ solicitudId }) {
         <button type="button" className="app-boton app-boton--primario" onClick={abrir}>Enviar un reporte</button>
       )}
       {!puedeEnviar && <p className="rc-vacio">Ya enviaste todos tus reportes y tu informe final.</p>}
+      {faltaEntregable && (
+        <p className="rc-vacio">
+          Manejo Forestal no pide reportes mensuales: envía el entregable de tu concepto (bitácora o autorización del
+          estudio técnico, o la solicitud de auditoría FSC) y al final tu informe (RO MFS 8.2).
+        </p>
+      )}
 
       {abierto && (
         <form onSubmit={enviar} noValidate className="rc-formulario">
@@ -118,6 +129,7 @@ export default function ReportesCumplimiento({ solicitudId }) {
               <label htmlFor="rc-tipo">Tipo de reporte</label>
               <select id="rc-tipo" value={datos.tipo} onChange={(e) => setDatos({ ...datos, tipo: e.target.value })}>
                 {periodos.length > 0 && <option value="PERIODICO">Reporte mensual</option>}
+                {faltaEntregable && <option value="ENTREGABLE">{TITULO.ENTREGABLE}</option>}
                 {!tieneFinal && <option value="FINAL">Informe final de actividades</option>}
               </select>
             </div>

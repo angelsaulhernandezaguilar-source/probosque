@@ -100,7 +100,7 @@ describe("pantallas por rol", () => {
     expect(rutas({ rol: ROLES.SOLICITANTE })).toEqual(["/", "/estatus"]);
     expect(rutas({ rol: ROLES.DELEGACION })).toEqual(["/", "/recepcion", "/pagos-disponibles", "/verificacion-final"]);
     expect(rutas({ rol: ROLES.JURIDICO })).toEqual(["/", "/dictamenes", "/resultados", "/contratos", "/reintegros"]);
-    expect(rutas({ rol: ROLES.COMITE })).toEqual(["/", "/listados", "/resultados", "/adhesion", "/formalizacion", "/beneficiarios", "/ministraciones", "/cierre", "/padron", "/certificados"]);
+    expect(rutas({ rol: ROLES.COMITE })).toEqual(["/", "/listados", "/resultados", "/adhesion", "/formalizacion", "/beneficiarios", "/ministraciones", "/sanciones", "/cierre", "/padron", "/certificados"]);
     // El Capitán ve lo mismo que el Comité; además aprueba el listado definitivo (en Listados.jsx)
     expect(rutas({ rol: ROLES.CAPITAN })).toEqual(rutas({ rol: ROLES.COMITE }));
     expect(rutas({ rol: ROLES.DIRECCION })).toEqual(["/", "/publicar", "/beneficiarios"]);

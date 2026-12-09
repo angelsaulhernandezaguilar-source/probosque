@@ -63,6 +63,7 @@ export const ESTADOS = {
   JURIDICO_FAVORABLE: "JURIDICO_FAVORABLE",
   NO_FACTIBLE: "NO_FACTIBLE",
   BENEFICIARIO: "BENEFICIARIO", // HU-2.5-01: aprobada por el Comité en el listado definitivo
+  BAJA: "BAJA", // N9 · RO 8.1.9.2: el Comité la dio de baja
 };
 
 export const ETIQUETA_ESTADO = {
@@ -72,6 +73,7 @@ export const ETIQUETA_ESTADO = {
   JURIDICO_FAVORABLE: "Dictámenes favorables: solicitud factible",
   NO_FACTIBLE: "Dictamen desfavorable: no factible",
   BENEFICIARIO: "Aprobada por el Comité: persona beneficiaria del programa",
+  BAJA: "Baja del programa por acuerdo del Comité",
 };
 
 // Texto corto para las píldoras de las bandejas (Recepción, Dictámenes, Mis solicitudes)
@@ -82,6 +84,7 @@ export const ESTADO_CORTO = {
   JURIDICO_FAVORABLE: "Factible",
   NO_FACTIBLE: "No factible",
   BENEFICIARIO: "Beneficiario",
+  BAJA: "Baja",
 };
 
 // Clase de color de la píldora según el estado ("" = verde normal)
@@ -89,6 +92,7 @@ export const TONO_ESTADO = {
   RECIBIDA: "app-etiqueta--proxima",
   SUBSANACION: "app-etiqueta--alerta",
   NO_FACTIBLE: "app-etiqueta--negativa",
+  BAJA: "app-etiqueta--negativa",
 };
 
 export const siglasPrograma = (id) =>

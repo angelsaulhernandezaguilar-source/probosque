@@ -17,7 +17,8 @@ from django.db import models
 from django.db.models import Sum
 from django.utils import timezone
 
-from finanzas.models import Ministracion
+from finanzas.models import Ministracion, SoporteMinistracion
+from registro.apoyos import PROGRAMA_MFS
 from registro.models import Solicitud
 from registro.plazos import sumar_dias_habiles
 from seguimiento.models import Reporte, es_pdf, formalizacion_de
@@ -134,7 +135,7 @@ def expediente_de(solicitud):
     informe_final = any(r.tipo == Reporte.Tipo.FINAL for r in reportes)
     verificacion = VerificacionFinal.objects.filter(solicitud=solicitud).first()
     reintegros = solicitud.reintegros.count()
-    return [
+    lista = [
         {'etapa': 'Registro', 'documento': 'Solicitud y documentos del registro', 'listo': solicitud.documentos.exists(),
          'detalle': f'{solicitud.documentos.count()} archivo(s)'},
         {'etapa': 'Aprobación', 'documento': 'Dictámenes', 'listo': bool(dictamenes),
@@ -152,6 +153,16 @@ def expediente_de(solicitud):
         {'etapa': 'Cierre', 'documento': 'Verificación técnica final firmada', 'listo': bool(verificacion and verificacion.resultado == VerificacionFinal.Resultado.CUMPLE),
          'detalle': verificacion.get_resultado_display() if verificacion else 'Sin registrar'},
     ]
+    if solicitud.convocatoria.programa.clave == PROGRAMA_MFS:
+        # RO MFS 8.2: la graduación pide el entregable. Puede llegar como reporte de la persona beneficiaria
+        # (HU-3.1-01) o como soporte de la segunda ministración (HU-4.1-02).
+        entregable = (any(r.tipo == Reporte.Tipo.ENTREGABLE for r in reportes)
+                      or SoporteMinistracion.objects.filter(ministracion__solicitud=solicitud,
+                                                            tipo=SoporteMinistracion.Tipo.ENTREGABLE).exists())
+        lista.insert(5, {'etapa': 'Seguimiento', 'documento': 'Entregable del concepto aprobado (RO MFS 8.2)',
+                         'listo': entregable,
+                         'detalle': 'Entregado' if entregable else 'Falta la bitácora o autorización (ETF) o la solicitud de auditoría (FSC)'})
+    return lista
 
 
 class Cierre(models.Model):
@@ -182,7 +193,12 @@ class Cierre(models.Model):
     def clean(self):
         if not self.solicitud_id:
             return
-        requiere_beneficiario_formalizado(self.solicitud, 'El cierre del expediente')
+        if self.solicitud.estado == Solicitud.Estado.BAJA:
+            # N9: el expediente de una baja se cierra, pero nunca como concluido (no se gradúa)
+            if self.resultado == self.Resultado.CONCLUIDO:
+                raise ValidationError('La persona fue dada de baja: su expediente se cierra como no concluido.')
+        else:
+            requiere_beneficiario_formalizado(self.solicitud, 'El cierre del expediente')
         if not self._state.adding:
             raise ValidationError('El expediente ya está cerrado.')
         if self.resultado == self.Resultado.CONCLUIDO:

@@ -9,7 +9,7 @@ from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema
-from rest_framework import status, viewsets
+from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -20,13 +20,13 @@ from registro.serializers import SolicitudSerializer
 from registro.views import aplicar_regla
 
 from . import criterios_mfs, priorizacion
-from .models import Contrato, CuentaBancaria, Dictamen, Formalizacion, Listado, Priorizacion, dictamenes_requeridos, hectareas, sobreposiciones_de
+from .models import Contrato, CuentaBancaria, Dictamen, Formalizacion, Listado, Priorizacion, Sustitucion, dictamenes_requeridos, hectareas, sobreposiciones_de
 from .notificaciones import avisar_alta_beneficiario, avisar_faltantes, enviar_contrato
 from .serializers import (
     AprobarListadoSerializer, BorradorListadoSerializer, ContratoSerializer, CuentaBancariaSerializer,
     DatosBancariosSerializer, DictamenSerializer, FormalizacionSerializer, RegistrarFormalizacionSerializer,
     EnvioContratoSerializer, EvaluarPrioridadSerializer, FaltantesSerializer, GenerarContratoSerializer, ImportarListadoSerializer,
-    ListadoSerializer, ReabrirListadoSerializer, ValidarContratoSerializer,
+    ListadoSerializer, ReabrirListadoSerializer, SustitucionSerializer, ValidarContratoSerializer,
 )
 
 logger = logging.getLogger(__name__)
@@ -418,6 +418,8 @@ class CuentaBancariaViewSet(viewsets.ViewSet):
         cuenta.banco = d.get('banco', '').strip()
         if d.get('estado_cuenta'):
             cuenta.estado_cuenta = d['estado_cuenta']  # si no manda archivo nuevo, se conserva el anterior
+        if d.get('contrato_mancomunado'):
+            cuenta.contrato_mancomunado = d['contrato_mancomunado']
         cuenta.fecha_registro = timezone.localdate()
         try:
             cuenta.full_clean()  # campos obligatorios + CuentaBancaria.clean() (BENEFICIARIO, CLABE, formato)
@@ -464,6 +466,7 @@ class FormalizacionViewSet(viewsets.ViewSet):
         formalizacion = formalizacion or Formalizacion(solicitud=solicitud)
         formalizacion.firmado_el = d['firmado_el']
         formalizacion.fecha_limite_obligaciones = d['fecha_limite_obligaciones']
+        formalizacion.causa_firma_tardia = d.get('causa_firma_tardia', '').strip()
         if d.get('contrato_firmado'):
             formalizacion.contrato_firmado = d['contrato_firmado']
         formalizacion.registrada_el = timezone.localdate()
@@ -528,3 +531,51 @@ class PriorizacionViewSet(viewsets.ViewSet):
             raise ValidationError(getattr(error, 'message_dict', {'non_field_errors': error.messages}))
         evaluacion.save()
         return Response(self._detalle(solicitud))
+
+
+class SustitucionViewSet(viewsets.GenericViewSet, mixins.ListModelMixin):
+    """N21 · RO 10.2 · Sustitución de personas beneficiarias, previa aprobación del Comité.
+      GET  /api/sustituciones/            → las registradas
+      POST /api/sustituciones/ multipart  → SEGUNDA {sale, nueva_titular, acuerdo}
+                                            LISTA_ESPERA {sale (dada de baja), entra, monto, acuerdo}"""
+
+    queryset = Sustitucion.objects.select_related('sale', 'entra')
+    serializer_class = SustitucionSerializer
+    filterset_fields = ['sale', 'tipo']
+
+    @extend_schema(request={'multipart/form-data': SustitucionSerializer}, responses=SustitucionSerializer)
+    def create(self, request):
+        datos = SustitucionSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        sustitucion = Sustitucion(**datos.validated_data)
+        sustitucion.nueva_titular = sustitucion.nueva_titular.strip()
+        try:
+            sustitucion.full_clean()
+        except DjangoValidationError as error:
+            raise ValidationError(getattr(error, 'message_dict', {'non_field_errors': error.messages}))
+        sale, entra = sustitucion.sale, sustitucion.entra
+        try:
+            with transaction.atomic():
+                sustitucion.save()
+                if sustitucion.tipo == Sustitucion.Tipo.SEGUNDA:
+                    sale.anotar(f'Sustitución aprobada (RO 10.2 a): la segunda persona beneficiaria, '
+                                f'{sustitucion.nueva_titular}, asume los derechos y obligaciones del programa.',
+                                evento='SUSTITUCION')
+                else:
+                    folio = folios_de_proyecto(sale.convocatoria, 1)[0]
+                    entra.aprobar_por_comite(folio, sustitucion.monto)
+                    entra.anotar(f'Entra en sustitución de {sale.folio} (RO 10.2 b), por acuerdo del Comité.', evento='SUSTITUCION')
+                    sale.anotar(f'Su lugar en el listado se asignó a {entra.folio} (RO 10.2 b).', evento='SUSTITUCION')
+                    # La foto del listado aprobado también la registra
+                    listado = Listado.objects.filter(convocatoria=sale.convocatoria).first()
+                    if listado:
+                        listado.filas = [*listado.filas, {
+                            'id': entra.id, 'folio': entra.folio, 'resultado': 'APROBADA', 'monto': str(sustitucion.monto),
+                            'folioProyecto': folio, 'sustituyeA': sale.folio,
+                        }]
+                        listado.save(update_fields=['filas'])
+        except DjangoValidationError as error:
+            raise ValidationError({'non_field_errors': error.messages})
+        if entra is not None:
+            avisar_alta_beneficiario(entra)  # como al aprobar el listado: su folio para crear la cuenta
+        return Response(self.get_serializer(sustitucion).data, status=status.HTTP_201_CREATED)

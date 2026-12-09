@@ -10,12 +10,14 @@ import "./DatosBancarios.css";
 const VACIO = { clabe: "", titular: "", banco: "" };
 const soloDigitos = (texto) => texto.replace(/\D/g, "");
 
-export default function DatosBancarios() {
+// mancomunada: núcleo agrario de MFS → contrato de la cuenta mancomunada (RO MFS 8.1.7)
+export default function DatosBancarios({ mancomunada = false }) {
   const { leerCuentaBancaria, guardarCuentaBancaria } = useAlmacen();
   const [cuenta, setCuenta] = useState(undefined); // undefined = cargando · null = aún no captura
   const [editando, setEditando] = useState(false);
   const [datos, setDatos] = useState(VACIO);
   const [archivo, setArchivo] = useState([]); // lista de File, como la usa ZonaArchivo
+  const [contrato, setContrato] = useState([]);
   const [errores, setErrores] = useState({});
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
@@ -35,6 +37,7 @@ export default function DatosBancarios() {
   const abrirFormulario = () => {
     setDatos(cuenta ? { clabe: cuenta.clabe, titular: cuenta.titular, banco: cuenta.banco } : VACIO);
     setArchivo([]);
+    setContrato([]);
     setErrores({});
     setError("");
     setEditando(true);
@@ -46,6 +49,9 @@ export default function DatosBancarios() {
     if (!validarClabe(datos.clabe)) nuevos.clabe = "La CLABE debe tener 18 dígitos y un dígito de control válido.";
     if (!datos.titular.trim()) nuevos.titular = "Escribe el nombre del titular de la cuenta.";
     if (!cuenta && archivo.length === 0) nuevos.estadoCuenta = "Adjunta la carátula de tu estado de cuenta.";
+    if (mancomunada && !cuenta?.contratoMancomunadoUrl && contrato.length === 0) {
+      nuevos.contratoMancomunado = "Adjunta el contrato de la cuenta mancomunada.";
+    }
     setErrores(nuevos);
     return Object.keys(nuevos).length === 0;
   };
@@ -56,7 +62,7 @@ export default function DatosBancarios() {
     setGuardando(true);
     setError("");
     try {
-      setCuenta(await guardarCuentaBancaria({ ...datos, estadoCuenta: archivo[0] ?? null }));
+      setCuenta(await guardarCuentaBancaria({ ...datos, estadoCuenta: archivo[0] ?? null, contratoMancomunado: contrato[0] ?? null }));
       setEditando(false);
     } catch (e) {
       setError(e.message);
@@ -89,6 +95,14 @@ export default function DatosBancarios() {
             <dd>
               <a href={cuenta.estadoCuentaUrl} target="_blank" rel="noreferrer">{cuenta.estadoCuentaNombre}</a>
             </dd>
+            {cuenta.contratoMancomunadoUrl && (
+              <>
+                <dt>Contrato de cuenta mancomunada</dt>
+                <dd>
+                  <a href={cuenta.contratoMancomunadoUrl} target="_blank" rel="noreferrer">{cuenta.contratoMancomunadoNombre}</a>
+                </dd>
+              </>
+            )}
           </dl>
           <button type="button" className="app-boton" onClick={abrirFormulario}>Corregir datos bancarios</button>
         </>
@@ -147,6 +161,21 @@ export default function DatosBancarios() {
               />
               {errores.estadoCuenta && <small className="db-error">{errores.estadoCuenta}</small>}
             </div>
+            {mancomunada && (
+              <div className="app-campo db-ancho">
+                <label htmlFor="db-mancomunada">Contrato de la cuenta mancomunada (PDF, JPG o PNG)</label>
+                <small>Los núcleos agrarios reciben el apoyo en una cuenta mancomunada a nombre de sus representantes (RO MFS 8.1.7).</small>
+                <ZonaArchivo
+                  id="db-mancomunada"
+                  archivos={contrato}
+                  accept=".pdf,.jpg,.jpeg,.png"
+                  invalida={Boolean(errores.contratoMancomunado)}
+                  texto={cuenta?.contratoMancomunadoNombre ? `Actual: ${cuenta.contratoMancomunadoNombre}. Arrastra otro para reemplazarlo` : undefined}
+                  onCambiar={setContrato}
+                />
+                {errores.contratoMancomunado && <small className="db-error">{errores.contratoMancomunado}</small>}
+              </div>
+            )}
           </div>
 
           {error && <p className="app-aviso app-aviso--alerta" role="alert">{error}</p>}
